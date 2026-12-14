@@ -1,0 +1,14 @@
+{
+  "version": "0.1.0",
+  "events": [
+    "SESSION_REVOKED",
+    "PROJECT_ACCESS_REVOKED",
+    "SESSION_LEASE_LOST",
+    "TASK_ASSIGNED",
+    "SPEC_UPDATED",
+    "PREVIEW_READY",
+    "PREVIEW_FAILED",
+    "TASK_PR_UPDATED",
+    "FORCE_UPDATE"
+  ]
+}

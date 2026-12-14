@@ -1,0 +1,19 @@
+{
+  "version": "0.1.0",
+  "errors": [
+    { "code": "TOKEN_EXPIRED", "httpStatus": 401, "action": "SILENT_REFRESH" },
+    { "code": "TOKEN_REVOKED", "httpStatus": 401, "action": "REVOKE_CASCADE" },
+    { "code": "DEVICE_DISABLED", "httpStatus": 403, "action": "REVOKE_CASCADE" },
+    { "code": "PROJECT_ACCESS_REVOKED", "httpStatus": 403, "action": "DROP_PROJECT_TUNNEL" },
+    { "code": "TICKET_INVALID", "httpStatus": 401, "action": "REOPEN_FROM_TRAY" },
+    { "code": "BROKER_UNAUTHORIZED", "httpStatus": 401, "action": "LOG_SECURITY_ALERT" },
+    { "code": "AUTH_OFFLINE", "httpStatus": 503, "action": "DEGRADE_OFFLINE" },
+    { "code": "SYNC_LEASE_LOST", "httpStatus": 409, "action": "SWITCH_SESSION_READONLY" },
+    { "code": "SYNC_PENDING", "httpStatus": 409, "action": "WAIT_OUTBOX_FLUSH" },
+    { "code": "VERSION_CONFLICT", "httpStatus": 409, "action": "OPEN_MERGE_VIEW" },
+    { "code": "SENSITIVE_DATA_BLOCKED", "httpStatus": 422, "action": "HIGHLIGHT_SENSITIVE_FIELD" },
+    { "code": "AC_NOT_STRUCTURED", "httpStatus": 422, "action": "REQUIRE_NUMBERED_AC" },
+    { "code": "PREVIEW_QUOTA_EXCEEDED", "httpStatus": 429, "action": "RECLAIM_IDLE_PREVIEW" },
+    { "code": "GITEA_BRANCH_NOT_FOUND", "httpStatus": 404, "action": "PUSH_BRANCH_AND_RETRY" }
+  ]
+}

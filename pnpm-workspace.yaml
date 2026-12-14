@@ -1,0 +1,8 @@
+packages:
+  - "packages/protocol/ts"
+  - "packages/redaction/ts"
+  - "packages/pi-bridge"
+  - "apps/platform-web"
+
+allowBuilds:
+  esbuild: true

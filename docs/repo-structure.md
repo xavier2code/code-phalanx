@@ -1,0 +1,139 @@
+# 代码仓库与目录结构规划
+
+> 版本：v0.1 · 日期：2026-12-14  
+> 上游设计：[架构总览](./architecture.md) · [桌面端进程与鉴权](./desktop-process-and-auth-design.md) · [草稿同步与迭代交付](./sync-and-delivery-design.md)
+
+---
+
+## 1. 分仓策略：1 个平台 Monorepo + 上游薄改 Fork 独立仓
+
+为了既享受**跨端协议/错误码共享**的效率，又避免**同步开源 `pi` 上游更新时的合并地狱**，采用「**平台 Monorepo + 底座独立 Fork**」策略：
+
+| 仓库 | 定位 | 与上游关系 |
+| :--- | :--- | :--- |
+| **`pi`（本仓库，Monorepo）** | 平台控制面、Web 门户、开发桌面壳、Layer 2 桥梁插件、公共协议/脱敏库、容器镜像与部署编排 | 完全自研代码 |
+| **`pi-web-platform`（独立 Gitea Fork 仓）** | `pi-web` 薄改造（登录门禁、Ticket 换 Cookie、吊销锁屏遮罩、顶部任务/预览入口） | Fork 自上游 `pi-web`，通过发布制品/版本标签被本仓锁定引用 |
+| **`pi-agent`（直接消费上游发行包）** | `pi-agent` 核心运行时，**目标零改内核** | 锁定精确版本号，所有平台能力通过本仓 `packages/pi-bridge` 插件注入 |
+
+> **版本锁定机制**：本仓维护 `third-party/upstream.lock.json`，统一记录 `pi-agent`、`pi-web-platform`、内置 Node/Bun 运行时的精确版本号与 SHA-256 校验和，供桌面打包与 PM 容器镜像共同消费。
+
+---
+
+## 2. 本仓库（Monorepo）完整目录树
+
+```text
+pi/
+├── README.md                           # 仓库入口与设计文档索引
+├── .gitignore                          # 密钥、本地缓存、.pi-assets、构建产物忽略规则
+├── .gitea/
+│   └── workflows/                      # 公司 Gitea Actions CI/CD 流水线
+│       ├── ci-lint-test.yaml           # 协议校验、单元测试、脱敏规则回归测试
+│       ├── build-desktop.yaml          # macOS (dmg + 公证) / Windows (exe + 签名) 构建发布
+│       └── build-containers.yaml       # platform-api / pm-pi-runner / preview-gateway 镜像构建
+│
+├── docs/                               # 架构与详细设计文档（与代码同仓演进）
+│   ├── architecture.md / .svg
+│   ├── desktop-process-and-auth-design.md / .svg
+│   ├── sync-and-delivery-design.md / .svg
+│   └── repo-structure.md               # 本文档
+│
+├── third-party/
+│   └── upstream.lock.json              # 锁定 pi-agent / pi-web-platform / 内置运行时版本与哈希
+│
+├── packages/                           # 跨应用共享基础包（零业务环境依赖）
+│   ├── protocol/                       # 【唯一协议权威源】OpenAPI / JSON Schema / 事件定义
+│   │   ├── api/                        # 平台控制面 REST 接口契约
+│   │   ├── broker/                     # Layer 1 Local Auth Broker 白名单 IPC 契约
+│   │   ├── control-ws/                 # Control WS 下行事件（SESSION_REVOKED / SPEC_UPDATED / PREVIEW_READY…）
+│   │   ├── state-machines/             # Requirement / ChangeRequest / Task 状态枚举与合法跃迁表
+│   │   └── errors/                     # 统一错误码表（TOKEN_REVOKED / SYNC_PENDING / SENSITIVE_DATA_BLOCKED…）
+│   │
+│   ├── redaction/                      # 统一脱敏规则库（Layer 2 本地脱敏 + Layer 1 Broker 二次复检共用）
+│   │   ├── path-blacklist.json         # auth.json / .env* / *.pem / .aws 等黑名单
+│   │   ├── secret-patterns.json        # sk- / ghp_ / AKIA / Bearer / 连接串等正则与规则
+│   │   └── tests/                      # 脱敏与防漏检黄金测试集（Golden Test Vectors）
+│   │
+│   └── pi-bridge/                      # 【Layer 2】pi-agent 官方平台桥梁插件（Extension + MCP Server）
+│       ├── extension/                  # pi-agent 钩子：订阅 usage 遥测、拦截同步、注入 Diff 上下文
+│       ├── mcp/                        # 暴露给 Agent 的受控工具（读需求快照、查任务、读资产）
+│       ├── broker-client/              # 经 Unix Socket / Named Pipe + PLUGIN_SECRET 调 Layer 1 Broker
+│       ├── sync-engine/                # 三通道草稿同步 + SQLite sync_outbox 幂等续传 + 单写者租约
+│       ├── asset-rewriter/             # asset://<id>/<name> 上行上传重写 & 下行 .pi-assets 物化
+│       ├── telemetry-queue/            # 按 user_id 分片的离线 SQLite 遥测队列
+│       └── gitea-helper/               # 推送 task/<id>/<slug> 临时分支 & 人工确认触发预览
+│
+├── apps/                               # 可独立部署 / 打包的应用
+│   ├── platform-api/                   # 【自研后端】平台控制面 API + Control WS + 异步 Worker
+│   │   ├── modules/
+│   │   │   ├── auth/                   # OAuth2 PKCE、Refresh 轮换、Redis 会话表、即时吊销、权威审计日志
+│   │   │   ├── requirements/           # DraftSpec 乐观锁、冻结快照 S1→Sn、结构化 Diff、ChangeRequest
+│   │   │   ├── impact-analyzer/        # 迭代中变更 AI 影响分析（按 AC 编号映射受影响 Task）
+│   │   │   ├── sync/                   # 会话单写者租约、增量事件流、对象存储预签名秒传、ref_count GC
+│   │   │   ├── tasks/                  # 任务派发、AC 绑定、spec_changed 状态流转与 apply-spec
+│   │   │   ├── gitea/                  # 公司 Gitea Deploy Key/API 客户端、Webhook 验签与状态驱动
+│   │   │   ├── previews/               # Gitea 分支构建调度、高熵免登令牌生成、TTL 休眠与自动回收
+│   │   │   ├── pm-runtime/             # PM 托管云端 pi 容器的按需拉起、路由与闲置回收
+│   │   │   ├── tunnels/                # 开发中间件（DB/Redis/MQ）短时效动态凭证与隧道吊销
+│   │   │   ├── telemetry/              # 桌面端用量遥测入库、效能统计聚合、客户端发布版本管理
+│   │   │   └── control-ws/             # 长连接网关（下发吊销、租约失效、变更 Diff、预览就绪）
+│   │   ├── migrations/                 # 数据库 Schema 迁移脚本（版本化）
+│   │   └── tests/                      # 状态机、权限吊销、Webhook、同步冲突集成测试
+│   │
+│   ├── platform-web/                   # 【自研前端】平台 Web 门户（PM / Tech Lead / Dev / 管理员）
+│   │   ├── features/
+│   │   │   ├── requirements/           # 需求草稿编辑、编号 AC 管理、评审分享、确认进迭代
+│   │   │   ├── pm-workspace/           # 嵌入/跳转云端托管 pi-web 工作区
+│   │   │   ├── change-review/          # Tech Lead 变更 Diff + AI 影响分析审批工作台
+│   │   │   ├── iterations/             # 迭代任务看板、Gitea PR 与可选预览卡、里程碑交付
+│   │   │   ├── analytics/              # 团队用量与研发效能看板
+│   │   │   └── admin/                  # 项目配置、Gitea 绑定、账号权限、一键踢下线与审计日志
+│   │   └── shared/                     # 公共组件、API 客户端（基于 packages/protocol 生成）
+│   │
+│   └── desktop-launcher/               # 【Layer 1】开发桌面端托盘壳（exe / dmg）
+│       ├── core/
+│       │   ├── single-instance/        # 单实例锁（flock / Windows Mutex）与唤起浏览器
+│       │   ├── auth-manager/           # OAuth2 PKCE 本地回调、系统钥匙串存取、Token 刷新与状态机
+│       │   ├── auth-broker/            # 本地受限 IPC（Socket 0600 / Pipe DACL）、白名单转发、脱敏复检
+│       │   ├── control-ws/             # 平台长连接监听、触发 5 步吊销联动与局部降权
+│       │   ├── process-supervisor/     # 拉起/守护 pi-web & sessiond、stdin 传 CONTROL_SECRET、父死自停/JobObject
+│       │   ├── tunnel-manager/         # 申请动态凭证、拉起/切断中间件安全隧道
+│       │   └── auto-updater/           # 版本检测、SHA-256 + 代码签名校验、活跃会话确认与优雅替换
+│       ├── tray-ui/                    # 系统托盘菜单（账号态、当前项目、打开工作区、隧道、更新、退出）
+│       └── packaging/                  # macOS (.dmg / 公证配置) 与 Windows (.exe / NSIS / 签名脚本)
+│
+├── containers/                         # 平台容器基础设施运行镜像
+│   ├── pm-pi-runner/                   # PM 云端托管 pi 容器镜像（内置 pi-agent + pi-web + pi-bridge）
+│   └── preview-gateway/                # 预览环境边缘网关（128-bit 令牌验权、X-Robots-Tag、SSO 切换、休眠唤醒）
+│
+└── infra/                              # 本地联调与部署编排
+    ├── docker-compose.dev.yml          # 一键起本地依赖：PostgreSQL + Redis + MinIO + 本地模拟 Gitea
+    ├── k8s/                            # 容器基础设施部署清单 / Helm Chart（接入公司现有容器平台）
+    └── scripts/                        # 一键初始化环境、协议代码生成、打包脚本
+```
+
+---
+
+## 3. 模块依赖边界（架构红线）
+
+```text
+packages/protocol  ◄──  所有 apps/* 与 packages/pi-bridge（唯一契约源，禁止私自定义错误码或事件名）
+packages/redaction ◄──  packages/pi-bridge（本地脱敏） + apps/desktop-launcher（Broker 二次复检）
+
+严禁反向或跨层依赖：
+  ✗ packages/pi-bridge 禁止直接读取 Layer 1 钥匙串或持有平台 Token（只能走 Broker IPC）
+  ✗ apps/platform-api 禁止直接依赖 pi-agent/pi-web 源码（只通过容器编排与协议交互）
+  ✗ apps/desktop-launcher 禁止侵入式修改 pi-agent 内核（通过 third-party/upstream.lock.json 组装打包）
+```
+
+---
+
+## 4. 已拍板的技术栈
+
+| 应用 / 包 | 已定技术栈 | 说明 |
+| :--- | :--- | :--- |
+| **`apps/platform-api`** | **Go 1.24** | 平台控制面 API、Control WS、隧道凭据、Gitea Webhook 与容器调度 |
+| **`apps/desktop-launcher`** | **Go 1.24** | 轻量系统托盘壳（exe / dmg）+ 唤起系统浏览器；与后端共用 `packages/protocol` 与 `packages/redaction` 的 Go 包 |
+| **`containers/preview-gateway`** | **Go 1.24** | 预览边缘安全网关（128-bit 令牌校验、5 项护栏、SSO 切换） |
+| **`apps/platform-web`** | **React 19 + Vite + TypeScript** | 平台 Web 门户，经 `pnpm` workspace 共享 `@pi-platform/protocol` |
+| **`packages/pi-bridge`** | **TypeScript (Node 24)** | Layer 2 `pi-agent` Extension + MCP，共享 `@pi-platform/protocol` 与 `@pi-platform/redaction` |
+| **共享规则源** | **JSON + Go `embed` / TS 读取** | `packages/protocol/schemas/*.json` 与 `packages/redaction/rules/*.json` 跨 Go / TS 零重复维护 |

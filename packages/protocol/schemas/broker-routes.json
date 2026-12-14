@@ -1,0 +1,15 @@
+{
+  "version": "0.1.0",
+  "routes": [
+    { "method": "POST", "path": "/broker/auth/exchange-ticket", "secretTier": "CONTROL_SECRET", "upstream": "LOCAL_ONLY" },
+    { "method": "GET",  "path": "/broker/auth/status",          "secretTier": "PLUGIN_SECRET",  "upstream": "LOCAL_ONLY" },
+    { "method": "POST", "path": "/broker/tasks/list",           "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/tasks" },
+    { "method": "POST", "path": "/broker/tasks/claim",          "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/tasks/claim" },
+    { "method": "POST", "path": "/broker/tasks/apply-spec",     "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/tasks/apply-spec" },
+    { "method": "POST", "path": "/broker/sync/lease",           "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/sync/sessions/lease" },
+    { "method": "POST", "path": "/broker/sync/events",          "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/sync/sessions/events" },
+    { "method": "POST", "path": "/broker/sync/asset-presign",   "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/sync/assets/presign" },
+    { "method": "POST", "path": "/broker/preview/trigger",      "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/previews/trigger" },
+    { "method": "POST", "path": "/broker/telemetry/batch",      "secretTier": "PLUGIN_SECRET",  "upstream": "/api/v1/telemetry/usage" }
+  ]
+}

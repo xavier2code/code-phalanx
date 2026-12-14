@@ -1,0 +1,9 @@
+go 1.24
+
+use (
+	./packages/protocol
+	./packages/redaction
+	./apps/platform-api
+	./apps/desktop-launcher
+	./containers/preview-gateway
+)

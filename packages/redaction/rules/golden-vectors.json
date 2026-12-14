@@ -1,0 +1,37 @@
+{
+  "version": "0.1.0",
+  "blockedPaths": [
+    "/Users/dev/.pi/agent/auth.json",
+    "/Users/dev/project/.env",
+    "/Users/dev/project/.env.local",
+    "/Users/dev/.ssh/id_ed25519",
+    "/Users/dev/certs/server.pem",
+    "/Users/dev/.aws/credentials",
+    "C:\\Users\\dev\\.kube\\config"
+  ],
+  "allowedPaths": [
+    "/Users/dev/Desktop/prototype.png",
+    "/Users/dev/docs/prd.md",
+    "/Users/dev/project/src/main.go"
+  ],
+  "textCases": [
+    {
+      "name": "redacts openai key",
+      "input": "my key is sk-proj-abcdefghijklmnopqrstuvwxyz123456 ok",
+      "expectContains": "[REDACTED:OPENAI_OR_SK_KEY]",
+      "expectNotContains": "abcdefghijklmnopqrstuvwxyz123456"
+    },
+    {
+      "name": "redacts bearer token",
+      "input": "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.payload.sig",
+      "expectContains": "[REDACTED:BEARER_TOKEN]",
+      "expectNotContains": "eyJhbGciOiJIUzI1Ni"
+    },
+    {
+      "name": "redacts postgres password",
+      "input": "postgres://admin:SuperSecretPass123@db.internal:5432/app",
+      "expectContains": "[REDACTED:URI_CREDENTIAL]",
+      "expectNotContains": "SuperSecretPass123"
+    }
+  ]
+}

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-14",
+  "components": {
+    "pi-agent": {
+      "source": "npm:@earendil-works/pi-coding-agent",
+      "version": "1.10.0",
+      "sha256": "TBD_PIN_ON_RELEASE"
+    },
+    "pi-web-platform": {
+      "source": "gitea:org/pi-web-platform",
+      "ref": "v0.1.0",
+      "commit": "TBD_PIN_ON_FORK_INIT"
+    },
+    "node-runtime": {
+      "version": "24.21.0",
+      "platforms": {
+        "darwin-arm64": "TBD_SHA256",
+        "darwin-amd64": "TBD_SHA256",
+        "windows-amd64": "TBD_SHA256"
+      }
+    }
+  }
+}

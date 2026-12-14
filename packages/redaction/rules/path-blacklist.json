@@ -1,0 +1,31 @@
+{
+  "version": "0.1.0",
+  "exactNames": [
+    "auth.json",
+    ".env",
+    ".git-credentials",
+    ".npmrc",
+    ".pypirc"
+  ],
+  "prefixes": [
+    ".env.",
+    "id_rsa",
+    "id_ed25519"
+  ],
+  "extensions": [
+    ".pem",
+    ".key",
+    ".p12",
+    ".pfx"
+  ],
+  "pathSegments": [
+    "/.aws/credentials",
+    "/.kube/config",
+    "\\.aws\\credentials",
+    "\\.kube\\config"
+  ],
+  "nameContains": [
+    "secret",
+    "token"
+  ]
+}

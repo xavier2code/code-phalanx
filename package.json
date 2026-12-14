@@ -1,0 +1,12 @@
+{
+  "name": "pi-platform-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "packageManager": "pnpm@12.10.1",
+  "scripts": {
+    "dev:web": "pnpm --filter @pi-platform/web dev",
+    "build:ts": "pnpm -r build",
+    "typecheck:ts": "pnpm -r typecheck",
+    "test:ts": "pnpm -r test"
+  }
+}
