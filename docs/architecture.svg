@@ -1,0 +1,149 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1640 745" width="1640" height="745" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Segoe UI, sans-serif">
+  <defs>
+    <marker id="mP" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#8250DF"/></marker>
+    <marker id="mB" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#4263EB"/></marker>
+    <marker id="mG" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#0CA678"/></marker>
+    <marker id="mO" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#E8590C"/></marker>
+  </defs>
+
+  <rect width="1640" height="745" fill="#FFFFFF"/>
+
+  <!-- ===== 标题 ===== -->
+  <text x="40" y="42" font-size="22" font-weight="700" fill="#1F2937">AI 研发协同平台 · 架构总览</text>
+  <text x="40" y="66" font-size="12" fill="#6B7280">控制面自研 · 执行面基于 pi 生态二开 · PM 云端托管 / Dev 本地桌面端 · 平台为唯一权威数据源</text>
+  <text x="1600" y="42" font-size="11" fill="#9CA3AF" text-anchor="end">v0.1 · 2026-12-14</text>
+
+  <!-- ===== 左列：产品经理 ===== -->
+  <rect x="40" y="85" width="360" height="435" rx="12" fill="#FBF9FE" stroke="#E9DCF7" stroke-width="1"/>
+  <text x="60" y="110" font-size="13" font-weight="600" fill="#8250DF">产品经理 · 浏览器（零安装）</text>
+
+  <rect x="60" y="130" width="320" height="72" rx="8" fill="#F3F0FC" stroke="#8250DF" stroke-width="1.2"/>
+  <text x="220" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">平台 Web 门户</text>
+  <text x="220" y="172" text-anchor="middle" font-size="11" fill="#495057">需求与物料上传 · 评审分享链接</text>
+  <text x="220" y="189" text-anchor="middle" font-size="11" fill="#495057">确认进入迭代 → 权威快照</text>
+
+  <rect x="60" y="222" width="320" height="72" rx="8" fill="#F3F0FC" stroke="#8250DF" stroke-width="1.2"/>
+  <text x="220" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">云端 pi-web 工作区</text>
+  <text x="220" y="264" text-anchor="middle" font-size="11" fill="#495057">对话式构建需求与原型</text>
+  <text x="220" y="281" text-anchor="middle" font-size="11" fill="#495057">运行在平台托管的 pi 容器中</text>
+
+  <text x="60" y="490" font-size="10.5" fill="#868E96">无需安装 · 无代码签名 / Windows 兼容负担</text>
+  <text x="60" y="507" font-size="10.5" fill="#868E96">链接天然可分享 · 迭代前即可协作评审</text>
+
+  <!-- ===== 中列：自研平台 ===== -->
+  <rect x="460" y="85" width="620" height="435" rx="12" fill="#F8FAFF" stroke="#D6DEFB" stroke-width="1"/>
+  <text x="480" y="110" font-size="13" font-weight="600" fill="#4263EB">自研平台 · 控制面（唯一权威数据源）</text>
+
+  <rect x="480" y="130" width="280" height="72" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="620" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">需求与资产中心 <tspan font-size="10" font-weight="400" fill="#4263EB">SoT</tspan></text>
+  <text x="620" y="172" text-anchor="middle" font-size="11" fill="#495057">草稿云备份 · 进入迭代 = 不可变快照</text>
+  <text x="620" y="189" text-anchor="middle" font-size="11" fill="#495057">物料对象存储 · asset:// 统一资产标识</text>
+
+  <rect x="780" y="130" width="280" height="72" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="920" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">账号与安全中心</text>
+  <text x="920" y="172" text-anchor="middle" font-size="11" fill="#495057">SSO / RBAC · Token 签发与即时吊销</text>
+  <text x="920" y="189" text-anchor="middle" font-size="11" fill="#495057">权威审计日志（以服务端为准）</text>
+
+  <rect x="480" y="222" width="280" height="72" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="620" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">用量与效能统计</text>
+  <text x="620" y="264" text-anchor="middle" font-size="11" fill="#495057">接收桌面端遥测（离线队列补报）</text>
+  <text x="620" y="281" text-anchor="middle" font-size="11" fill="#495057">过程数据 · 效能分析 · 非财务级计费</text>
+
+  <rect x="780" y="222" width="280" height="72" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="920" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">交付与环境中心</text>
+  <text x="920" y="264" text-anchor="middle" font-size="11" fill="#495057">任务派发 · PR / CI/CD · 一键预览</text>
+  <text x="920" y="281" text-anchor="middle" font-size="11" fill="#495057">临时分支 → 统一构建 · 中间件动态凭证</text>
+
+  <text x="480" y="326" font-size="11" fill="#868E96">容器基础设施（已有）</text>
+
+  <rect x="480" y="335" width="180" height="65" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="570" y="358" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">PM 托管 pi 容器</text>
+  <text x="570" y="377" text-anchor="middle" font-size="11" fill="#495057">为 PM 提供运行时</text>
+  <text x="570" y="392" text-anchor="middle" font-size="11" fill="#495057">浏览器直连 · 会话流</text>
+
+  <rect x="680" y="335" width="180" height="65" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="770" y="358" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">预览环境</text>
+  <text x="770" y="377" text-anchor="middle" font-size="11" fill="#495057">按分支 / 任务拉起</text>
+  <text x="770" y="392" text-anchor="middle" font-size="11" fill="#495057">可分享链接</text>
+
+  <rect x="880" y="335" width="180" height="65" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="970" y="358" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">正式环境</text>
+  <text x="970" y="377" text-anchor="middle" font-size="11" fill="#495057">里程碑通过后</text>
+  <text x="970" y="392" text-anchor="middle" font-size="11" fill="#495057">统一部署</text>
+
+  <rect x="480" y="440" width="580" height="55" rx="8" fill="#F1F3F5" stroke="#868E96" stroke-width="1.2"/>
+  <text x="770" y="462" text-anchor="middle" font-size="12.5" font-weight="600" fill="#343A40">平台中间件  PostgreSQL · Redis · MQ</text>
+  <text x="770" y="481" text-anchor="middle" font-size="11" fill="#6B7280">仅经隧道网关访问 · 动态短时效凭证 · 项目 / 环境隔离</text>
+
+  <!-- ===== 平台边界条 ===== -->
+  <rect x="1095" y="130" width="55" height="365" rx="8" fill="#4263EB"/>
+  <text transform="translate(1122.5,312.5) rotate(90)" text-anchor="middle" font-size="11.5" font-weight="600" fill="#FFFFFF">平台边界 · API 网关 · 统一鉴权 / 审计 · 隧道入口</text>
+
+  <!-- ===== 右列：开发桌面端 ===== -->
+  <rect x="1265" y="85" width="335" height="435" rx="12" fill="#FFFCF5" stroke="#FDEBD0" stroke-width="1"/>
+  <text x="1285" y="110" font-size="13" font-weight="600" fill="#B35C00">开发桌面端（exe / dmg）· 三层结构</text>
+
+  <rect x="1285" y="130" width="295" height="72" rx="8" fill="#FFF9DB" stroke="#E67700" stroke-width="1.2"/>
+  <text x="1432.5" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 1 · 外层桌面壳</text>
+  <text x="1432.5" y="172" text-anchor="middle" font-size="11" fill="#495057">平台登录 · Token 刷新 · 自动升级</text>
+  <text x="1432.5" y="189" text-anchor="middle" font-size="11" fill="#495057">进程守护 · 中间件安全隧道</text>
+
+  <rect x="1285" y="222" width="295" height="72" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="1432.5" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 2 · 平台桥梁插件</text>
+  <text x="1432.5" y="264" text-anchor="middle" font-size="11" fill="#495057">Extension + MCP · 任务拉取 · 草稿同步 + 脱敏</text>
+  <text x="1432.5" y="281" text-anchor="middle" font-size="11" fill="#495057">用量遥测（离线队列）· 一键预览</text>
+
+  <rect x="1285" y="314" width="295" height="72" rx="8" fill="#F8F9FA" stroke="#868E96" stroke-width="1.2"/>
+  <text x="1432.5" y="336" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 3 · pi 底座（少改内核）</text>
+  <text x="1432.5" y="356" text-anchor="middle" font-size="11" fill="#495057">pi-agent 零 / 微改 · pi-web 薄改造门禁</text>
+  <text x="1432.5" y="373" text-anchor="middle" font-size="11" fill="#495057">配合本地代码仓 · IDE · CLI / Web UI</text>
+
+  <rect x="1285" y="430" width="295" height="55" rx="8" fill="#FFF4E6" stroke="#E8590C" stroke-width="1.2"/>
+  <text x="1432.5" y="452" text-anchor="middle" font-size="13" font-weight="600" fill="#B23A00">员工自填 API Key（仅存本地）</text>
+  <text x="1432.5" y="471" text-anchor="middle" font-size="11" fill="#495057">永不同步 · 预留平台托管 Provider 覆盖口</text>
+
+  <!-- ===== 外部：模型厂商 ===== -->
+  <rect x="720" y="600" width="280" height="65" rx="8" fill="#FFFFFF" stroke="#ADB5BD" stroke-width="1.2" stroke-dasharray="5,4"/>
+  <text x="860" y="623" text-anchor="middle" font-size="13" font-weight="600" fill="#495057">外部 · LLM 模型厂商</text>
+  <text x="860" y="644" text-anchor="middle" font-size="11" fill="#6B7280">OpenAI · Anthropic · 国内大模型 …</text>
+
+  <!-- ===== 连线 ===== -->
+  <!-- L1 PM 门户 → 需求与资产中心 -->
+  <line x1="380" y1="166" x2="480" y2="166" stroke="#8250DF" stroke-width="1.6" marker-end="url(#mP)"/>
+  <text x="430" y="153" text-anchor="middle" font-size="10" fill="#8250DF">需求 / 物料</text>
+  <text x="430" y="184" text-anchor="middle" font-size="10" fill="#8250DF">确认进迭代</text>
+
+  <!-- L2 云端 pi-web → PM 托管容器 -->
+  <path d="M220,294 V355 H480" fill="none" stroke="#8250DF" stroke-width="1.6" marker-end="url(#mP)"/>
+  <text x="350" y="347" text-anchor="middle" font-size="10" fill="#8250DF">HTTPS 会话流</text>
+
+  <!-- L3 Layer1 ⇄ 平台边界（Token / 隧道） -->
+  <line x1="1150" y1="166" x2="1285" y2="166" stroke="#4263EB" stroke-width="1.6" marker-start="url(#mB)" marker-end="url(#mB)"/>
+  <text x="1217" y="153" text-anchor="middle" font-size="10" fill="#4263EB">Token · 隧道</text>
+  <text x="1217" y="185" text-anchor="middle" font-size="10" fill="#4263EB">吊销即时生效</text>
+
+  <!-- L4 Layer2 ⇄ 平台边界（业务数据） -->
+  <line x1="1150" y1="258" x2="1285" y2="258" stroke="#0CA678" stroke-width="1.6" marker-start="url(#mG)" marker-end="url(#mG)"/>
+  <text x="1217" y="245" text-anchor="middle" font-size="10" fill="#0CA678">拉任务 · 草稿同步</text>
+  <text x="1217" y="277" text-anchor="middle" font-size="10" fill="#0CA678">遥测上报 · 预览触发</text>
+
+  <!-- L6 员工 Key → 模型厂商 -->
+  <path d="M1432.5,485 V632 H1000" fill="none" stroke="#E8590C" stroke-width="1.6" marker-end="url(#mO)"/>
+  <text x="1216" y="622" text-anchor="middle" font-size="10" fill="#E8590C">员工自填 Key 直连 · 不经平台 · 永不同步</text>
+
+  <!-- L7 PM 托管容器 → 模型厂商（Key 来源待决策） -->
+  <path d="M480,385 H430 V632 H720" fill="none" stroke="#E8590C" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#mO)"/>
+  <text x="575" y="622" text-anchor="middle" font-size="10" fill="#E8590C">模型调用 · 平台托管 Key（待决策）</text>
+
+  <!-- ===== 图例 ===== -->
+  <line x1="40" y1="701" x2="64" y2="701" stroke="#8250DF" stroke-width="2"/>
+  <text x="72" y="705" font-size="11" fill="#495057">PM 需求 / 会话流</text>
+  <line x1="250" y1="701" x2="274" y2="701" stroke="#4263EB" stroke-width="2"/>
+  <text x="282" y="705" font-size="11" fill="#495057">认证与管控（Token · 隧道）</text>
+  <line x1="520" y1="701" x2="544" y2="701" stroke="#0CA678" stroke-width="2"/>
+  <text x="552" y="705" font-size="11" fill="#495057">任务 · 同步 · 遥测 · 预览</text>
+  <line x1="800" y1="701" x2="824" y2="701" stroke="#E8590C" stroke-width="2"/>
+  <text x="832" y="705" font-size="11" fill="#495057">模型调用（不经平台）</text>
+  <line x1="1080" y1="701" x2="1104" y2="701" stroke="#E8590C" stroke-width="2" stroke-dasharray="6,4"/>
+  <text x="1112" y="705" font-size="11" fill="#495057">Key 来源待决策</text>
+</svg>

@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 940" width="1600" height="940" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Segoe UI, sans-serif">
+  <defs>
+    <marker id="mB" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#4263EB"/></marker>
+    <marker id="mG" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#0CA678"/></marker>
+    <marker id="mO" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#E67700"/></marker>
+    <marker id="mR" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#E03131"/></marker>
+    <marker id="mV" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#845EF7"/></marker>
+  </defs>
+
+  <rect width="1600" height="940" fill="#FFFFFF"/>
+
+  <!-- ===== 标题 ===== -->
+  <text x="40" y="40" font-size="21" font-weight="700" fill="#1F2937">开发桌面端 · 进程拓扑、Auth Broker 隔离与鉴权吊销链路</text>
+  <text x="40" y="63" font-size="12" fill="#6B7280">托盘壳 + 系统浏览器 · 平台 Token 永不离开 Layer 1 · 吊销时优雅中止 Agent 并保留本地文件</text>
+  <text x="1560" y="40" font-size="11" fill="#9CA3AF" text-anchor="end">v0.1 · 2026-12-14</text>
+
+  <!-- ==================== 一、进程拓扑与凭证隔离边界 ==================== -->
+  <text x="40" y="96" font-size="13" font-weight="700" fill="#343A40">一、进程拓扑与凭证隔离边界</text>
+
+  <!-- 左：系统默认浏览器 -->
+  <rect x="40" y="110" width="235" height="310" rx="12" fill="#FBF9FE" stroke="#D0BFFF" stroke-width="1.2"/>
+  <text x="58" y="135" font-size="12.5" font-weight="600" fill="#6741D9">系统默认浏览器</text>
+  <rect x="58" y="152" width="199" height="70" rx="8" fill="#F3F0FC" stroke="#845EF7" stroke-width="1.2"/>
+  <text x="157.5" y="176" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">SSO / OAuth2 + PKCE</text>
+  <text x="157.5" y="195" text-anchor="middle" font-size="10.5" fill="#495057">平台登录页 · 回调本机</text>
+  <text x="157.5" y="211" text-anchor="middle" font-size="10.5" fill="#495057">127.0.0.1:&lt;ephemeral&gt;</text>
+
+  <rect x="58" y="242" width="199" height="86" rx="8" fill="#F3F0FC" stroke="#845EF7" stroke-width="1.2"/>
+  <text x="157.5" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">本地 pi-web UI</text>
+  <text x="157.5" y="285" text-anchor="middle" font-size="10.5" fill="#495057">127.0.0.1:&lt;随机端口&gt;</text>
+  <text x="157.5" y="301" text-anchor="middle" font-size="10.5" fill="#495057">一次性 Ticket 换 Cookie</text>
+  <text x="157.5" y="317" text-anchor="middle" font-size="10.5" fill="#495057">HttpOnly · SameSite=Strict</text>
+
+  <text x="58" y="362" font-size="10.5" fill="#6B7280">本地防越权底线：</text>
+  <text x="58" y="379" font-size="10.5" fill="#6B7280">· 只监听 127.0.0.1</text>
+  <text x="58" y="396" font-size="10.5" fill="#6B7280">· 强校验 Host / Origin</text>
+  <text x="58" y="412" font-size="10.5" fill="#6B7280">· 阻断 CSRF / DNS Rebinding</text>
+
+  <!-- 中：开发本机 -->
+  <rect x="330" y="110" width="845" height="310" rx="12" fill="#FFFCF5" stroke="#FDEBD0" stroke-width="1.2"/>
+  <text x="350" y="135" font-size="12.5" font-weight="600" fill="#B35C00">开发本机 · 桌面端（exe / dmg）</text>
+
+  <!-- Layer 1 信任域 -->
+  <rect x="350" y="150" width="380" height="252" rx="10" fill="#FFF9DB" stroke="#E67700" stroke-width="1.5"/>
+  <text x="368" y="173" font-size="12" font-weight="700" fill="#B35C00">Layer 1 · 托盘壳（凭证信任域）</text>
+
+  <rect x="368" y="186" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
+  <text x="451" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Auth Manager</text>
+  <text x="451" y="224" text-anchor="middle" font-size="10" fill="#495057">Keychain 存 Refresh Token</text>
+  <text x="451" y="239" text-anchor="middle" font-size="10" fill="#495057">内存持短效 Access Token</text>
+
+  <rect x="546" y="186" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
+  <text x="629" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Local Auth Broker</text>
+  <text x="629" y="224" text-anchor="middle" font-size="10" fill="#495057">Unix Socket 0600 / Pipe</text>
+  <text x="629" y="239" text-anchor="middle" font-size="10" fill="#495057">白名单代发 · 注入 Token</text>
+
+  <rect x="368" y="260" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
+  <text x="451" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Control WS · 守护</text>
+  <text x="451" y="298" text-anchor="middle" font-size="10" fill="#495057">接收吊销 / 变更推送</text>
+  <text x="451" y="313" text-anchor="middle" font-size="10" fill="#495057">单实例锁 · 自动升级</text>
+
+  <rect x="546" y="260" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
+  <text x="629" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Tunnel Manager</text>
+  <text x="629" y="298" text-anchor="middle" font-size="10" fill="#495057">按项目拉起安全隧道</text>
+  <text x="629" y="313" text-anchor="middle" font-size="10" fill="#495057">直连平台 DB / Redis / MQ</text>
+
+  <rect x="368" y="336" width="344" height="52" rx="6" fill="#FFF5F5" stroke="#FFA8A8" stroke-width="1"/>
+  <text x="540" y="356" text-anchor="middle" font-size="11" font-weight="600" fill="#C92A2A">安全硬边界：平台 Token 永不离开 Layer 1</text>
+  <text x="540" y="375" text-anchor="middle" font-size="10" fill="#862E2E">不进子进程 env / 磁盘明文，防 bash 或 Prompt Injection 窃取</text>
+
+  <!-- 子进程组 -->
+  <rect x="805" y="150" width="350" height="252" rx="10" fill="#F8F9FA" stroke="#ADB5BD" stroke-width="1.3" stroke-dasharray="6,3"/>
+  <text x="823" y="173" font-size="12" font-weight="700" fill="#343A40">子进程组（无平台 Token · 父死自停）</text>
+
+  <rect x="823" y="186" width="314" height="62" rx="7" fill="#FFFFFF" stroke="#495057" stroke-width="1.1"/>
+  <text x="980" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web HTTP / WS Server（薄改造门禁）</text>
+  <text x="980" y="224" text-anchor="middle" font-size="10" fill="#495057">仅绑 127.0.0.1:&lt;随机端口&gt; · Ticket 换 Cookie</text>
+  <text x="980" y="239" text-anchor="middle" font-size="10" fill="#495057">登录遮罩 · 平台状态栏 · 控制指令</text>
+
+  <rect x="823" y="260" width="314" height="62" rx="7" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.1"/>
+  <text x="980" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web sessiond → pi-agent + Layer 2 插件</text>
+  <text x="980" y="298" text-anchor="middle" font-size="10" fill="#495057">独立数据目录 · 仅持会话级握手密钥</text>
+  <text x="980" y="313" text-anchor="middle" font-size="10" fill="#495057">拉任务 · 草稿同步脱敏 · 遥测离线队列</text>
+
+  <rect x="823" y="336" width="314" height="52" rx="6" fill="#FFFFFF" stroke="#CED4DA" stroke-width="1"/>
+  <text x="980" y="356" text-anchor="middle" font-size="11" font-weight="600" fill="#343A40">本地代码仓 · IDE · 员工自填 API Key</text>
+  <text x="980" y="375" text-anchor="middle" font-size="10" fill="#6B7280">吊销时保留全部本地文件，仅优雅中止活跃工具回合</text>
+
+  <!-- 右：自研平台 -->
+  <rect x="1255" y="110" width="305" height="310" rx="12" fill="#F8FAFF" stroke="#BAC8FF" stroke-width="1.2"/>
+  <text x="1275" y="135" font-size="12.5" font-weight="600" fill="#364FC7">自研平台 · 边界与安全中心</text>
+
+  <rect x="1275" y="152" width="265" height="68" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="1407.5" y="174" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">API 网关 + Redis 会话表</text>
+  <text x="1407.5" y="193" text-anchor="middle" font-size="10.5" fill="#495057">实时校验 device_session_id</text>
+  <text x="1407.5" y="209" text-anchor="middle" font-size="10.5" fill="#495057">权威审计日志 · 401 TOKEN_REVOKED</text>
+
+  <rect x="1275" y="236" width="265" height="68" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="1407.5" y="258" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">Control WS 推送通道</text>
+  <text x="1407.5" y="277" text-anchor="middle" font-size="10.5" fill="#495057">下发 SESSION_REVOKED</text>
+  <text x="1407.5" y="293" text-anchor="middle" font-size="10.5" fill="#495057">任务派发 / 需求变更 Diff 通知</text>
+
+  <rect x="1275" y="320" width="265" height="68" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="1407.5" y="342" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">安全隧道网关 → 中间件</text>
+  <text x="1407.5" y="361" text-anchor="middle" font-size="10.5" fill="#495057">动态短时效凭证 · 项目隔离</text>
+  <text x="1407.5" y="377" text-anchor="middle" font-size="10.5" fill="#495057">吊销时服务端强制断链</text>
+
+  <!-- 连线：浏览器 OAuth ⇄ Auth Manager -->
+  <line x1="257" y1="196" x2="368" y2="196" stroke="#4263EB" stroke-width="1.5" marker-start="url(#mB)" marker-end="url(#mB)"/>
+  <text x="302" y="187" text-anchor="middle" font-size="9.5" fill="#4263EB">PKCE 回调</text>
+  <text x="302" y="210" text-anchor="middle" font-size="9.5" fill="#4263EB">换 Token</text>
+
+  <!-- 连线：浏览器 pi-web UI ⇄ pi-web HTTP（经左侧空隙下绕至右侧进入） -->
+  <path d="M257,285 H302 V444 H1164 V217 H1137" fill="none" stroke="#845EF7" stroke-width="1.5" marker-start="url(#mV)" marker-end="url(#mV)"/>
+  <text x="733" y="436" text-anchor="middle" font-size="10" fill="#845EF7">本地 HTTP / WS · 127.0.0.1 · HttpOnly + SameSite=Strict Cookie</text>
+
+  <!-- 连线：Broker ⇄ pi-web HTTP（控制通道） -->
+  <line x1="712" y1="217" x2="823" y2="217" stroke="#0CA678" stroke-width="1.6" marker-start="url(#mG)" marker-end="url(#mG)"/>
+  <text x="767" y="206" text-anchor="middle" font-size="9.5" fill="#0CA678">受限 IPC</text>
+  <text x="767" y="232" text-anchor="middle" font-size="9.5" fill="#0CA678">验票 · 门禁</text>
+
+  <!-- 连线：Layer 1 ⇄ sessiond / Layer 2（业务代发 + 生命周期） -->
+  <line x1="712" y1="291" x2="823" y2="291" stroke="#E67700" stroke-width="1.6" marker-start="url(#mO)" marker-end="url(#mO)"/>
+  <text x="767" y="281" text-anchor="middle" font-size="9.5" fill="#E67700">Broker 代发</text>
+  <text x="767" y="306" text-anchor="middle" font-size="9.5" fill="#E67700">优雅中止</text>
+
+  <!-- 连线：本机 → 平台 -->
+  <line x1="1175" y1="186" x2="1275" y2="186" stroke="#4263EB" stroke-width="1.6" marker-start="url(#mB)" marker-end="url(#mB)"/>
+  <text x="1225" y="176" text-anchor="middle" font-size="9.5" fill="#4263EB">HTTPS + Bearer</text>
+
+  <line x1="1175" y1="270" x2="1275" y2="270" stroke="#E03131" stroke-width="1.6" marker-start="url(#mR)" marker-end="url(#mR)"/>
+  <text x="1225" y="260" text-anchor="middle" font-size="9.5" fill="#E03131">WSS 推送</text>
+  <text x="1225" y="285" text-anchor="middle" font-size="9.5" fill="#E03131">吊销指令</text>
+
+  <line x1="1175" y1="354" x2="1275" y2="354" stroke="#0CA678" stroke-width="1.6" marker-start="url(#mG)" marker-end="url(#mG)"/>
+  <text x="1225" y="344" text-anchor="middle" font-size="9.5" fill="#0CA678">加密隧道</text>
+
+  <!-- ==================== 二、冷启动与本地门禁鉴权流程 ==================== -->
+  <rect x="40" y="478" width="740" height="425" rx="12" fill="#F8FAFF" stroke="#D6DEFB" stroke-width="1.2"/>
+  <text x="62" y="505" font-size="13" font-weight="700" fill="#364FC7">二、冷启动与本地门禁鉴权流程</text>
+
+  <rect x="62" y="524" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
+  <circle cx="88" cy="553" r="13" fill="#4263EB"/><text x="88" y="557" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="114" y="547" font-size="12" font-weight="600" fill="#212529">单实例检查 + 读取系统钥匙串</text>
+  <text x="114" y="566" font-size="10.5" fill="#495057">已运行则直接唤起浏览器；否则读 Refresh Token 静默换取短效 Access Token。</text>
+
+  <rect x="62" y="596" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
+  <circle cx="88" cy="625" r="13" fill="#4263EB"/><text x="88" y="629" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="114" y="619" font-size="12" font-weight="600" fill="#212529">未登录 / 已过期 → 系统浏览器 OAuth2 + PKCE 登录</text>
+  <text x="114" y="638" font-size="10.5" fill="#495057">回调 127.0.0.1:&lt;临时端口&gt;/auth/callback，换取双 Token 与 device_session_id。</text>
+
+  <rect x="62" y="668" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
+  <circle cx="88" cy="697" r="13" fill="#4263EB"/><text x="88" y="701" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="114" y="691" font-size="12" font-weight="600" fill="#212529">启动 Broker + Control WS + 探测随机端口</text>
+  <text x="114" y="710" font-size="10.5" fill="#495057">生成握手密钥与控制密钥（仅内存），建立本地受限 IPC 与平台长连接。</text>
+
+  <rect x="62" y="740" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
+  <circle cx="88" cy="769" r="13" fill="#4263EB"/><text x="88" y="773" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="114" y="763" font-size="12" font-weight="600" fill="#212529">拉起 pi-web（sessiond + HTTP Server），等待 /healthz</text>
+  <text x="114" y="782" font-size="10.5" fill="#495057">只注入独立数据目录与 IPC 地址；控制密钥经 stdin 管道传递，不进 env。</text>
+
+  <rect x="62" y="812" width="696" height="68" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <circle cx="88" cy="846" r="13" fill="#364FC7"/><text x="88" y="850" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
+  <text x="114" y="838" font-size="12" font-weight="600" fill="#212529">一次性 Ticket 换 Cookie → 浏览器进入工作区</text>
+  <text x="114" y="856" font-size="10.5" fill="#495057">打开 http://127.0.0.1:&lt;port&gt;/auth/exchange?ticket=…（30 秒单次有效）；</text>
+  <text x="114" y="871" font-size="10.5" fill="#495057">pi-web 经 Broker 验票后种 HttpOnly + SameSite=Strict Cookie。</text>
+
+  <!-- ==================== 三、Token 即时吊销联动 ==================== -->
+  <rect x="820" y="478" width="740" height="425" rx="12" fill="#FFF9F9" stroke="#FFC9C9" stroke-width="1.2"/>
+  <text x="842" y="505" font-size="13" font-weight="700" fill="#C92A2A">三、Token 即时吊销端到端联动</text>
+
+  <rect x="842" y="524" width="696" height="58" rx="8" fill="#FFF5F5" stroke="#FA5252" stroke-width="1.2"/>
+  <circle cx="868" cy="553" r="13" fill="#E03131"/><text x="868" y="557" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">0</text>
+  <text x="894" y="547" font-size="12" font-weight="600" fill="#C92A2A">平台侧权威吊销（离职 / 踢下线 / 移出项目）</text>
+  <text x="894" y="566" font-size="10.5" fill="#495057">删 Redis 会话 → 网关返 401；服务端强断隧道；Control WS 推 SESSION_REVOKED。</text>
+
+  <rect x="842" y="596" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#FFA8A8" stroke-width="1.1"/>
+  <circle cx="868" cy="625" r="13" fill="#E03131"/><text x="868" y="629" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="894" y="619" font-size="12" font-weight="600" fill="#212529">Layer 1 收到推送或 401 → 销毁本地凭证，拒绝一切 Broker 转发</text>
+  <text x="894" y="638" font-size="10.5" fill="#495057">清空内存 Access Token 与钥匙串 Refresh Token，状态切至 REVOKED_LOCKING。</text>
+
+  <rect x="842" y="668" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#FFA8A8" stroke-width="1.1"/>
+  <circle cx="868" cy="697" r="13" fill="#E03131"/><text x="868" y="701" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="894" y="691" font-size="12" font-weight="600" fill="#212529">立刻切断全部中间件安全隧道</text>
+  <text x="894" y="710" font-size="10.5" fill="#495057">关闭本地转发端口、销毁动态凭证，DB / Redis / MQ 连接即刻中断。</text>
+
+  <rect x="842" y="740" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#FFA8A8" stroke-width="1.1"/>
+  <circle cx="868" cy="769" r="13" fill="#E03131"/><text x="868" y="773" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="894" y="763" font-size="12" font-weight="600" fill="#212529">优雅中止活跃 pi-agent 工具回合（保留本地磁盘文件）</text>
+  <text x="894" y="782" font-size="10.5" fill="#495057">经 Broker 下发 graceful abort（最多等 5 秒），不删除、不回滚开发者本机任何文件。</text>
+
+  <rect x="842" y="812" width="696" height="68" rx="8" fill="#FFF5F5" stroke="#E03131" stroke-width="1.2"/>
+  <circle cx="868" cy="846" r="13" fill="#C92A2A"/><text x="868" y="850" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="894" y="838" font-size="12" font-weight="600" fill="#212529">pi-web 切登录门禁 + 冻结遥测队列（按账号隔离）</text>
+  <text x="894" y="856" font-size="10.5" fill="#495057">销毁 Cookie、展示“登录已失效”；离线遥测待同账号重登后补报，换号不串报。</text>
+  <text x="894" y="871" font-size="10.5" fill="#862E2E">注：普通断网只进入 OFFLINE_DEGRADED，不锁屏、不打断本地工作。</text>
+</svg>

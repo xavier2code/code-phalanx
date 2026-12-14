@@ -1,0 +1,252 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1620 960" width="1620" height="960" font-family="-apple-system, BlinkMacSystemFont, PingFang SC, Hiragino Sans GB, Microsoft YaHei, Segoe UI, sans-serif">
+  <defs>
+    <marker id="mP" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#8250DF"/></marker>
+    <marker id="mB" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#4263EB"/></marker>
+    <marker id="mG" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#0CA678"/></marker>
+    <marker id="mO" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#E67700"/></marker>
+    <marker id="mR" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 Z" fill="#E03131"/></marker>
+  </defs>
+
+  <rect width="1620" height="960" fill="#FFFFFF"/>
+
+  <!-- ===== 标题 ===== -->
+  <text x="40" y="40" font-size="21" font-weight="700" fill="#1F2937">需求草稿同步与迭代交付 · 架构与状态流转总览</text>
+  <text x="40" y="63" font-size="12" fill="#6B7280">草稿三通道分流 + 脱敏重写 · 不可变快照链 · Tech Lead 变更把关 · 公司 Gitea 集成与默认免登一键预览</text>
+  <text x="1580" y="40" font-size="11" fill="#9CA3AF" text-anchor="end">v0.1 · 2026-12-14</text>
+
+  <!-- ==================== 一、草稿双轨与三通道同步 ==================== -->
+  <text x="40" y="96" font-size="13" font-weight="700" fill="#343A40">一、草稿区（私有备份）→ 脱敏重写 → 权威区（不可变快照 SoT）</text>
+
+  <!-- 左：草稿三通道 -->
+  <rect x="40" y="110" width="520" height="312" rx="12" fill="#FBF9FE" stroke="#D0BFFF" stroke-width="1.2"/>
+  <text x="58" y="135" font-size="12.5" font-weight="600" fill="#6741D9">草稿区 · 分通道同步（账号私有 · Outbox 幂等续传）</text>
+
+  <rect x="58" y="150" width="484" height="62" rx="8" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.1"/>
+  <text x="74" y="172" font-size="12" font-weight="600" fill="#212529">① 会话流（pi-agent JSONL 事件）</text>
+  <text x="74" y="191" font-size="10.5" fill="#495057">按 seq 增量 append · 单写者租约（换设备显式“接管”，旧端自动转只读）</text>
+  <text x="74" y="205" font-size="10" fill="#6741D9">存储：服务端事件表 + 冷归档 · Dev 会话支持项目级开关</text>
+
+  <rect x="58" y="224" width="484" height="62" rx="8" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.1"/>
+  <text x="74" y="246" font-size="12" font-weight="600" fill="#212529">② 大物料（图片 / PDF / Figma 导出 / 音视频）</text>
+  <text x="74" y="265" font-size="10.5" fill="#495057">预签名 URL 直传对象存储 · SHA-256 内容寻址天然去重（单文件默认 ≤ 50MB）</text>
+  <text x="74" y="279" font-size="10" fill="#6741D9">路径重写：上行转 asset://&lt;id&gt;/&lt;name&gt; · 下行物化至 .pi-assets/&lt;id&gt;/</text>
+
+  <rect x="58" y="298" width="484" height="62" rx="8" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.1"/>
+  <text x="74" y="320" font-size="12" font-weight="600" fill="#212529">③ 结构化文档（Spec/PRD + 编号 AC）与原型代码</text>
+  <text x="74" y="339" font-size="10.5" fill="#495057">文档：base_version 乐观锁（冲突保留双版本合并） · 原型：Git 草稿分支</text>
+  <text x="74" y="353" font-size="10" fill="#6741D9">硬性约束：验收标准必须结构化编号（AC#1, AC#2…）以支撑 Diff 映射</text>
+
+  <rect x="58" y="372" width="484" height="36" rx="6" fill="#F3F0FC" stroke="#B197FC" stroke-width="1"/>
+  <text x="300" y="394" text-anchor="middle" font-size="10.5" font-weight="600" fill="#5F3DC4">Outbox 强一致：创建快照前必须 flush 全量队列，未完成返回 409 SYNC_PENDING</text>
+
+  <!-- 中：三道脱敏闸 + 冻结门禁 -->
+  <rect x="615" y="110" width="255" height="312" rx="12" fill="#FFF9DB" stroke="#F08C00" stroke-width="1.2"/>
+  <text x="633" y="135" font-size="12.5" font-weight="600" fill="#B35C00">同步桥梁 · 脱敏与冻结门禁</text>
+
+  <rect x="633" y="150" width="219" height="122" rx="8" fill="#FFFFFF" stroke="#E67700" stroke-width="1.1"/>
+  <text x="742.5" y="172" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">三道脱敏闸（上行必经）</text>
+  <text x="646" y="193" font-size="10" fill="#495057">1. 路径黑名单：auth.json / .env*</text>
+  <text x="646" y="208" font-size="10" fill="#495057">   *.pem / .aws → [BLOCKED]</text>
+  <text x="646" y="226" font-size="10" fill="#495057">2. 内容扫描：sk-/ghp_/AKIA/Bearer</text>
+  <text x="646" y="241" font-size="10" fill="#495057">   → [REDACTED:类型] + 计数提示</text>
+  <text x="646" y="259" font-size="10" fill="#495057">3. Broker 二次校验 + 大小上限</text>
+
+  <rect x="633" y="286" width="219" height="120" rx="8" fill="#FFF4E6" stroke="#D9480F" stroke-width="1.3"/>
+  <text x="742.5" y="308" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B23A00">唯一准入门禁：确认进入迭代</text>
+  <text x="646" y="329" font-size="10" fill="#495057">· 校验全部 Outbox 落库完毕</text>
+  <text x="646" y="346" font-size="10" fill="#495057">· 校验 AC 条目已结构化编号</text>
+  <text x="646" y="363" font-size="10" fill="#495057">· 关联物料 ref_count +1（防 GC）</text>
+  <text x="646" y="380" font-size="10" fill="#495057">· 产出不可变快照 S1（只增不改）</text>
+  <text x="646" y="396" font-size="10" fill="#B23A00">→ 写入平台权威审计日志</text>
+
+  <!-- 右：平台权威区 + 公司 Gitea -->
+  <rect x="925" y="110" width="655" height="312" rx="12" fill="#F8FAFF" stroke="#BAC8FF" stroke-width="1.2"/>
+  <text x="945" y="135" font-size="12.5" font-weight="600" fill="#364FC7">权威区（平台 SoT · 只增不改）+ 公司现有 Gitea</text>
+
+  <!-- 快照版本链 -->
+  <rect x="945" y="150" width="380" height="110" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <text x="962" y="172" font-size="12" font-weight="600" fill="#212529">不可变迭代快照链（Snapshot Chain）</text>
+  <rect x="962" y="186" width="102" height="58" rx="6" fill="#FFFFFF" stroke="#4263EB" stroke-width="1.1"/>
+  <text x="1013" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#364FC7">S1 (v1.0)</text>
+  <text x="1013" y="222" text-anchor="middle" font-size="9.5" fill="#495057">Spec + AC#1..3</text>
+  <text x="1013" y="236" text-anchor="middle" font-size="9.5" fill="#495057">Assets + SHA</text>
+
+  <line x1="1064" y1="215" x2="1096" y2="215" stroke="#4263EB" stroke-width="1.5" marker-end="url(#mB)"/>
+
+  <rect x="1098" y="186" width="102" height="58" rx="6" fill="#FFFFFF" stroke="#4263EB" stroke-width="1.1"/>
+  <text x="1149" y="206" text-anchor="middle" font-size="11" font-weight="700" fill="#364FC7">S2 (v1.1)</text>
+  <text x="1149" y="222" text-anchor="middle" font-size="9.5" fill="#495057">parent = S1</text>
+  <text x="1149" y="236" text-anchor="middle" font-size="9.5" fill="#495057">结构化 Diff</text>
+
+  <line x1="1200" y1="215" x2="1232" y2="215" stroke="#4263EB" stroke-width="1.5" stroke-dasharray="3,2" marker-end="url(#mB)"/>
+
+  <rect x="1234" y="186" width="76" height="58" rx="6" fill="#F8FAFF" stroke="#748FFC" stroke-width="1.1" stroke-dasharray="4,3"/>
+  <text x="1272" y="212" text-anchor="middle" font-size="11" font-weight="600" fill="#5C7CFA">S(n+1)</text>
+  <text x="1272" y="228" text-anchor="middle" font-size="9.5" fill="#6B7280">永不覆盖</text>
+
+  <!-- Task 实体 -->
+  <rect x="945" y="274" width="380" height="132" rx="8" fill="#FFFFFF" stroke="#4263EB" stroke-width="1.1"/>
+  <text x="962" y="296" font-size="12" font-weight="600" fill="#212529">派发任务（Task）与交付记录</text>
+  <text x="962" y="317" font-size="10.5" fill="#495057">· 绑定 spec_version（如 S1）与关联验收条目列表 [AC#1, AC#2]</text>
+  <text x="962" y="335" font-size="10.5" fill="#495057">· 记录 Gitea 仓库、task/&lt;id&gt;/&lt;slug&gt; 分支、最新 commit_sha、PR#</text>
+  <text x="962" y="353" font-size="10.5" fill="#495057">· 挂载可选预览记录（preview_url、ttl、状态）</text>
+  <text x="962" y="371" font-size="10.5" fill="#495057">· 里程碑审批与统一部署以 Gitea PR 合并为准（预览不卡 Gate）</text>
+  <text x="962" y="391" font-size="10" fill="#364FC7">→ 全部变更、审批、派发、部署均落权威审计日志</text>
+
+  <!-- 右侧：公司现有 Gitea -->
+  <rect x="1342" y="150" width="220" height="256" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.3"/>
+  <text x="1452" y="174" text-anchor="middle" font-size="12.5" font-weight="700" fill="#087F5B">公司现有 Gitea</text>
+  <text x="1452" y="193" text-anchor="middle" font-size="10" fill="#495057">OAuth / Deploy Key + Webhook</text>
+
+  <rect x="1358" y="208" width="188" height="54" rx="6" fill="#FFFFFF" stroke="#0CA678" stroke-width="1"/>
+  <text x="1452" y="228" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">临时任务分支</text>
+  <text x="1452" y="245" text-anchor="middle" font-size="9.5" fill="#495057">task/&lt;task_id&gt;/&lt;slug&gt;</text>
+  <text x="1452" y="257" text-anchor="middle" font-size="9.5" fill="#495057">触发预览构建</text>
+
+  <rect x="1358" y="274" width="188" height="54" rx="6" fill="#FFFFFF" stroke="#0CA678" stroke-width="1"/>
+  <text x="1452" y="294" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">Pull Request 评审</text>
+  <text x="1452" y="311" text-anchor="middle" font-size="9.5" fill="#495057">Webhook 回传 PR 状态</text>
+  <text x="1452" y="323" text-anchor="middle" font-size="9.5" fill="#495057">与 CI 检查结果</text>
+
+  <rect x="1358" y="340" width="188" height="54" rx="6" fill="#FFFFFF" stroke="#0CA678" stroke-width="1"/>
+  <text x="1452" y="360" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">主干合入 → 部署</text>
+  <text x="1452" y="377" text-anchor="middle" font-size="9.5" fill="#495057">里程碑通过后由平台</text>
+  <text x="1452" y="389" text-anchor="middle" font-size="9.5" fill="#495057">统一构建部署正式环境</text>
+
+  <!-- 上半部分连线 -->
+  <line x1="560" y1="210" x2="615" y2="210" stroke="#8250DF" stroke-width="1.6" marker-end="url(#mP)"/>
+  <text x="587" y="201" text-anchor="middle" font-size="9.5" fill="#8250DF">上行脱敏</text>
+  <line x1="560" y1="345" x2="615" y2="345" stroke="#E67700" stroke-width="1.6" marker-end="url(#mO)"/>
+  <text x="587" y="336" text-anchor="middle" font-size="9.5" fill="#E67700">确认进迭代</text>
+  <line x1="870" y1="345" x2="925" y2="345" stroke="#4263EB" stroke-width="1.6" marker-end="url(#mB)"/>
+  <text x="897" y="336" text-anchor="middle" font-size="9.5" fill="#4263EB">冻结快照</text>
+
+  <!-- ==================== 二、左下：需求状态机与迭代中变更审批 ==================== -->
+  <rect x="40" y="454" width="760" height="466" rx="12" fill="#FBF9FE" stroke="#D0BFFF" stroke-width="1.2"/>
+  <text x="62" y="482" font-size="13" font-weight="700" fill="#5F3DC4">二、需求状态机与迭代中变更关卡（Tech Lead 把关）</text>
+
+  <!-- 主干状态胶囊 -->
+  <rect x="62" y="502" width="102" height="40" rx="20" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.3"/>
+  <text x="113" y="526" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">draft</text>
+
+  <line x1="164" y1="522" x2="206" y2="522" stroke="#8250DF" stroke-width="1.5" marker-end="url(#mP)"/>
+  <text x="185" y="514" text-anchor="middle" font-size="9" fill="#6741D9">提审</text>
+
+  <rect x="208" y="502" width="110" height="40" rx="20" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.3"/>
+  <text x="263" y="526" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">in_review</text>
+
+  <line x1="318" y1="522" x2="360" y2="522" stroke="#8250DF" stroke-width="1.5" marker-end="url(#mP)"/>
+  <text x="339" y="514" text-anchor="middle" font-size="9" fill="#6741D9">通过</text>
+
+  <rect x="362" y="502" width="110" height="40" rx="20" fill="#FFFFFF" stroke="#845EF7" stroke-width="1.3"/>
+  <text x="417" y="526" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">approved</text>
+
+  <line x1="472" y1="522" x2="518" y2="522" stroke="#4263EB" stroke-width="1.6" marker-end="url(#mB)"/>
+  <text x="495" y="514" text-anchor="middle" font-size="9" fill="#364FC7">冻结S1</text>
+
+  <rect x="520" y="502" width="128" height="40" rx="20" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.5"/>
+  <text x="584" y="526" text-anchor="middle" font-size="11.5" font-weight="700" fill="#364FC7">in_iteration</text>
+
+  <line x1="648" y1="522" x2="684" y2="522" stroke="#0CA678" stroke-width="1.5" marker-end="url(#mG)"/>
+
+  <rect x="686" y="502" width="94" height="40" rx="20" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.3"/>
+  <text x="733" y="526" text-anchor="middle" font-size="11.5" font-weight="600" fill="#087F5B">accepted</text>
+
+  <!-- 打回箭头 -->
+  <path d="M263,542 V564 H113 V542" fill="none" stroke="#E03131" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#mR)"/>
+  <text x="188" y="576" text-anchor="middle" font-size="9.5" fill="#C92A2A">评审打回（带意见回到草稿）</text>
+
+  <!-- 迭代中变更闭环 -->
+  <rect x="62" y="596" width="716" height="304" rx="10" fill="#FFFFFF" stroke="#B197FC" stroke-width="1.2"/>
+  <text x="80" y="620" font-size="12" font-weight="700" fill="#5F3DC4">迭代中变更闭环（S1 已冻结，PM 在新草稿 v1.1 提出变更）</text>
+
+  <rect x="80" y="636" width="680" height="50" rx="7" fill="#F8F9FA" stroke="#CED4DA" stroke-width="1"/>
+  <circle cx="104" cy="661" r="12" fill="#8250DF"/><text x="104" y="665" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="128" y="656" font-size="11.5" font-weight="600" fill="#212529">PM 提交变更申请（ChangeRequest → pending_analysis）</text>
+  <text x="128" y="674" font-size="10" fill="#495057">系统自动生成 S1 vs v1.1 的结构化 Diff（AC 增删改、文档章节变更、物料差异）。</text>
+
+  <rect x="80" y="698" width="680" height="50" rx="7" fill="#F8F9FA" stroke="#CED4DA" stroke-width="1"/>
+  <circle cx="104" cy="723" r="12" fill="#8250DF"/><text x="104" y="727" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="128" y="718" font-size="11.5" font-weight="600" fill="#212529">AI 影响分析（pending_tech_lead_review）</text>
+  <text x="128" y="736" font-size="10" fill="#495057">按 AC 编号映射受影响 Task 列表、预估返工范围与接口/数据模型波及面，附带风险等级。</text>
+
+  <rect x="80" y="760" width="680" height="56" rx="7" fill="#FFF9DB" stroke="#E67700" stroke-width="1.3"/>
+  <circle cx="104" cy="788" r="12" fill="#E67700"/><text x="104" y="792" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="128" y="781" font-size="11.5" font-weight="700" fill="#B35C00">技术负责人确认关卡（必经人工拍板）</text>
+  <text x="128" y="799" font-size="10" fill="#495057">三选一：① 批准生效 → 冻结 S2（parent=S1）；② 延后至下个迭代（deferred，当前仍按 S1 验收）；</text>
+  <text x="128" y="811" font-size="10" fill="#495057">③ 打回补充说明（rejected）。</text>
+
+  <rect x="80" y="828" width="680" height="56" rx="7" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
+  <circle cx="104" cy="856" r="12" fill="#4263EB"/><text x="104" y="860" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="128" y="849" font-size="11.5" font-weight="600" fill="#364FC7">精准推送 Diff → Dev 人工确认后再注入 Agent 上下文</text>
+  <text x="128" y="867" font-size="10" fill="#495057">仅受影响 Task 置为 spec_changed 并经 Control WS 推送卡片；Dev 点“应用 v1.1”后才由 Layer 2</text>
+  <text x="128" y="879" font-size="10" fill="#495057">拉取新快照与 Diff 摘要注入本地 pi-agent，绝不静默篡改进行中的任务目标。</text>
+
+  <!-- ==================== 三、右下：Dev 任务状态机与 Gitea 一键预览 ==================== -->
+  <rect x="820" y="454" width="760" height="466" rx="12" fill="#F2FBF7" stroke="#96F2D7" stroke-width="1.2"/>
+  <text x="842" y="482" font-size="13" font-weight="700" fill="#087F5B">三、Dev 任务交付状态机与 Gitea 一键预览（不卡里程碑 Gate）</text>
+
+  <!-- Task 状态链第一行 -->
+  <rect x="842" y="502" width="74" height="38" rx="19" fill="#FFFFFF" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="879" y="525" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">ready</text>
+
+  <line x1="916" y1="521" x2="940" y2="521" stroke="#0CA678" stroke-width="1.4" marker-end="url(#mG)"/>
+
+  <rect x="942" y="502" width="84" height="38" rx="19" fill="#FFFFFF" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="984" y="525" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">claimed</text>
+
+  <line x1="1026" y1="521" x2="1050" y2="521" stroke="#0CA678" stroke-width="1.4" marker-end="url(#mG)"/>
+
+  <rect x="1052" y="502" width="104" height="38" rx="19" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.5"/>
+  <text x="1104" y="525" text-anchor="middle" font-size="11" font-weight="700" fill="#087F5B">in_progress</text>
+
+  <line x1="1156" y1="521" x2="1186" y2="521" stroke="#0CA678" stroke-width="1.4" marker-end="url(#mG)"/>
+  <text x="1171" y="513" text-anchor="middle" font-size="8.5" fill="#087F5B">提PR</text>
+
+  <rect x="1188" y="502" width="96" height="38" rx="19" fill="#FFFFFF" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="1236" y="525" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">in_review</text>
+
+  <line x1="1284" y1="521" x2="1312" y2="521" stroke="#0CA678" stroke-width="1.4" marker-end="url(#mG)"/>
+
+  <rect x="1314" y="502" width="90" height="38" rx="19" fill="#FFFFFF" stroke="#0CA678" stroke-width="1.2"/>
+  <text x="1359" y="525" text-anchor="middle" font-size="11" font-weight="600" fill="#212529">merged</text>
+
+  <line x1="1404" y1="521" x2="1432" y2="521" stroke="#4263EB" stroke-width="1.5" marker-end="url(#mB)"/>
+
+  <rect x="1434" y="502" width="124" height="38" rx="19" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.4"/>
+  <text x="1496" y="525" text-anchor="middle" font-size="11" font-weight="700" fill="#364FC7">deployed</text>
+
+  <!-- 旁路分支：spec_changed & 可选 preview -->
+  <rect x="860" y="556" width="140" height="30" rx="15" fill="#FFF5F5" stroke="#FA5252" stroke-width="1.1"/>
+  <text x="930" y="575" text-anchor="middle" font-size="10.5" font-weight="600" fill="#C92A2A">spec_changed</text>
+  <path d="M1080,540 V571 H1000" fill="none" stroke="#E03131" stroke-width="1.2" marker-start="url(#mR)" marker-end="url(#mR)"/>
+
+  <rect x="1154" y="556" width="236" height="30" rx="15" fill="#FFF9DB" stroke="#E67700" stroke-width="1.1" stroke-dasharray="4,2"/>
+  <text x="1272" y="575" text-anchor="middle" font-size="10.5" font-weight="600" fill="#B35C00">可选旁路：preview（不卡里程碑）</text>
+  <path d="M1125,540 V571 H1154" fill="none" stroke="#E67700" stroke-width="1.2" marker-start="url(#mO)" marker-end="url(#mO)"/>
+
+  <!-- 一键预览流水线 -->
+  <rect x="842" y="596" width="716" height="304" rx="10" fill="#FFFFFF" stroke="#63E6BE" stroke-width="1.2"/>
+  <text x="860" y="620" font-size="12" font-weight="700" fill="#087F5B">一键预览构建与访问安全护栏（基于公司 Gitea）</text>
+
+  <rect x="860" y="636" width="680" height="50" rx="7" fill="#F8F9FA" stroke="#CED4DA" stroke-width="1"/>
+  <circle cx="884" cy="661" r="12" fill="#0CA678"/><text x="884" y="665" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">1</text>
+  <text x="908" y="656" font-size="11.5" font-weight="600" fill="#212529">Dev 在 pi-web 点击“一键预览”（需人工确认，Agent 不可静默触发）</text>
+  <text x="908" y="674" font-size="10" fill="#495057">Layer 2 将工作提交推送至 Gitea 分支 task/&lt;task_id&gt;/&lt;slug&gt;，经 Broker 调用 preview/trigger {commit_sha}。</text>
+
+  <rect x="860" y="698" width="680" height="50" rx="7" fill="#F8F9FA" stroke="#CED4DA" stroke-width="1"/>
+  <circle cx="884" cy="723" r="12" fill="#0CA678"/><text x="884" y="727" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">2</text>
+  <text x="908" y="718" font-size="11.5" font-weight="600" fill="#212529">平台从 Gitea 拉分支统一构建 + 隔离预览容器</text>
+  <text x="908" y="736" font-size="10" fill="#495057">走统一 Dockerfile/CI 杜绝环境漂移；独立 DB schema / 脱敏种子数据 / MQ 前缀，不碰开发公共库。</text>
+
+  <rect x="860" y="760" width="680" height="58" rx="7" fill="#FFF9DB" stroke="#E67700" stroke-width="1.3"/>
+  <circle cx="884" cy="789" r="12" fill="#E67700"/><text x="884" y="793" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">3</text>
+  <text x="908" y="781" font-size="11.5" font-weight="700" fill="#B35C00">默认免登预览链接 + 5 项配套安全护栏</text>
+  <text x="908" y="799" font-size="10" fill="#495057">① 高熵随机子域/令牌（≥128 bit 不可枚举）；② 默认 TTL 自动过期停机；③ 一键撤销或切 SSO 保护；</text>
+  <text x="908" y="812" font-size="10" fill="#495057">④ 强制 X-Robots-Tag: noindex；⑤ 严禁挂载生产数据/真实外部支付或生产 Webhook。</text>
+
+  <rect x="860" y="830" width="680" height="54" rx="7" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
+  <circle cx="884" cy="857" r="12" fill="#087F5B"/><text x="884" y="861" text-anchor="middle" font-size="10.5" font-weight="700" fill="#FFFFFF">4</text>
+  <text x="908" y="850" font-size="11.5" font-weight="600" fill="#087F5B">推送预览链接 + 自动回收 + Gitea PR 合入主路径</text>
+  <text x="908" y="868" font-size="10" fill="#495057">PREVIEW_READY 推至桌面端与任务卡；同分支新提交滚动更新；空闲 N 小时或 PR 合并后自动销毁容器。</text>
+</svg>
