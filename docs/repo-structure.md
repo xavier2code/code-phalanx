@@ -1,21 +1,29 @@
 # 代码仓库与目录结构规划
 
-> 版本：v0.1 · 日期：2026-12-14  
+> 版本：v0.2 · 日期：2026-12-14（v0.2：确定分仓策略为打包仓而非 fork；新增 pi-web-platform-plugin 与 local-auth-proxy）  
 > 上游设计：[架构总览](./architecture.md) · [桌面端进程与鉴权](./desktop-process-and-auth-design.md) · [草稿同步与迭代交付](./sync-and-delivery-design.md)
 
 ---
 
-## 1. 分仓策略：1 个平台 Monorepo + 上游薄改 Fork 独立仓
+## 1. 已确认项与分仓策略
 
-为了既享受**跨端协议/错误码共享**的效率，又避免**同步开源 `pi` 上游更新时的合并地狱**，采用「**平台 Monorepo + 底座独立 Fork**」策略：
+已确认（详见各文档）：
+
+- ✅ **代码托管**：公司现有 Gitea，平台通过 Deploy Key / OAuth + Webhook 集成。
+- ✅ **预览与里程碑**：预览不卡 Gate，默认免登 + 5 项护栏。
+- ✅ **变更关卡**：PM 提交 → AI 影响分析 → 技术负责人确认 → 冻结新快照并推 Diff。
+- ✅ **桌面壳技术栈**：Go（纯托盘 + 唤起系统浏览器），后端 Go，前端 React + Vite + TS。
+- ✅ **`pi` 生态消费方式**：`pi-agent` 零改内核（仅插件）；`pi-web` 不 fork 源码，采用“上游原样 + 官方 Plugin API v5 插件 + 安全默认配置”打包仓。
+
+分仓策略：
 
 | 仓库 | 定位 | 与上游关系 |
 | :--- | :--- | :--- |
-| **`pi`（本仓库，Monorepo）** | 平台控制面、Web 门户、开发桌面壳、Layer 2 桥梁插件、公共协议/脱敏库、容器镜像与部署编排 | 完全自研代码 |
-| **`pi-web-platform`（独立 GitHub 打包仓）** | **上游 `@jmfederico/pi-web` 原样发行包（零源码侵入）+ 预装平台插件 + 安全默认配置** | 锁定上游 tag（当前 `v1.202612.4`）；跟进上游仅改版本号。所有薄改造能力由本仓 `packages/pi-web-platform-plugin`（PI WEB Plugin API v5：登录门禁遮罩、任务/预览卡、Broker 客户端、官方 `abort()` 优雅中止）实现 |
-| **`pi-agent`（直接消费上游发行包）** | `pi-agent` 核心运行时，**目标零改内核** | 锁定精确版本号，所有平台能力通过本仓 `packages/pi-bridge` 插件注入 |
+| **`pi`（本仓库，Monorepo）** | 平台控制面、Web 门户、开发桌面壳、`pi-bridge`（Layer 2）、`pi-web-platform-plugin`（PI WEB 平台插件）、公共协议/脱敏库、容器镜像与部署编排 | 完全自研代码，不包含任何上游源码 |
+| **`pi-web-platform`（独立 GitHub 打包仓，`github:xavier2code/pi-web-platform`）** | **上游 `@jmfederico/pi-web` 原样发行包（零源码侵入）+ 预装平台插件 + 安全默认配置** | 锁定上游 tag（当前 `v1.202612.4`），跟进上游仅改版本号 |
+| **`pi-agent`（直接消费上游发行包）** | `pi-agent` 核心运行时，**零改内核** | 锁定精确版本号（当前 `1.10.0`），所有平台能力通过本仓 `packages/pi-bridge` 插件注入 |
 
-> **版本锁定机制**：本仓维护 `third-party/upstream.lock.json`，统一记录 `pi-agent`、`pi-web-platform`、内置 Node/Bun 运行时的精确版本号与 SHA-256 校验和，供桌面打包与 PM 容器镜像共同消费。
+> **版本锁定机制**：本仓维护 `third-party/upstream.lock.json`，统一记录 `pi-agent`、`pi-web` 上游与打包仓的精确版本号 / commit，供桌面打包与 PM 容器镜像共同消费。
 
 ---
 

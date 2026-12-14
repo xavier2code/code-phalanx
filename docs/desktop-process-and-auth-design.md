@@ -1,6 +1,6 @@
 # 开发桌面端 · 进程架构与鉴权链路设计
 
-> 版本：v0.1 · 日期：2026-12-14  
+> 版本：v0.2 · 日期：2026-12-14（v0.2：基于上游源码摩底，改为 PI WEB Plugin API v5 + 官方 `abort()`，废弃 `CONTROL_SECRET`/stdin 方案）  
 > 上游架构：[架构总览](./architecture.md) · 视图文件：[desktop-process-and-auth.svg](./desktop-process-and-auth.svg)
 
 ![开发桌面端进程拓扑与鉴权吊销链路](./desktop-process-and-auth.svg)
@@ -11,9 +11,11 @@
 
 | 决策项 | 拍板方案 | 核心理由 |
 | :--- | :--- | :--- |
-| **Layer 1 外层壳形态** | **Tauri（或 Go 托盘）+ 唤起系统默认浏览器** | 安装包轻、内存占用低；复用开发者常用浏览器与 SSO 会话，无需额外维护 Chromium |
+| **Layer 1 外层壳形态** | **Go 托盘 + 唤起系统默认浏览器** | 安装包轻、内存占用低；复用开发者常用浏览器与 SSO 会话；与后端同语言共享 `protocol`/`redaction` 包 |
 | **平台 Token 隔离模式** | **Layer 1 Local Auth Broker 代理模式** | 平台 Access/Refresh Token 永不离开 Layer 1，不进子进程环境变量或磁盘明文，防范 `bash` 脚本或 Prompt Injection 窃取 |
 | **Token 吊销本地策略** | **锁平台通信 + 断隧道 + `pi-web` 切登录门禁 + 优雅中止活跃 Agent 工具回合 + 保留本地磁盘文件** | 既保证平台资产/中间件访问秒级阻断，又不误毁开发者未保存的本地代码 |
+| **`pi-web` 定制方式** | **上游原样发行包 + 官方 Plugin API v5 插件（`pi-web-platform-plugin`）+ Layer 1 本地认证反向代理** | 上游单租户且无内建鉴权，官方明说“远程访问需走认证反向代理”；平台所有定制均落在插件与 Layer 1，跟进上游零冲突 |
+| **`pi-agent` 定制方式** | **零改内核，仅通过 Extension 事件钩子 + `registerTool` 接入（`pi-bridge`）** | 上游 `message_end`(usage) / `tool_execution_end`(durationMs) / `ctx.abort()` 已满足遥测与控制需求 |
 
 ---
 
@@ -24,27 +26,31 @@
 ```text
 Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
  ├── Auth Manager       ：OAuth2 + PKCE 登录、Access Token 内存托管、Refresh Token 存系统钥匙串
- ├── Local Auth Broker  ：本地受限 IPC 服务，白名单代发平台业务请求，拒绝任何导出 Token 能力
+ ├── Local Auth Proxy   ：浏览器 ↔ pi-web-server 之间的认证反向代理：Ticket 换 Cookie、门禁拦截（上游官方推荐的鉴权方式）
+ ├── Local Auth Broker  ：本地受限 IPC 服务，白名单代发平台业务请求 + SSE 控制事件流，拒绝任何导出 Token 能力
  ├── Control WS Client  ：与平台保持轻量 WSS 长连接，接收吊销、任务派发、需求变更 Diff 推送
  ├── Tunnel Manager     ：按项目/环境动态建立与销毁平台中间件（DB/Redis/MQ）安全隧道
  ├── Auto Updater       ：后台检查/下载/验签更新包，提示确认后优雅停机替换并自启
  └── Managed Child Group（受控子进程组，绑定父进程生命周期）
-      ├── pi-web sessiond ：管理本地会话与 pi-agent 子进程生命周期（独立 PI_WEB_DATA_DIR）
-      └── pi-web server   ：仅监听 127.0.0.1:<随机空闲端口>，承载薄改造登录门禁与工作区 UI
-           └── pi-agent (+ Layer 2 平台插件 Extension / MCP)
+      ├── pi-web sessiond ：上游原样二进制；管理本地会话与 pi-agent 子进程生命周期（独立 PI_WEB_DATA_DIR / PI_CODING_AGENT_DIR）
+      │      └── pi-web-platform-plugin（server 入口，Plugin API v5）：Broker SSE 客户端、官方 SESSION_LIFECYCLE_V2.abort() 调用
+      └── pi-web server   ：上游原样二进制；仅监听 127.0.0.1:<随机空闲端口>（PI_WEB_HOST_ACCESS 限制为 127.0.0.1）
+             └── pi-web-platform-plugin（browser 入口）：AUTH_LOCKED 门禁遮罩、任务/变更/预览卡片
+                  └── pi-agent (+ pi-bridge Extension / MCP，零改内核)
 ```
 
 ### 2.2 本地目录隔离规范
 
-完全隔离宿主机全局 Node/npm 与开发者自有的 `~/.pi` 目录：
+完全隔离宿主机全局 Node/npm 与开发者自有的 `~/.pi` 目录。上游提供两个官方环境变量开关：`PI_WEB_DATA_DIR`（pi-web 数据）与 `PI_CODING_AGENT_DIR`（pi-agent 的 auth/models/sessions/packages 状态目录），Layer 1 拉起子进程时强制注入：
 
 - **macOS**：`~/Library/Application Support/<AppName>/`
 - **Windows**：`%LOCALAPPDATA%\<AppName>\`
 
 ```text
 <AppRoot>/
-├── runtime/            # 内置固定版本 Node/Bun、pi-agent、pi-web、Layer 2 官方插件包（只读）
-├── data/               # 注入为子进程的 PI_WEB_DATA_DIR（会话记录、工作区索引）
+├── runtime/            # 内置固定版本 Node、pi-agent、pi-web-platform 打包产物（上游 pi-web 原样 + 平台插件，只读）
+├── data/pi-web/        # 注入为子进程的 PI_WEB_DATA_DIR（pi-web 会话索引、插件数据）
+├── data/agent/         # 注入为子进程的 PI_CODING_AGENT_DIR（pi-agent 的 models/sessions/packages；员工自填 API Key 的 auth.json 也在此目录，永不外传）
 ├── telemetry/          # 按 user_id 分片的离线遥测队列（SQLite/JSONL，断网续传）
 ├── run/                # 运行期临时文件：单实例锁 app.lock、Broker Socket（权限 0600）
 └── logs/               # 轮转日志（脱敏，严禁记录 Token / API Key）
@@ -108,10 +114,11 @@ Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
    - Layer 1 校验 `state`、用 `code + code_verifier` 换取双 Token 与 `device_session_id`，写入系统钥匙串，立即关闭临时回调端口。
 3. **启动基础设施**：
    - 启动 `Local Auth Broker`、建立 `Control WS` 长连接（携带 `Bearer <AccessToken>`）；
-   - 启动子进程组（`sessiond` + `pi-web HTTP Server`），经 `stdin` 管道传入 `CONTROL_SECRET` 与 `broker.sock` 路径，轮询 `http://127.0.0.1:<port>/healthz` 就绪。
+   - 启动子进程组（上游原样 `pi-web-sessiond` + `pi-web-server`），只通过**环境变量**注入：`PI_WEB_DATA_DIR` / `PI_CODING_AGENT_DIR`（隔离目录）、`PI_WEB_SESSIOND_SOCKET`（sessiond 的 Unix socket 路径）、`PI_WEB_HOST` / `PI_WEB_PORT`（动态端口）、`PI_WEB_HOST_ACCESS`（主机名白名单）、`PI_WEB_DEFAULTS_CONFIG`（指向 `pi-web-platform` 打包仓的 `config/defaults.desktop.json`）以及给插件的 `PI_PLATFORM_BROKER_SOCKET` / `PI_PLATFORM_PLUGIN_SECRET`；随后轮询 `http://127.0.0.1:<port>/healthz` 就绪。
+   - **浏览器从不直连 `pi-web-server`**：Layer 1 另起 `Local Auth Proxy` 监听 `127.0.0.1:<proxy_port>`，将经过门禁校验的 HTTP / WebSocket 流量转发到 `pi-web-server`（上游官方推荐的“认证反向代理”模式，与 Nginx 部署方式一致）。
 4. **一次性 Ticket 换 Cookie 进入工作区**：
    - Layer 1 在内存生成随机 32 字节一次性 `ticket`（**TTL 30 秒，验证一次立即销毁**）；
-   - 打开系统浏览器访问 `http://127.0.0.1:<port>/auth/exchange?ticket=<ticket>`；
+   - 打开系统浏览器访问 `http://127.0.0.1:<proxy_port>/auth/exchange?ticket=<ticket>`；
    - **Ticket 校验与 Cookie 签发由 Layer 1 的本地认证反向代理完成**（位于浏览器与 `pi-web-server` 之间，上游 `pi-web` 原样不感知鉴权）：校验通过后签发随机 `local_session_id`，设置 `Set-Cookie: pi_local_sid=<id>; HttpOnly; SameSite=Strict; Path=/`，随后 `302` 重定向至 `/`（地址栏不残留 `ticket`）。
    - 该反向代理同时负责**门禁拦截**：浏览器对本地 `pi-web` 的每个 HTTP / WebSocket 请求先校验 `pi_local_sid` 与 Layer 1 当前认证态，`REVOKED_LOCKING` 时直接返回 `401` 并透出登录门禁页。
 

@@ -44,9 +44,10 @@
 
 | 层级 | 组成 | 职责 |
 | :--- | :--- | :--- |
-| **Layer 1 · 外层桌面壳** | 自研 Launcher | 平台 SSO 登录、Token 持久化与刷新、客户端自动升级、后台 `pi` 进程守护、安全隧道代理（连平台中间件） |
-| **Layer 2 · 平台桥梁插件** | `pi` Extension + MCP | 携带平台 Token 通信：拉取任务与需求上下文、分通道草稿同步（含本地路径转 `asset://` 与敏感 Key 脱敏）、Token 用量/操作日志遥测（本地持久化队列离线续传）、触发一键预览 |
-| **Layer 3 · `pi` 底座** | `pi-agent` + 轻度定制 `pi-web` | `pi-agent` 尽量零侵入内核跟进上游；`pi-web` 仅做登录门禁、任务入口与配置引导薄改造；配合本地代码仓与 IDE |
+| **Layer 1 · 外层桌面壳** | 自研 Launcher（**Go**） | 平台 SSO 登录、Token 持久化与刷新、客户端自动升级、后台 `pi` 进程守护、安全隧道代理（连平台中间件）、**本地认证反向代理（浏览器 ↔ pi-web 门禁）**、Local Auth Broker（白名单代发 + SSE 控制事件流） |
+| **Layer 2 · 平台桥梁插件** | `pi-bridge`：`pi` Extension + MCP（**零改内核**） | 经 Broker 通信（不持有平台 Token）：拉取任务与需求上下文、分通道草稿同步（含本地路径转 `asset://` 与敏感 Key 脱敏）、Token 用量/操作日志遥测（本地持久化队列离线续传）、触发一键预览 |
+| **Layer 2′ · PI WEB 平台插件** | `pi-web-platform-plugin`：PI WEB Plugin API v5（browser + server 入口） | 登录门禁遮罩（`AUTH_LOCKED`）、任务/需求变更/预览卡片；server 入口订阅 Broker SSE 控制事件，吊销时调用官方 `SESSION_LIFECYCLE_V2.abort()` 优雅中止会话 |
+| **Layer 3 · `pi` 底座** | `pi-agent`（上游发行包，**零改内核**）+ `pi-web`（上游原样，经 `pi-web-platform` 打包仓预装插件与安全默认配置） | 跟进上游零冲突；上游内建 `hostAccess` / Origin Guard / loopback 绑定，Layer 1 通过 `PI_WEB_HOST_ACCESS` / `PI_WEB_DATA_DIR` / `PI_CODING_AGENT_DIR` 环境变量强制安全默认；配合本地代码仓与 IDE |
 | **本地凭证区** | 员工自填 API Key | 仅存本机（优先系统密钥链/受限权限），直连模型厂商，同步层黑名单强制排除 |
 
 ---
@@ -64,14 +65,27 @@
 
 ---
 
-## 4. 待确认项
+## 4. 上游 `pi` 生态摩底结论（2026-12-14，基于源码核实）
 
-1. **PM 托管容器的模型 Key 来源**：图中虚线标注的 `PM 托管 pi 容器 → 模型厂商` 链路，是走**平台统一采购/托管的 Key**，还是支持 PM 在平台个人设置里填入自己的 Key（服务端加密托管）？（待拍板）
-2. ~~**外层桌面壳技术选型**~~：**已拍板**——采用 **Tauri（或 Go 托盘）+ 唤起系统默认浏览器**，详见 [开发桌面端进程架构与鉴权链路设计](./desktop-process-and-auth-design.md)。
+| 项目 | 核实版本 | 关键事实 | 对本架构的影响 |
+| :--- | :--- | :--- | :--- |
+| `earendil-works/pi`（`pi-agent`） | `@earendil-works/pi-coding-agent@1.10.0` | 完整 Extension 体系：事件钩子（`message_end` 带 `usage`、`tool_execution_end` 带 `durationMs`、`agent_end`）、`registerTool`、`sendUserMessage`、`ctx.abort()`；全局/项目级扩展目录与 `settings.json` packages 加载 | `pi-bridge` 纯插件接入成立，**不拉源码改造** |
+| `jmfederico/pi-web`（`pi-web`） | `v1.202612.4` | 自带 PI WEB Plugin API v5（`plugin-api` + `server-plugin-api`，14 个内置插件范例）；两进程架构（`pi-web-server` + `pi-web-sessiond`，Unix socket 通信）；**单租户、无内建鉴权**，官方明说“Host/Origin 检查不是鉴权，远程访问请走认证反向代理”；内建 `hostAccess` 主机名白名单 + Origin Guard；`SESSION_LIFECYCLE_V2` 提供 `abort()` / `close()` | 登录门禁、吊销遮罩、优雅中止全部落在 **`pi-web-platform-plugin` + Layer 1 反向代理**，`pi-web` 本体零改；`pi-web-platform` 定位为**打包仓**（上游原样 + 预装插件 + 安全默认配置） |
+
+> 对应代码：`packages/pi-web-platform-plugin/`（主仓）、`github:xavier2code/pi-web-platform`（打包仓）。版本锁定见 `third-party/upstream.lock.json`。
 
 ---
 
-## 5. 细化设计文档
+## 5. 待确认项
+
+1. **PM 托管容器的模型 Key 来源**：图中虚线标注的 `PM 托管 pi 容器 → 模型厂商` 链路，是走**平台统一采购/托管的 Key**，还是支持 PM 在平台个人设置里填入自己的 Key（服务端加密托管）？（待拍板）
+2. ~~**外层桌面壳技术选型**~~：**已拍板**——采用 **Go 托盘 + 唤起系统默认浏览器**，详见 [开发桌面端进程架构与鉴权链路设计](./desktop-process-and-auth-design.md)。
+3. ~~**`pi-web` 定制方式**~~：**已拍板**——不 fork 源码，采用“上游原样 + 官方插件 + 安全默认配置”打包仓，见第 4 节。
+
+---
+
+## 6. 细化设计文档
 
 1. ✅ **《开发桌面端 · 进程架构与鉴权链路设计》**：[desktop-process-and-auth-design.md](./desktop-process-and-auth-design.md) · [desktop-process-and-auth.svg](./desktop-process-and-auth.svg)
 2. ✅ **《需求草稿同步与迭代交付状态机设计》**：[sync-and-delivery-design.md](./sync-and-delivery-design.md) · [sync-and-delivery-flow.svg](./sync-and-delivery-flow.svg)
+3. ✅ **《代码仓库与目录结构规划》**：[repo-structure.md](./repo-structure.md)（含 Monorepo + 打包仓分仓策略与技术栈）

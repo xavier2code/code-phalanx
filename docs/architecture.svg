@@ -10,8 +10,8 @@
 
   <!-- ===== 标题 ===== -->
   <text x="40" y="42" font-size="22" font-weight="700" fill="#1F2937">AI 研发协同平台 · 架构总览</text>
-  <text x="40" y="66" font-size="12" fill="#6B7280">控制面自研 · 执行面基于 pi 生态二开 · PM 云端托管 / Dev 本地桌面端 · 平台为唯一权威数据源</text>
-  <text x="1600" y="42" font-size="11" fill="#9CA3AF" text-anchor="end">v0.1 · 2026-12-14</text>
+  <text x="40" y="66" font-size="12" fill="#6B7280">控制面自研（Go）· 执行面基于 pi 生态（上游原样 + 官方插件）· PM 云端托管 / Dev 本地 Go 桌面端 · 平台为唯一权威数据源</text>
+  <text x="1600" y="42" font-size="11" fill="#9CA3AF" text-anchor="end">v0.2 · 2026-12-14</text>
 
   <!-- ===== 左列：产品经理 ===== -->
   <rect x="40" y="85" width="360" height="435" rx="12" fill="#FBF9FE" stroke="#E9DCF7" stroke-width="1"/>
@@ -84,18 +84,18 @@
   <text x="1285" y="110" font-size="13" font-weight="600" fill="#B35C00">开发桌面端（exe / dmg）· 三层结构</text>
 
   <rect x="1285" y="130" width="295" height="72" rx="8" fill="#FFF9DB" stroke="#E67700" stroke-width="1.2"/>
-  <text x="1432.5" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 1 · 外层桌面壳</text>
-  <text x="1432.5" y="172" text-anchor="middle" font-size="11" fill="#495057">平台登录 · Token 刷新 · 自动升级</text>
-  <text x="1432.5" y="189" text-anchor="middle" font-size="11" fill="#495057">进程守护 · 中间件安全隧道</text>
+  <text x="1432.5" y="152" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 1 · 外层桌面壳（Go）</text>
+  <text x="1432.5" y="172" text-anchor="middle" font-size="11" fill="#495057">平台登录 · Token 刷新 · 自动升级 · 本地认证反向代理</text>
+  <text x="1432.5" y="189" text-anchor="middle" font-size="11" fill="#495057">进程守护 · Broker · 中间件安全隧道</text>
 
   <rect x="1285" y="222" width="295" height="72" rx="8" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.2"/>
-  <text x="1432.5" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 2 · 平台桥梁插件</text>
-  <text x="1432.5" y="264" text-anchor="middle" font-size="11" fill="#495057">Extension + MCP · 任务拉取 · 草稿同步 + 脱敏</text>
-  <text x="1432.5" y="281" text-anchor="middle" font-size="11" fill="#495057">用量遥测（离线队列）· 一键预览</text>
+  <text x="1432.5" y="244" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 2 · 平台插件（pi-bridge + pi-web 插件）</text>
+  <text x="1432.5" y="264" text-anchor="middle" font-size="11" fill="#495057">Extension + MCP + Plugin API v5 · 拉任务 · 草稿同步脱敏</text>
+  <text x="1432.5" y="281" text-anchor="middle" font-size="11" fill="#495057">经 Broker 通信 · 遥测离线队列 · 官方 abort() 中止</text>
 
   <rect x="1285" y="314" width="295" height="72" rx="8" fill="#F8F9FA" stroke="#868E96" stroke-width="1.2"/>
-  <text x="1432.5" y="336" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 3 · pi 底座（少改内核）</text>
-  <text x="1432.5" y="356" text-anchor="middle" font-size="11" fill="#495057">pi-agent 零 / 微改 · pi-web 薄改造门禁</text>
+  <text x="1432.5" y="336" text-anchor="middle" font-size="13" font-weight="600" fill="#212529">Layer 3 · pi 底座（上游原样 · 零改内核）</text>
+  <text x="1432.5" y="356" text-anchor="middle" font-size="11" fill="#495057">pi-agent 仅插件接入 · pi-web 经认证反向代理门禁</text>
   <text x="1432.5" y="373" text-anchor="middle" font-size="11" fill="#495057">配合本地代码仓 · IDE · CLI / Web UI</text>
 
   <rect x="1285" y="430" width="295" height="55" rx="8" fill="#FFF4E6" stroke="#E8590C" stroke-width="1.2"/>

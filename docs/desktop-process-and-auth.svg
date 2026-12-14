@@ -11,8 +11,8 @@
 
   <!-- ===== 标题 ===== -->
   <text x="40" y="40" font-size="21" font-weight="700" fill="#1F2937">开发桌面端 · 进程拓扑、Auth Broker 隔离与鉴权吊销链路</text>
-  <text x="40" y="63" font-size="12" fill="#6B7280">托盘壳 + 系统浏览器 · 平台 Token 永不离开 Layer 1 · 吊销时优雅中止 Agent 并保留本地文件</text>
-  <text x="1560" y="40" font-size="11" fill="#9CA3AF" text-anchor="end">v0.1 · 2026-12-14</text>
+  <text x="40" y="63" font-size="12" fill="#6B7280">Go 托盘壳 + 系统浏览器 · 平台 Token 永不离开 Layer 1 · 上游 pi-web 原样（官方 Plugin API v5）· 吊销时优雅中止并保留本地文件</text>
+  <text x="1560" y="40" font-size="11" fill="#9CA3AF" text-anchor="end">v0.2 · 2026-12-14</text>
 
   <!-- ==================== 一、进程拓扑与凭证隔离边界 ==================== -->
   <text x="40" y="96" font-size="13" font-weight="700" fill="#343A40">一、进程拓扑与凭证隔离边界</text>
@@ -29,7 +29,7 @@
   <text x="157.5" y="266" text-anchor="middle" font-size="12" font-weight="600" fill="#212529">本地 pi-web UI</text>
   <text x="157.5" y="285" text-anchor="middle" font-size="10.5" fill="#495057">127.0.0.1:&lt;随机端口&gt;</text>
   <text x="157.5" y="301" text-anchor="middle" font-size="10.5" fill="#495057">一次性 Ticket 换 Cookie</text>
-  <text x="157.5" y="317" text-anchor="middle" font-size="10.5" fill="#495057">HttpOnly · SameSite=Strict</text>
+  <text x="157.5" y="317" text-anchor="middle" font-size="10.5" fill="#495057">经 Layer 1 反向代理访问</text>
 
   <text x="58" y="362" font-size="10.5" fill="#6B7280">本地防越权底线：</text>
   <text x="58" y="379" font-size="10.5" fill="#6B7280">· 只监听 127.0.0.1</text>
@@ -50,9 +50,9 @@
   <text x="451" y="239" text-anchor="middle" font-size="10" fill="#495057">内存持短效 Access Token</text>
 
   <rect x="546" y="186" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
-  <text x="629" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Local Auth Broker</text>
-  <text x="629" y="224" text-anchor="middle" font-size="10" fill="#495057">Unix Socket 0600 / Pipe</text>
-  <text x="629" y="239" text-anchor="middle" font-size="10" fill="#495057">白名单代发 · 注入 Token</text>
+  <text x="629" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Local Auth Proxy / Broker</text>
+  <text x="629" y="224" text-anchor="middle" font-size="10" fill="#495057">认证反向代理 · Ticket 换 Cookie</text>
+  <text x="629" y="239" text-anchor="middle" font-size="10" fill="#495057">Socket 0600 · 白名单代发 + SSE</text>
 
   <rect x="368" y="260" width="166" height="62" rx="7" fill="#FFFFFF" stroke="#F08C00" stroke-width="1.1"/>
   <text x="451" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">Control WS · 守护</text>
@@ -73,14 +73,14 @@
   <text x="823" y="173" font-size="12" font-weight="700" fill="#343A40">子进程组（无平台 Token · 父死自停）</text>
 
   <rect x="823" y="186" width="314" height="62" rx="7" fill="#FFFFFF" stroke="#495057" stroke-width="1.1"/>
-  <text x="980" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web HTTP / WS Server（薄改造门禁）</text>
-  <text x="980" y="224" text-anchor="middle" font-size="10" fill="#495057">仅绑 127.0.0.1:&lt;随机端口&gt; · Ticket 换 Cookie</text>
-  <text x="980" y="239" text-anchor="middle" font-size="10" fill="#495057">登录遮罩 · 平台状态栏 · 控制指令</text>
+  <text x="980" y="207" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web HTTP / WS Server（上游原样）</text>
+  <text x="980" y="224" text-anchor="middle" font-size="10" fill="#495057">仅监听 127.0.0.1 · 位于 Layer 1 认证反向代理之后</text>
+  <text x="980" y="239" text-anchor="middle" font-size="10" fill="#495057">上游内建 Host / Origin Guard · 不感知平台鉴权</text>
 
   <rect x="823" y="260" width="314" height="62" rx="7" fill="#E6FCF5" stroke="#0CA678" stroke-width="1.1"/>
-  <text x="980" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web sessiond → pi-agent + Layer 2 插件</text>
-  <text x="980" y="298" text-anchor="middle" font-size="10" fill="#495057">独立数据目录 · 仅持会话级握手密钥</text>
-  <text x="980" y="313" text-anchor="middle" font-size="10" fill="#495057">拉任务 · 草稿同步脱敏 · 遥测离线队列</text>
+  <text x="980" y="281" text-anchor="middle" font-size="11.5" font-weight="600" fill="#212529">pi-web sessiond → pi-agent + 平台插件</text>
+  <text x="980" y="298" text-anchor="middle" font-size="10" fill="#495057">独立数据目录 · 插件仅持 PLUGIN_SECRET（Broker 客户端）</text>
+  <text x="980" y="313" text-anchor="middle" font-size="10" fill="#495057">拉任务 · 草稿同步脱敏 · 官方 abort() 优雅中止</text>
 
   <rect x="823" y="336" width="314" height="52" rx="6" fill="#FFFFFF" stroke="#CED4DA" stroke-width="1"/>
   <text x="980" y="356" text-anchor="middle" font-size="11" font-weight="600" fill="#343A40">本地代码仓 · IDE · 员工自填 API Key</text>
@@ -112,17 +112,17 @@
 
   <!-- 连线：浏览器 pi-web UI ⇄ pi-web HTTP（经左侧空隙下绕至右侧进入） -->
   <path d="M257,285 H302 V444 H1164 V217 H1137" fill="none" stroke="#845EF7" stroke-width="1.5" marker-start="url(#mV)" marker-end="url(#mV)"/>
-  <text x="733" y="436" text-anchor="middle" font-size="10" fill="#845EF7">本地 HTTP / WS · 127.0.0.1 · HttpOnly + SameSite=Strict Cookie</text>
+  <text x="650" y="436" text-anchor="middle" font-size="10" fill="#845EF7">本地 HTTP / WS · 经 Layer 1 认证反向代理（HttpOnly + SameSite=Strict Cookie）转发至 pi-web</text>
 
   <!-- 连线：Broker ⇄ pi-web HTTP（控制通道） -->
   <line x1="712" y1="217" x2="823" y2="217" stroke="#0CA678" stroke-width="1.6" marker-start="url(#mG)" marker-end="url(#mG)"/>
-  <text x="767" y="206" text-anchor="middle" font-size="9.5" fill="#0CA678">受限 IPC</text>
-  <text x="767" y="232" text-anchor="middle" font-size="9.5" fill="#0CA678">验票 · 门禁</text>
+  <text x="767" y="206" text-anchor="middle" font-size="9.5" fill="#0CA678">认证反向代理</text>
+  <text x="767" y="232" text-anchor="middle" font-size="9.5" fill="#0CA678">门禁拦截</text>
 
   <!-- 连线：Layer 1 ⇄ sessiond / Layer 2（业务代发 + 生命周期） -->
   <line x1="712" y1="291" x2="823" y2="291" stroke="#E67700" stroke-width="1.6" marker-start="url(#mO)" marker-end="url(#mO)"/>
-  <text x="767" y="281" text-anchor="middle" font-size="9.5" fill="#E67700">Broker 代发</text>
-  <text x="767" y="306" text-anchor="middle" font-size="9.5" fill="#E67700">优雅中止</text>
+  <text x="767" y="281" text-anchor="middle" font-size="9.5" fill="#E67700">Broker SSE</text>
+  <text x="767" y="306" text-anchor="middle" font-size="9.5" fill="#E67700">白名单代发</text>
 
   <!-- 连线：本机 → 平台 -->
   <line x1="1175" y1="186" x2="1275" y2="186" stroke="#4263EB" stroke-width="1.6" marker-start="url(#mB)" marker-end="url(#mB)"/>
@@ -131,7 +131,6 @@
   <line x1="1175" y1="270" x2="1275" y2="270" stroke="#E03131" stroke-width="1.6" marker-start="url(#mR)" marker-end="url(#mR)"/>
   <text x="1225" y="260" text-anchor="middle" font-size="9.5" fill="#E03131">WSS 推送</text>
   <text x="1225" y="285" text-anchor="middle" font-size="9.5" fill="#E03131">吊销指令</text>
-
   <line x1="1175" y1="354" x2="1275" y2="354" stroke="#0CA678" stroke-width="1.6" marker-start="url(#mG)" marker-end="url(#mG)"/>
   <text x="1225" y="344" text-anchor="middle" font-size="9.5" fill="#0CA678">加密隧道</text>
 
@@ -152,18 +151,18 @@
   <rect x="62" y="668" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
   <circle cx="88" cy="697" r="13" fill="#4263EB"/><text x="88" y="701" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
   <text x="114" y="691" font-size="12" font-weight="600" fill="#212529">启动 Broker + Control WS + 探测随机端口</text>
-  <text x="114" y="710" font-size="10.5" fill="#495057">生成握手密钥与控制密钥（仅内存），建立本地受限 IPC 与平台长连接。</text>
+  <text x="114" y="710" font-size="10.5" fill="#495057">生成本次启动的 PLUGIN_SECRET，建立本地受限 IPC 与平台长连接（Token 留在 Layer 1 内存）。</text>
 
   <rect x="62" y="740" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#BAC8FF" stroke-width="1.1"/>
   <circle cx="88" cy="769" r="13" fill="#4263EB"/><text x="88" y="773" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
-  <text x="114" y="763" font-size="12" font-weight="600" fill="#212529">拉起 pi-web（sessiond + HTTP Server），等待 /healthz</text>
-  <text x="114" y="782" font-size="10.5" fill="#495057">只注入独立数据目录与 IPC 地址；控制密钥经 stdin 管道传递，不进 env。</text>
+  <text x="114" y="763" font-size="12" font-weight="600" fill="#212529">拉起上游原样 pi-web（sessiond + HTTP Server），等待 /healthz</text>
+  <text x="114" y="782" font-size="10.5" fill="#495057">只通过环境变量注入隔离目录 / 安全白名单 / Broker 地址与 PLUGIN_SECRET，绝不传平台 Token。</text>
 
   <rect x="62" y="812" width="696" height="68" rx="8" fill="#EDF2FF" stroke="#4263EB" stroke-width="1.2"/>
   <circle cx="88" cy="846" r="13" fill="#364FC7"/><text x="88" y="850" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">5</text>
-  <text x="114" y="838" font-size="12" font-weight="600" fill="#212529">一次性 Ticket 换 Cookie → 浏览器进入工作区</text>
+  <text x="114" y="838" font-size="12" font-weight="600" fill="#212529">一次性 Ticket 换 Cookie → Layer 1 反向代理放行 → 浏览器进入工作区</text>
   <text x="114" y="856" font-size="10.5" fill="#495057">打开 http://127.0.0.1:&lt;port&gt;/auth/exchange?ticket=…（30 秒单次有效）；</text>
-  <text x="114" y="871" font-size="10.5" fill="#495057">pi-web 经 Broker 验票后种 HttpOnly + SameSite=Strict Cookie。</text>
+  <text x="114" y="871" font-size="10.5" fill="#495057">Layer 1 反向代理验票后种 HttpOnly + SameSite=Strict Cookie，后续所有 HTTP / WS 请求先过门禁再转发。</text>
 
   <!-- ==================== 三、Token 即时吊销联动 ==================== -->
   <rect x="820" y="478" width="740" height="425" rx="12" fill="#FFF9F9" stroke="#FFC9C9" stroke-width="1.2"/>
@@ -187,11 +186,11 @@
   <rect x="842" y="740" width="696" height="58" rx="8" fill="#FFFFFF" stroke="#FFA8A8" stroke-width="1.1"/>
   <circle cx="868" cy="769" r="13" fill="#E03131"/><text x="868" y="773" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">3</text>
   <text x="894" y="763" font-size="12" font-weight="600" fill="#212529">优雅中止活跃 pi-agent 工具回合（保留本地磁盘文件）</text>
-  <text x="894" y="782" font-size="10.5" fill="#495057">经 Broker 下发 graceful abort（最多等 5 秒），不删除、不回滚开发者本机任何文件。</text>
+  <text x="894" y="782" font-size="10.5" fill="#495057">经 Broker SSE 下发 control.lock，平台插件调用官方 abort()（最多等 5 秒），不删除、不回滚开发者本机任何文件。</text>
 
   <rect x="842" y="812" width="696" height="68" rx="8" fill="#FFF5F5" stroke="#E03131" stroke-width="1.2"/>
   <circle cx="868" cy="846" r="13" fill="#C92A2A"/><text x="868" y="850" text-anchor="middle" font-size="11" font-weight="700" fill="#FFFFFF">4</text>
   <text x="894" y="838" font-size="12" font-weight="600" fill="#212529">pi-web 切登录门禁 + 冻结遥测队列（按账号隔离）</text>
-  <text x="894" y="856" font-size="10.5" fill="#495057">销毁 Cookie、展示“登录已失效”；离线遥测待同账号重登后补报，换号不串报。</text>
+  <text x="894" y="856" font-size="10.5" fill="#495057">反向代理销毁 Cookie、平台插件渲染“登录已失效”遮罩；离线遥测待同账号重登后补报，换号不串报。</text>
   <text x="894" y="871" font-size="10.5" fill="#862E2E">注：普通断网只进入 OFFLINE_DEGRADED，不锁屏、不打断本地工作。</text>
 </svg>
