@@ -2,6 +2,7 @@ packages:
   - "packages/protocol/ts"
   - "packages/redaction/ts"
   - "packages/pi-bridge"
+  - "packages/pi-web-platform-plugin"
   - "apps/platform-web"
 
 allowBuilds:

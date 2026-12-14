@@ -75,19 +75,20 @@ Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
 1. **传输与 OS 级访问控制**：
    - macOS：Unix Domain Socket `<AppRoot>/run/broker.sock`，目录权限 `0700`，Socket 权限 `0600`（仅当前 OS 用户可连）。
    - Windows：Named Pipe `\\.\pipe\<AppName>-broker-<pid>-<rand>`，DACL 仅授予当前登录用户 SID（拒绝 `Everyone` / 其他会话）。
-2. **两级本地密钥分离（防止子进程 bash 越权）**：
-   - **`CONTROL_SECRET`（高权，仅给 `pi-web` 进程）**：通过 `stdin` 一次性握手管道传给 `pi-web`（**不放进环境变量**），用于调用 Ticket 校验、接收吊销/锁屏控制指令。
-   - **`PLUGIN_SECRET`（受限，给 Layer 2 插件）**：随每次会话由受控通道注入，仅能调用 Broker 的**业务白名单动作**，**不能**调用通用 HTTP 代理、**不能**读取原始 Token、**不能**管理隧道或认证状态。
+2. **单一插件级密钥 `PLUGIN_SECRET`（所有子进程插件共用）**：
+   - 随 Layer 1 每次启动随机生成，注入给两处官方插件：`packages/pi-bridge`（`pi-agent` Extension）与 `packages/pi-web-platform-plugin`（PI WEB Plugin API v5，运行在 `pi-web-sessiond` 内）。
+   - 只能调用 Broker 的**业务白名单动作**与订阅控制事件流，**不能**调用通用 HTTP 代理、**不能**读取原始 Token、**不能**管理隧道或认证状态。
+   - **已废弃原设计的 `CONTROL_SECRET` / stdin 管道注入方案**：上游 `pi-web` 是标准二进制，无法可靠注入控制密钥；改为由平台插件作为 Broker 客户端，用官方 `PI_WEB_HOST_SESSION_LIFECYCLE_V2_CAPABILITY.abort()` 实现优雅中止。
 3. **Broker 白名单能力（严禁做透明通配转发）**：
 
 | Broker IPC 端点 | 调用方 | 转发目标（由 Layer 1 自动附带 Bearer Token） |
 | :--- | :--- | :--- |
-| `POST /broker/auth/exchange-ticket` | 仅 `pi-web`（需 `CONTROL_SECRET`） | 本地校验一次性 Ticket，返回脱敏用户信息（`user_id`, `name`, `avatar`） |
-| `GET /broker/auth/status` | `pi-web` / Layer 2 | 返回本地认证态（`READY` / `OFFLINE_DEGRADED` / `REVOKED`） |
-| `POST /broker/tasks/list` / `claim` / `detail` | Layer 2 插件 | 平台 `/api/v1/tasks/*` |
-| `POST /broker/sync/draft` / `asset-upload-url` | Layer 2 插件 | 平台 `/api/v1/sync/*`（Broker 侧二次校验脱敏规则） |
-| `POST /broker/preview/trigger` / `status` | Layer 2 插件 / `pi-web` | 平台 `/api/v1/previews/*` |
-| `POST /broker/telemetry/batch` | Layer 2 插件 | 平台 `/api/v1/telemetry/usage` |
+| `GET /broker/auth/status` | 两个插件 | 返回本地认证态（`READY` / `OFFLINE_DEGRADED` / `REVOKED_LOCKING`） |
+| `GET /broker/control/events` | 两个插件 | SSE 控制事件流：下发 `control.lock`、`control.state` |
+| `POST /broker/tasks/list` / `claim` / `apply-spec` | `pi-bridge` | 平台 `/api/v1/tasks/*` |
+| `POST /broker/sync/lease` / `events` / `asset-presign` | `pi-bridge` | 平台 `/api/v1/sync/*`（Broker 侧二次校验脱敏规则） |
+| `POST /broker/preview/trigger` | `pi-bridge` / 平台插件 | 平台 `/api/v1/previews/*` |
+| `POST /broker/telemetry/batch` | `pi-bridge` | 平台 `/api/v1/telemetry/usage` |
 
 > **为什么不做透明代理？** 即使 `pi-agent` 执行的第三方脚本意外获取到 `PLUGIN_SECRET`，它也只能触发受限业务动作且受平台 RBAC + 审计日志约束，无法拿去调用管理接口或脱离本机在外部复用。
 
@@ -111,14 +112,19 @@ Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
 4. **一次性 Ticket 换 Cookie 进入工作区**：
    - Layer 1 在内存生成随机 32 字节一次性 `ticket`（**TTL 30 秒，验证一次立即销毁**）；
    - 打开系统浏览器访问 `http://127.0.0.1:<port>/auth/exchange?ticket=<ticket>`；
-   - `pi-web` 经 Broker 校验 `ticket` 通过后，签发仅本地有效的随机 `local_session_id`，设置 `Set-Cookie: pi_local_sid=<id>; HttpOnly; SameSite=Strict; Path=/`，随后 `302` 重定向至 `/`（地址栏不残留 `ticket`）。
+   - **Ticket 校验与 Cookie 签发由 Layer 1 的本地认证反向代理完成**（位于浏览器与 `pi-web-server` 之间，上游 `pi-web` 原样不感知鉴权）：校验通过后签发随机 `local_session_id`，设置 `Set-Cookie: pi_local_sid=<id>; HttpOnly; SameSite=Strict; Path=/`，随后 `302` 重定向至 `/`（地址栏不残留 `ticket`）。
+   - 该反向代理同时负责**门禁拦截**：浏览器对本地 `pi-web` 的每个 HTTP / WebSocket 请求先校验 `pi_local_sid` 与 Layer 1 当前认证态，`REVOKED_LOCKING` 时直接返回 `401` 并透出登录门禁页。
 
-### 4.2 本地 `pi-web` 的 4 条防越权底线
+### 4.2 本地 `pi-web` 防越权：复用上游内建防线 + Layer 1 门禁
 
-1. **仅监听 `127.0.0.1`**，禁止绑定 `0.0.0.0` 或局域网 IP。
-2. **`Host` 与 `Origin` 白名单强校验**：HTTP 与 WebSocket 握手均强制校验 `Host === 127.0.0.1:<port>`；非空 `Origin` 必须严格等于 `http://127.0.0.1:<port>`，彻底阻断 DNS Rebinding 与跨站 WebSocket 劫持（CSWSH）。
-3. **Cookie + CSRF 防护**：本地会话 Cookie 强制 `HttpOnly; SameSite=Strict`，状态变更接口附带自定义头 `X-Pi-Local-CSRF` 校验。
-4. **所有非公开路由强门禁**：除 `/healthz`、`/auth/exchange`、`/auth/locked` 外，所有 HTTP/WS 请求均校验 `pi_local_sid` 有效且 Layer 1 状态不为 `REVOKED`。
+上游 `pi-web` 已内建以下防线，Layer 1 在拉起时通过环境变量强制注入即可，**无需改源码**：
+
+1. **仅监听 `127.0.0.1`**（上游默认）。
+2. **`hostAccess` 主机名白名单**：Layer 1 注入 `PI_WEB_HOST_ACCESS='{"mode":"restricted","hosts":["127.0.0.1"]}'`，未列出主机名返回 `403`。
+3. **Origin Guard**（上游内建）：所有 WebSocket 升级与非 `GET/HEAD/OPTIONS` 请求强制校验 `Origin` 与 `Host` 匹配，阻断 DNS Rebinding 与跨站 WebSocket 劫持（CSWSH）。
+4. **Layer 1 本地认证反向代理门禁**：校验 `pi_local_sid`（`HttpOnly; SameSite=Strict`）与当前认证态；吊销后所有请求被拦截并返回登录门禁页。
+
+> 上游官方明确定位：**Host/Origin 检查不是鉴权**，远程访问需走认证反向代理——Layer 1 正是这个“认证反向代理”的本机实现。
 
 ---
 
@@ -160,12 +166,11 @@ Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
 - **Step 2（Tunnel Manager 断隧道）**：
   - 立刻关闭本机全部中间件转发监听端口，销毁动态凭证，正在进行的 DB/Redis/MQ 会话立即断开。
 - **Step 3（优雅中止活跃 `pi-agent` 工具回合，保留本地文件）**：
-  - Layer 1 向 `pi-web` / `sessiond` 发送 `POST /internal/control/revoke`（携带 `CONTROL_SECRET`）；
-  - `sessiond` 向所有运行中的 `pi-agent` 会话发送 **Graceful Abort**（中止当前 LLM 流与正在执行的工具子进程，等待最多 **5 秒** 清理子进程句柄；超 5 秒仅对未退出的工具子进程发 `SIGTERM/SIGKILL`）；
+  - Layer 1 通过 Broker SSE 控制事件流下发 `control.lock`；
+  - 平台插件（运行在 `sessiond` 内）收到后，遍历 `catalog.sessions.list()` 找出 `runtime === "busy"` 的会话，对每个调用官方 `PI_WEB_HOST_SESSION_LIFECYCLE_V2_CAPABILITY.abort()`（中断当前工作并清空排队提示，**保留会话**；上游语义：不打开未托管的会话、不回滚工具已产生的副作用、等待上限 5 秒）；
   - **严格保证**：不删除、不 `git reset`、不修改开发者本机代码仓的任何磁盘文件。
-- **Step 4（`pi-web` 切登录门禁）**：
-  - `pi-web` 立即销毁全部内存 `local_session_id` 并通过前端 WS 广播 `AUTH_LOCKED`；
-  - 浏览器页面立即弹出全屏门禁遮罩（显示吊销原因与“重新登录”按钮），无法继续发消息或操作工作区。
+- **Step 4（浏览器切登录门禁）**：
+  - 平台插件的浏览器入口（经 v5 peer channel）收到 `AUTH_LOCKED`，立即渲染全屏门禁遮罩（显示吊销原因与“重新登录”按钮）；同时 Layer 1 反向代理已销毁 `local_session_id`，任何新请求均被 `401` 拦截。
 - **Step 5（冻结遥测与同步队列，按账号隔离）**：
   - Layer 2 停止草稿同步与遥测上报；本地未上报遥测队列保留在 `telemetry/<user_id>.db` 中。若后续**同一账号**重登则继续补报；若**换账号**登录则只读写新账号分片，避免串号污染统计。
 
@@ -203,14 +208,13 @@ Layer 1 · Desktop Launcher（托盘常驻进程 · 单实例锁）
 | `POST /api/v1/tunnels/ticket` | 申请指定项目/环境的中间件安全隧道短时效凭证 |
 | `GET /api/v1/client/releases/latest` | 检查客户端更新与签名元数据 |
 
-### 7.2 Layer 1 → `pi-web` 本地控制接口（需 `CONTROL_SECRET`）
+### 7.2 Layer 1 → 平台插件控制事件（经 Broker SSE 下发，需 `PLUGIN_SECRET`）
 
-| 接口 | 说明 |
+| 事件 | 说明 |
 | :--- | :--- |
-| `GET /healthz` | 启动就绪探针，返回 `pi-web` 与 `sessiond` 状态 |
-| `POST /internal/control/revoke` | 吊销联动：优雅中止活跃 `pi-agent` 回合（超时 5s）、销毁全部本地 Cookie、广播 `AUTH_LOCKED` |
-| `POST /internal/control/state` | 推送 Layer 1 状态变更（如 `OFFLINE_DEGRADED` / `READY` / `PROJECT_ACCESS_REVOKED`） |
-| `POST /internal/control/shutdown` | 升级或退出前的优雅停机指令 |
+| `control.state { state }` | 推送 Layer 1 认证态变更（`READY` / `OFFLINE_DEGRADED` / `PROJECT_ACCESS_REVOKED`），浏览器插件更新顶部状态条 |
+| `control.lock { reason }` | 吊销联动：平台插件调用官方 `abort()` 中止所有 busy 会话（超时 5s），并广播 `AUTH_LOCKED` 渲染门禁遮罩 |
+| `control.unlock` | 重新登录成功后解除门禁，浏览器插件恢复工作区 |
 
 ### 7.3 统一错误码约定
 

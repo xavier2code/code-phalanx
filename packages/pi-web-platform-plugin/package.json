@@ -1,0 +1,29 @@
+{
+  "name": "@pi-platform/pi-web-plugin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "piWeb": {
+    "plugins": [
+      {
+        "id": "pi-platform",
+        "browserRoot": "src/browser",
+        "module": "src/browser/pi-web-plugin.ts",
+        "serverModule": "src/server-plugin.ts",
+        "machineSpecific": true
+      }
+    ]
+  },
+  "scripts": {
+    "build": "tsc --noEmit",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@pi-platform/protocol": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "typescript": "^5.8.2"
+  }
+}

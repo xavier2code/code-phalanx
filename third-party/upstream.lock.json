@@ -4,13 +4,22 @@
   "components": {
     "pi-agent": {
       "source": "npm:@earendil-works/pi-coding-agent",
+      "upstreamRepo": "https://github.com/earendil-works/pi",
       "version": "1.10.0",
-      "sha256": "TBD_PIN_ON_RELEASE"
+      "commit": "c4798df"
+    },
+    "pi-web-upstream": {
+      "source": "npm:@jmfederico/pi-web",
+      "upstreamRepo": "https://github.com/jmfederico/pi-web",
+      "version": "1.202612.4",
+      "tag": "v1.202612.4",
+      "commit": "57a48a4"
     },
     "pi-web-platform": {
-      "source": "gitea:org/pi-web-platform",
-      "ref": "v0.1.0",
-      "commit": "TBD_PIN_ON_FORK_INIT"
+      "source": "github:xavier2code/pi-web-platform",
+      "role": "packaging-bundle-no-core-fork",
+      "branch": "main",
+      "commit": "73f4ced"
     },
     "node-runtime": {
       "version": "24.21.0",

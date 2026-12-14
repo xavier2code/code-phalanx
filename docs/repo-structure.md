@@ -12,7 +12,7 @@
 | 仓库 | 定位 | 与上游关系 |
 | :--- | :--- | :--- |
 | **`pi`（本仓库，Monorepo）** | 平台控制面、Web 门户、开发桌面壳、Layer 2 桥梁插件、公共协议/脱敏库、容器镜像与部署编排 | 完全自研代码 |
-| **`pi-web-platform`（独立 Gitea Fork 仓）** | `pi-web` 薄改造（登录门禁、Ticket 换 Cookie、吊销锁屏遮罩、顶部任务/预览入口） | Fork 自上游 `pi-web`，通过发布制品/版本标签被本仓锁定引用 |
+| **`pi-web-platform`（独立 GitHub 打包仓）** | **上游 `@jmfederico/pi-web` 原样发行包（零源码侵入）+ 预装平台插件 + 安全默认配置** | 锁定上游 tag（当前 `v1.202612.4`）；跟进上游仅改版本号。所有薄改造能力由本仓 `packages/pi-web-platform-plugin`（PI WEB Plugin API v5：登录门禁遮罩、任务/预览卡、Broker 客户端、官方 `abort()` 优雅中止）实现 |
 | **`pi-agent`（直接消费上游发行包）** | `pi-agent` 核心运行时，**目标零改内核** | 锁定精确版本号，所有平台能力通过本仓 `packages/pi-bridge` 插件注入 |
 
 > **版本锁定机制**：本仓维护 `third-party/upstream.lock.json`，统一记录 `pi-agent`、`pi-web-platform`、内置 Node/Bun 运行时的精确版本号与 SHA-256 校验和，供桌面打包与 PM 容器镜像共同消费。
@@ -61,6 +61,10 @@ pi/
 │       ├── asset-rewriter/             # asset://<id>/<name> 上行上传重写 & 下行 .pi-assets 物化
 │       ├── telemetry-queue/            # 按 user_id 分片的离线 SQLite 遥测队列
 │       └── gitea-helper/               # 推送 task/<id>/<slug> 临时分支 & 人工确认触发预览
+│   │
+│   ├── pi-web-platform-plugin/        # 【PI WEB Plugin API v5】登录门禁遮罩、任务/预览卡、Broker 客户端、官方 abort() 优雅中止
+│   │   ├── browser/                    # 浏览器入口：AUTH_LOCKED 全屏遮罩、任务卡、需求变更卡、一键预览按钮
+│   │   └── server-plugin.ts            # sessiond 内入口：Broker SSE 客户端、SESSION_LIFECYCLE_V2.abort() 调用
 │
 ├── apps/                               # 可独立部署 / 打包的应用
 │   ├── platform-api/                   # 【自研后端】平台控制面 API + Control WS + 异步 Worker
@@ -93,9 +97,10 @@ pi/
 │       ├── core/
 │       │   ├── single-instance/        # 单实例锁（flock / Windows Mutex）与唤起浏览器
 │       │   ├── auth-manager/           # OAuth2 PKCE 本地回调、系统钥匙串存取、Token 刷新与状态机
-│       │   ├── auth-broker/            # 本地受限 IPC（Socket 0600 / Pipe DACL）、白名单转发、脱敏复检
+│       │   ├── auth-broker/            # 本地受限 IPC（Socket 0600 / Pipe DACL）、白名单转发、脱敏复检、SSE 控制事件流
+│       │   ├── local-auth-proxy/       # 浏览器 ↔ pi-web-server 之间的认证反向代理：Ticket 换 Cookie、门禁拦截、注入 PI_WEB_HOST_ACCESS
 │       │   ├── control-ws/             # 平台长连接监听、触发 5 步吊销联动与局部降权
-│       │   ├── process-supervisor/     # 拉起/守护 pi-web & sessiond、stdin 传 CONTROL_SECRET、父死自停/JobObject
+│       │   ├── process-supervisor/     # 拉起/守护 pi-web-server & sessiond、注入独立数据目录与安全环境变量、父死自停/JobObject
 │       │   ├── tunnel-manager/         # 申请动态凭证、拉起/切断中间件安全隧道
 │       │   └── auto-updater/           # 版本检测、SHA-256 + 代码签名校验、活跃会话确认与优雅替换
 │       ├── tray-ui/                    # 系统托盘菜单（账号态、当前项目、打开工作区、隧道、更新、退出）
@@ -116,13 +121,14 @@ pi/
 ## 3. 模块依赖边界（架构红线）
 
 ```text
-packages/protocol  ◄──  所有 apps/* 与 packages/pi-bridge（唯一契约源，禁止私自定义错误码或事件名）
+packages/protocol  ◄──  所有 apps/* 与 packages/pi-bridge、packages/pi-web-platform-plugin（唯一契约源，禁止私自定义错误码或事件名）
 packages/redaction ◄──  packages/pi-bridge（本地脱敏） + apps/desktop-launcher（Broker 二次复检）
 
 严禁反向或跨层依赖：
-  ✗ packages/pi-bridge 禁止直接读取 Layer 1 钥匙串或持有平台 Token（只能走 Broker IPC）
+  ✗ packages/pi-bridge 与 pi-web-platform-plugin 禁止直接读取 Layer 1 钥匙串或持有平台 Token（只能走 Broker IPC）
   ✗ apps/platform-api 禁止直接依赖 pi-agent/pi-web 源码（只通过容器编排与协议交互）
-  ✗ apps/desktop-launcher 禁止侵入式修改 pi-agent 内核（通过 third-party/upstream.lock.json 组装打包）
+  ✗ apps/desktop-launcher 禁止侵入式修改 pi-agent/pi-web 内核（通过 third-party/upstream.lock.json 组装打包）
+  ✗ pi-web-platform 打包仓禁止修改上游 src/（只做版本锁定 + 预装插件 + 默认配置）
 ```
 
 ---
