@@ -1,6 +1,6 @@
 # AI 研发协同平台 · 架构总览
 
-> 版本：v0.1 · 日期：2026-12-14  
+> 版本：v0.3 · 日期：2026-12-14（v0.2：基于上游源码摩底，改为 PI WEB Plugin API v5 + 官方 `abort()`；v0.3：全部架构级决策项已拍板）  
 > 视图文件：[architecture.svg](./architecture.svg)
 
 ![架构总览](./architecture.svg)
