@@ -131,6 +131,6 @@
       "quota_exhausted",
       "disabled"
     ],
-    "notes": "PM self-provided model key, envelope-encrypted server side; plaintext never echoed, only injected into that PM's hosted container runtime."
+    "notes": "PM self-provided model key, envelope-encrypted server side; plaintext never echoed by the API. Decrypted only inside that PM's hosted container and delivered as container runtime credentials (tmpfs auth.json or env) for upstream pi-agent native provider loading. Never in image, persistent volume or logs."
   }
 }
