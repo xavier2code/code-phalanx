@@ -131,9 +131,9 @@
   <path d="M1432.5,485 V632 H1000" fill="none" stroke="#E8590C" stroke-width="1.6" marker-end="url(#mO)"/>
   <text x="1216" y="622" text-anchor="middle" font-size="10" fill="#E8590C">员工自填 Key 直连 · 不经平台 · 永不同步</text>
 
-  <!-- L7 PM 托管容器 → 模型厂商（Key 来源待决策） -->
-  <path d="M480,385 H430 V632 H720" fill="none" stroke="#E8590C" stroke-width="1.6" stroke-dasharray="6,4" marker-end="url(#mO)"/>
-  <text x="575" y="622" text-anchor="middle" font-size="10" fill="#E8590C">模型调用 · 平台托管 Key（待决策）</text>
+  <!-- L7 PM 托管容器 → 模型厂商（PM 自填 Key，平台加密托管） -->
+  <path d="M480,385 H430 V632 H720" fill="none" stroke="#E8590C" stroke-width="1.6" marker-end="url(#mO)"/>
+  <text x="575" y="622" text-anchor="middle" font-size="10" fill="#E8590C">模型调用 · PM 自填 Key（平台加密托管）</text>
 
   <!-- ===== 图例 ===== -->
   <line x1="40" y1="701" x2="64" y2="701" stroke="#8250DF" stroke-width="2"/>
@@ -144,6 +144,6 @@
   <text x="552" y="705" font-size="11" fill="#495057">任务 · 同步 · 遥测 · 预览</text>
   <line x1="800" y1="701" x2="824" y2="701" stroke="#E8590C" stroke-width="2"/>
   <text x="832" y="705" font-size="11" fill="#495057">模型调用（不经平台）</text>
-  <line x1="1080" y1="701" x2="1104" y2="701" stroke="#E8590C" stroke-width="2" stroke-dasharray="6,4"/>
-  <text x="1112" y="705" font-size="11" fill="#495057">Key 来源待决策</text>
+  <line x1="1080" y1="701" x2="1104" y2="701" stroke="#E8590C" stroke-width="2"/>
+  <text x="1112" y="705" font-size="11" fill="#495057">PM 模型调用（平台加密托管 Key）</text>
 </svg>

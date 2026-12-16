@@ -1,47 +1,136 @@
 {
-  "version": "0.1.0",
+  "version": "0.2.0",
   "requirement": {
-    "states": ["draft", "in_review", "approved", "in_iteration", "accepted", "archived"],
+    "states": [
+      "draft",
+      "in_review",
+      "approved",
+      "in_iteration",
+      "accepted",
+      "archived"
+    ],
     "transitions": {
-      "draft": ["in_review"],
-      "in_review": ["draft", "approved"],
-      "approved": ["in_iteration"],
-      "in_iteration": ["accepted"],
-      "accepted": ["archived"],
+      "draft": [
+        "in_review"
+      ],
+      "in_review": [
+        "draft",
+        "approved"
+      ],
+      "approved": [
+        "in_iteration"
+      ],
+      "in_iteration": [
+        "accepted"
+      ],
+      "accepted": [
+        "archived"
+      ],
       "archived": []
     }
   },
   "changeRequest": {
-    "states": ["pending_analysis", "pending_tech_lead_review", "approved", "deferred", "rejected"],
+    "states": [
+      "pending_analysis",
+      "pending_tech_lead_review",
+      "approved",
+      "deferred",
+      "rejected"
+    ],
     "transitions": {
-      "pending_analysis": ["pending_tech_lead_review"],
-      "pending_tech_lead_review": ["approved", "deferred", "rejected"],
+      "pending_analysis": [
+        "pending_tech_lead_review"
+      ],
+      "pending_tech_lead_review": [
+        "approved",
+        "deferred",
+        "rejected"
+      ],
       "approved": [],
       "deferred": [],
       "rejected": []
     }
   },
   "task": {
-    "states": ["ready", "claimed", "in_progress", "spec_changed", "in_review", "merged", "deployed"],
+    "states": [
+      "ready",
+      "claimed",
+      "in_progress",
+      "spec_changed",
+      "in_review",
+      "merged",
+      "deployed"
+    ],
     "transitions": {
-      "ready": ["claimed"],
-      "claimed": ["in_progress"],
-      "in_progress": ["spec_changed", "in_review"],
-      "spec_changed": ["in_progress", "in_review"],
-      "in_review": ["in_progress", "spec_changed", "merged"],
-      "merged": ["deployed"],
+      "ready": [
+        "claimed"
+      ],
+      "claimed": [
+        "in_progress"
+      ],
+      "in_progress": [
+        "spec_changed",
+        "in_review"
+      ],
+      "spec_changed": [
+        "in_progress",
+        "in_review"
+      ],
+      "in_review": [
+        "in_progress",
+        "spec_changed",
+        "merged"
+      ],
+      "merged": [
+        "deployed"
+      ],
       "deployed": []
     }
   },
   "launcherAuth": {
-    "states": ["INIT", "UNAUTHENTICATED", "AUTHENTICATING", "READY", "OFFLINE_DEGRADED", "REVOKED_LOCKING"],
+    "states": [
+      "INIT",
+      "UNAUTHENTICATED",
+      "AUTHENTICATING",
+      "READY",
+      "OFFLINE_DEGRADED",
+      "REVOKED_LOCKING"
+    ],
     "transitions": {
-      "INIT": ["UNAUTHENTICATED", "READY"],
-      "UNAUTHENTICATED": ["AUTHENTICATING"],
-      "AUTHENTICATING": ["READY", "UNAUTHENTICATED"],
-      "READY": ["OFFLINE_DEGRADED", "REVOKED_LOCKING", "UNAUTHENTICATED"],
-      "OFFLINE_DEGRADED": ["READY", "REVOKED_LOCKING", "UNAUTHENTICATED"],
-      "REVOKED_LOCKING": ["UNAUTHENTICATED"]
+      "INIT": [
+        "UNAUTHENTICATED",
+        "READY"
+      ],
+      "UNAUTHENTICATED": [
+        "AUTHENTICATING"
+      ],
+      "AUTHENTICATING": [
+        "READY",
+        "UNAUTHENTICATED"
+      ],
+      "READY": [
+        "OFFLINE_DEGRADED",
+        "REVOKED_LOCKING",
+        "UNAUTHENTICATED"
+      ],
+      "OFFLINE_DEGRADED": [
+        "READY",
+        "REVOKED_LOCKING",
+        "UNAUTHENTICATED"
+      ],
+      "REVOKED_LOCKING": [
+        "UNAUTHENTICATED"
+      ]
     }
+  },
+  "modelCredential": {
+    "states": [
+      "absent",
+      "valid",
+      "invalid",
+      "quota_exhausted",
+      "disabled"
+    ],
+    "notes": "PM self-provided model key, envelope-encrypted server side; plaintext never echoed, only injected into that PM's hosted container runtime."
   }
 }
