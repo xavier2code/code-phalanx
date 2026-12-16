@@ -31,6 +31,16 @@ type Broker struct {
 	pluginSecret string
 	redactor     *redaction.Engine
 	routes       map[string]RoutePolicy
+
+	// subscribers for the SSE control event stream (control.lock / control.state)
+	subMu       sync.Mutex
+	subscribers map[chan ControlEvent]struct{}
+}
+
+// ControlEvent is a server->plugin event delivered over the SSE stream.
+type ControlEvent struct {
+	Type    string         `json:"type"` // control.state | control.lock | control.unlock
+	Payload map[string]any `json:"payload,omitempty"`
 }
 
 func New(pluginSecret string, redactor *redaction.Engine) *Broker {
@@ -51,6 +61,56 @@ func New(pluginSecret string, redactor *redaction.Engine) *Broker {
 		pluginSecret: pluginSecret,
 		redactor:     redactor,
 		routes:       routes,
+		subscribers:  map[chan ControlEvent]struct{}{},
+	}
+}
+
+// Publish broadcasts a control event to all connected plugin SSE subscribers.
+func (b *Broker) Publish(evt ControlEvent) {
+	b.subMu.Lock()
+	defer b.subMu.Unlock()
+	for ch := range b.subscribers {
+		select {
+		case ch <- evt:
+		default:
+			// Slow subscriber: drop rather than block the revocation path.
+		}
+	}
+}
+
+func (b *Broker) serveControlEvents(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	ch := make(chan ControlEvent, 16)
+	b.subMu.Lock()
+	b.subscribers[ch] = struct{}{}
+	b.subMu.Unlock()
+	defer func() {
+		b.subMu.Lock()
+		delete(b.subscribers, ch)
+		b.subMu.Unlock()
+	}()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	_, _ = w.Write([]byte(":ok\n\n"))
+	flusher.Flush()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case evt := <-ch:
+			data, _ := json.Marshal(evt)
+			_, _ = w.Write([]byte("data: "))
+			_, _ = w.Write(data)
+			_, _ = w.Write([]byte("\n\n"))
+			flusher.Flush()
+		}
 	}
 }
 
@@ -93,10 +153,7 @@ func (b *Broker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if policy.Path == "/broker/control/events" {
-		// TODO(phase-1): SSE stream pushing control.lock / state updates to pi-web-platform-plugin
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusNotImplemented)
-		_ = json.NewEncoder(w).Encode(map[string]any{"message": "control events SSE stub"})
+		b.serveControlEvents(w, r)
 		return
 	}
 

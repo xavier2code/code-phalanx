@@ -1,67 +1,42 @@
 package main
 
 import (
-	"encoding/json"
+	"context"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
-	"pi/packages/protocol"
+	"pi/apps/platform-api/internal/config"
+	"pi/apps/platform-api/internal/server"
 )
 
-func writeJSON(w http.ResponseWriter, status int, v any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
-}
-
 func main() {
-	addr := os.Getenv("LISTEN_ADDR")
-	if addr == "" {
-		addr = ":8080"
+	cfg := config.DevDefaults()
+	deps := server.New(cfg)
+
+	srv := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           deps.Routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		// WriteTimeout must stay 0: Control WS connections are long-lived.
+		IdleTimeout: 120 * time.Second,
 	}
 
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "platform-api"})
-	})
-
-	mux.HandleFunc("GET /api/v1/meta/protocol", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]json.RawMessage{
-			"errors":        protocol.ErrorsSchemaJSON,
-			"stateMachines": protocol.StateMachinesSchemaJSON,
-			"controlEvents": protocol.ControlWSEventsSchemaJSON,
-		})
-	})
-
-	// POST /api/v1/requirements/{id}/transition  { "from": "...", "to": "..." }
-	mux.HandleFunc("POST /api/v1/requirements/{id}/transition", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			From protocol.RequirementStatus `json:"from"`
-			To   protocol.RequirementStatus `json:"to"`
+	go func() {
+		log.Printf("platform-api listening on %s (env=%s)", cfg.ListenAddr, cfg.Env)
+		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			log.Fatalf("listen: %v", err)
 		}
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			protocol.WriteJSONError(w, http.StatusBadRequest, protocol.ErrSyncPending, "invalid body")
-			return
-		}
-		if !protocol.CanTransitionRequirement(body.From, body.To) {
-			protocol.WriteJSONError(w, http.StatusConflict, protocol.ErrVersionConflict, "illegal requirement transition "+string(body.From)+" -> "+string(body.To))
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"requirementId": r.PathValue("id"),
-			"status":        body.To,
-			"transitionedAt": time.Now().UTC(),
-		})
-	})
+	}()
 
-	server := &http.Server{
-		Addr:              addr,
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-	}
-	log.Printf("platform-api listening on %s", addr)
-	log.Fatal(server.ListenAndServe())
+	stop := make(chan os.Signal, 1)
+	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
+	<-stop
+	log.Println("shutting down...")
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(ctx)
 }
