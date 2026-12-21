@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StepProgress } from "@/components/ui/step-progress";
+import { Markdown } from "@/components/markdown";
 import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { RUN_STEPS, runProgress, runStatusMeta, runStatusStep } from "@/lib/status";
@@ -61,6 +62,25 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     const es = new EventSource(`/api/runs/${run.id}/events`);
     const parse = (e: Event): Record<string, any> => JSON.parse((e as MessageEvent).data);
 
+    // 模型输出是 Markdown：累积到缓冲区，按约 80ms 批量刷新，避免每个 token 都重新解析整段 Markdown
+    let textBuf = "";
+    let flushTimer: number | undefined;
+    const flushText = () => {
+      if (flushTimer !== undefined) {
+        window.clearTimeout(flushTimer);
+        flushTimer = undefined;
+      }
+      setText(textBuf);
+    };
+    const appendText = (delta: string) => {
+      textBuf = (textBuf + delta).slice(-TEXT_LIMIT);
+      if (flushTimer !== undefined) return;
+      flushTimer = window.setTimeout(() => {
+        flushTimer = undefined;
+        setText(textBuf);
+      }, 80);
+    };
+
     es.addEventListener("status", (e) => {
       const d = parse(e);
       if (!d.status) return;
@@ -74,7 +94,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     });
     es.addEventListener("text_delta", (e) => {
       const d = parse(e);
-      if (typeof d.delta === "string") setText((t) => (t + d.delta).slice(-TEXT_LIMIT));
+      if (typeof d.delta === "string") appendText(d.delta);
     });
     es.addEventListener("tool_activity", (e) => {
       const d = parse(e);
@@ -97,6 +117,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     });
     es.addEventListener("done", (e) => {
       const d = parse(e);
+      flushText();
       setStatus(d.status);
       es.close();
       finish(d.status);
@@ -107,7 +128,10 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       if (es.readyState === EventSource.OPEN) return;
       setConn(es.readyState === EventSource.CLOSED ? "polling" : "reconnecting");
     };
-    return () => es.close();
+    return () => {
+      if (flushTimer !== undefined) window.clearTimeout(flushTimer);
+      es.close();
+    };
   }, [run.id]);
 
   const active = !isTerminalRunStatus(status);
@@ -158,7 +182,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
         ? Math.max(0, new Date(run.finishedAt).getTime() - startedMs)
         : null));
 
-  const textRef = useRef<HTMLPreElement>(null);
+  const textRef = useRef<HTMLDivElement>(null);
   const [stickToBottom, setStickToBottom] = useState(true);
   useLayoutEffect(() => {
     const el = textRef.current;
@@ -215,13 +239,13 @@ export function RunStream({ run, onDone }: RunStreamProps) {
 
       {text && (
         <div className="relative">
-          <pre
+          <div
             ref={textRef}
             onScroll={handleTextScroll}
-            className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3 text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground"
+            className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3 text-xs leading-relaxed break-words text-foreground"
           >
-            {text}
-          </pre>
+            <Markdown>{text}</Markdown>
+          </div>
           {!stickToBottom && (
             <Button
               type="button"
