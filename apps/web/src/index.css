@@ -16,6 +16,8 @@
   --popover-foreground: oklch(0.16 0.012 260);
   --primary: oklch(0.52 0.19 260);
   --primary-foreground: oklch(0.985 0 0);
+  /* 登录 / 注册页左侧品牌区底色：恒定深靛蓝，不随明暗主题切换 */
+  --brand-ink: oklch(0.194 0.055 283);
   --secondary: oklch(0.96 0.012 260);
   --secondary-foreground: oklch(0.41 0.11 260);
   --muted: oklch(0.965 0.005 260);
@@ -108,6 +110,7 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-brand-ink: var(--brand-ink);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
