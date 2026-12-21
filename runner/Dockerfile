@@ -31,9 +31,9 @@ RUN cd /opt/site-template && npm install --no-audit --no-fund && npm cache clean
 # APPEND_SYSTEM.md 与 skills / 守卫扩展，由 worker 引用（-e）或拷进每次运行的 agent 目录
 COPY resources /opt/pi-resources
 
-# uid 1000 与 worker 里的 RUNNER_UID 保持一致
-RUN useradd -m -u 1000 runner && mkdir -p /workspace && chown runner:runner /workspace
+# 基础镜像 node:24-bookworm-slim 已自带 uid 1000 的 node 用户，直接复用；与 worker 里的 RUNNER_UID 保持一致
+RUN mkdir -p /workspace && chown node:node /workspace
 
-USER runner
+USER node
 WORKDIR /workspace
 CMD ["sleep", "infinity"]
