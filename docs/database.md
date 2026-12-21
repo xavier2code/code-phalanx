@@ -70,7 +70,7 @@ erDiagram
 |---|---|---|
 | `runs` | `project_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`、`provider`、`model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、`version_id`（ON DELETE SET NULL）、`worker_id`、`locked_at`、`container_id`、`cancel_requested_at`、`started_at`、`finished_at`、`duration_ms`、`error_code`、`error_message`、`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`、`cost_usd numeric(12,6)`、`turn_count`、`tool_call_count` | 队列与状态全在这一张表；见下方状态机与索引。 |
 | `versions` | `project_id`、`run_id`、`version_no`（`UNIQUE(project_id, version_no)`）、`prompt`、`preview_key`（=`<project_id>/<version_id>/`）、`source_key`、`file_count`、`total_bytes`、`created_by` | 每次成功运行产生一个版本；`file_count/total_bytes` 是 `dist/` 的统计。 |
-| `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`tool_activity`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 在 worker 侧按 100ms 窗口合并（`RunRecorder`），非文本事件到来时先 flush 保证顺序 |
+| `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`tool_activity`/`compaction`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 在 worker 侧按 100ms 窗口合并（`RunRecorder`），非文本事件到来时先 flush 保证顺序 |
 
 关键索引 / 约束（`runs`）：
 
