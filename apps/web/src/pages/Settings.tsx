@@ -11,7 +11,7 @@ import {
   Star,
   Trash2,
 } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import {
@@ -73,6 +73,8 @@ export default function Settings() {
   const [defaultModel, setDefaultModel] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("");
   const [makeDefault, setMakeDefault] = useState(true);
+  const [showAdvanced, setShowAdvanced] = useState(false);
+  const submitActionRef = useRef<"save" | "test">("save");
   const [testing, setTesting] = useState<Record<string, boolean>>({});
   const [testResults, setTestResults] = useState<
     Record<string, { ok: boolean; text: string }>
@@ -97,10 +99,11 @@ export default function Settings() {
           makeDefault,
         },
       }),
-    onSuccess: () => {
+    onSuccess: ({ credential }) => {
       setLabel("");
       setApiKey("");
       refresh();
+      if (submitActionRef.current === "test") testConnection.mutate(credential.id);
     },
   });
 
@@ -159,7 +162,7 @@ export default function Settings() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="模型设置"
+        title="模型与 Key"
         description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
       />
 
@@ -191,8 +194,8 @@ export default function Settings() {
           {credentials.data && credentials.data.credentials.length === 0 && (
             <EmptyState
               className="py-8"
-              title="还没有配置模型 Key"
-              description="在下方添加你自己的模型 API Key 后即可开始生成"
+              title="先配置一个模型 Key，就可以开始生成"
+              description="支持 Anthropic / OpenAI / MiniMax / 智谱 / Kimi / Qwen 等；保存后可以立即测试连接"
             />
           )}
           {credentials.data && credentials.data.credentials.length > 0 && (
@@ -211,8 +214,7 @@ export default function Settings() {
                         {c.isDefault && <Badge>默认</Badge>}
                       </div>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        Key 尾号 {c.keyLast4} · 模型 {c.defaultModel || "未指定"} · 思考{" "}
-                        {c.thinkingLevel || "默认"}
+                        模型 {c.defaultModel || "未指定"} · Key 尾号 {c.keyLast4}
                         {c.baseUrl ? ` · ${c.baseUrl}` : ""}
                       </p>
                       {r && (
@@ -334,16 +336,30 @@ export default function Settings() {
               </Select>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="label">备注名称（可选）</Label>
-              <Input
-                id="label"
-                value={label}
-                maxLength={40}
-                onChange={(e) => setLabel(e.target.value)}
-                placeholder="例如：团队账号"
-              />
+            <div className="sm:col-span-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setShowAdvanced((v) => !v)}
+                aria-expanded={showAdvanced}
+              >
+                {showAdvanced ? "收起高级选项" : "高级选项（备注、思考强度、默认设置）"}
+              </Button>
             </div>
+
+            {showAdvanced && (
+              <div className="space-y-1.5">
+                <Label htmlFor="label">备注名称（可选）</Label>
+                <Input
+                  id="label"
+                  value={label}
+                  maxLength={40}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="例如：团队账号"
+                />
+              </div>
+            )}
 
             {provider === "custom" && (
               <>
@@ -405,43 +421,61 @@ export default function Settings() {
               </datalist>
             </div>
 
-            <div className="space-y-1.5">
-              <Label htmlFor="thinkingLevel">思考强度（可选）</Label>
-              <Select
-                value={thinkingLevel || THINKING_DEFAULT}
-                onValueChange={(value) =>
-                  setThinkingLevel(value === THINKING_DEFAULT ? "" : value)
-                }
-              >
-                <SelectTrigger id="thinkingLevel" className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={THINKING_DEFAULT}>跟随模型默认</SelectItem>
-                  {THINKING_LEVELS.map((t) => (
-                    <SelectItem key={t} value={t}>
-                      {t}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+            {showAdvanced && (
+              <div className="space-y-1.5">
+                <Label htmlFor="thinkingLevel">思考强度（可选）</Label>
+                <Select
+                  value={thinkingLevel || THINKING_DEFAULT}
+                  onValueChange={(value) =>
+                    setThinkingLevel(value === THINKING_DEFAULT ? "" : value)
+                  }
+                >
+                  <SelectTrigger id="thinkingLevel" className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={THINKING_DEFAULT}>跟随模型默认</SelectItem>
+                    {THINKING_LEVELS.map((t) => (
+                      <SelectItem key={t} value={t}>
+                        {t}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
-            <div className="flex items-center gap-2 self-end pb-2">
-              <Checkbox
-                id="makeDefault"
-                checked={makeDefault}
-                onCheckedChange={(checked) => setMakeDefault(checked === true)}
-              />
-              <Label htmlFor="makeDefault" className="font-normal text-muted-foreground">
-                设为默认 Key
-              </Label>
-            </div>
+            {showAdvanced && (
+              <div className="flex items-center gap-2 self-end pb-2">
+                <Checkbox
+                  id="makeDefault"
+                  checked={makeDefault}
+                  onCheckedChange={(checked) => setMakeDefault(checked === true)}
+                />
+                <Label htmlFor="makeDefault" className="font-normal text-muted-foreground">
+                  设为默认 Key
+                </Label>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-              <Button type="submit" disabled={create.isPending} rolling>
-                {create.isPending ? <Loader2 className="animate-spin" /> : <Save />}
-                {create.isPending ? "保存中…" : "保存 Key"}
+              <Button
+                type="submit"
+                disabled={create.isPending}
+                onClick={() => (submitActionRef.current = "test")}
+                rolling
+              >
+                {create.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
+                {create.isPending ? "保存中…" : "保存并测试连接"}
+              </Button>
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={create.isPending}
+                onClick={() => (submitActionRef.current = "save")}
+              >
+                <Save />
+                仅保存
               </Button>
               {create.isError && (
                 <p role="alert" className="text-sm text-destructive">

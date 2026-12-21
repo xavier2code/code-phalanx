@@ -90,7 +90,7 @@ function Layout() {
             </NavLink>
             <NavLink to="/settings" className={linkClass}>
               <SettingsIcon className="size-4" aria-hidden="true" />
-              设置
+              模型与 Key
             </NavLink>
             {user?.role === "admin" && (
               <NavLink to="/admin" className={linkClass}>

@@ -4,7 +4,6 @@ import {
   Ban,
   ChartColumn,
   CircleCheck,
-  Coins,
   Copy,
   Plus,
   Shield,
@@ -84,6 +83,7 @@ export default function Admin() {
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [usageDays, setUsageDays] = useState(30);
+  const [tab, setTab] = useState<"team" | "usage">("team");
 
   const usage = useQuery({
     queryKey: ["admin-usage", usageDays],
@@ -156,6 +156,29 @@ export default function Admin() {
     <div className="space-y-5">
       <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计" />
 
+      <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
+        <Button
+          type="button"
+          variant={tab === "team" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setTab("team")}
+        >
+          <Users />
+          成员与邀请
+        </Button>
+        <Button
+          type="button"
+          variant={tab === "usage" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setTab("usage")}
+        >
+          <ChartColumn />
+          用量统计
+        </Button>
+      </div>
+
+      {tab === "team" && (
+        <>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -487,6 +510,10 @@ export default function Admin() {
         </CardContent>
       </Card>
 
+        </>
+      )}
+
+      {tab === "usage" && (
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="flex items-center gap-2 text-base font-semibold">
@@ -536,7 +563,7 @@ export default function Admin() {
             const maxRuns = Math.max(...activeDays.map((d) => d.runs), 1);
             return (
               <>
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Card className="gap-0 py-4">
                     <CardContent>
                       <div className="flex items-center justify-between gap-2">
@@ -568,21 +595,6 @@ export default function Admin() {
                   <Card className="gap-0 py-4">
                     <CardContent>
                       <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-muted-foreground">Token 总量</p>
-                        <Coins className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </div>
-                      <p className="mt-1 text-2xl font-semibold tabular-nums">
-                        {fmtNum(s.totalTokens)}
-                      </p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        输入 {fmtNum(s.inputTokens)} · 输出 {fmtNum(s.outputTokens)} · 缓存读{" "}
-                        {fmtNum(s.cacheReadTokens)} · 缓存写 {fmtNum(s.cacheWriteTokens)}
-                      </p>
-                    </CardContent>
-                  </Card>
-                  <Card className="gap-0 py-4">
-                    <CardContent>
-                      <div className="flex items-center justify-between gap-2">
                         <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
                         <Wallet className="size-4 text-muted-foreground" aria-hidden="true" />
                       </div>
@@ -595,6 +607,9 @@ export default function Admin() {
                     </CardContent>
                   </Card>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Token 总量 {fmtNum(s.totalTokens)}（输入 {fmtNum(s.inputTokens)} · 输出 {fmtNum(s.outputTokens)} · 缓存读 {fmtNum(s.cacheReadTokens)} · 缓存写 {fmtNum(s.cacheWriteTokens)}）
+                </p>
 
                 <Card>
                   <CardContent className="space-y-6">
@@ -610,10 +625,7 @@ export default function Admin() {
                               <TableHead className="text-right">运行</TableHead>
                               <TableHead className="text-right">成功</TableHead>
                               <TableHead className="text-right">失败</TableHead>
-                              <TableHead className="text-right">取消</TableHead>
                               <TableHead className="text-right">成功率</TableHead>
-                              <TableHead className="text-right">输入 Token</TableHead>
-                              <TableHead className="text-right">输出 Token</TableHead>
                               <TableHead className="text-right">费用</TableHead>
                               <TableHead className="text-right">最近运行</TableHead>
                             </TableRow>
@@ -628,15 +640,8 @@ export default function Admin() {
                                 <TableCell className="text-right tabular-nums">{u.runs}</TableCell>
                                 <TableCell className="text-right tabular-nums">{u.succeeded}</TableCell>
                                 <TableCell className="text-right tabular-nums">{u.failed}</TableCell>
-                                <TableCell className="text-right tabular-nums">{u.canceled}</TableCell>
                                 <TableCell className="text-right tabular-nums">
                                   {fmtRate(u.successRate)}
-                                </TableCell>
-                                <TableCell className="text-right tabular-nums">
-                                  {fmtNum(u.inputTokens)}
-                                </TableCell>
-                                <TableCell className="text-right tabular-nums">
-                                  {fmtNum(u.outputTokens)}
                                 </TableCell>
                                 <TableCell className="text-right tabular-nums">
                                   {fmtUsd(u.costUsd)}
@@ -693,6 +698,7 @@ export default function Admin() {
             );
           })()}
       </section>
+      )}
     </div>
   );
 }
