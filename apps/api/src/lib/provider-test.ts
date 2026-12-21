@@ -7,6 +7,10 @@ const DEFAULT_BASE_URLS: Record<string, string> = {
   google: "https://generativelanguage.googleapis.com/v1beta",
   deepseek: "https://api.deepseek.com",
   openrouter: "https://openrouter.ai/api/v1",
+  "zai-coding-cn": "https://open.bigmodel.cn/api/coding/paas/v4",
+  "minimax-cn": "https://api.minimaxi.com/anthropic",
+  "moonshotai-cn": "https://api.moonshot.cn/v1",
+  "qwen-token-plan-cn": "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1",
 };
 
 const TEST_TIMEOUT_MS = 20_000;

@@ -2,7 +2,7 @@
 
 面向产品与销售人员的云端演示生成平台：上传 Word / Markdown / PDF 材料，写一段提示词，平台里的 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（v1.10.0）在隔离容器内生成一个可预览、可交互的静态 Vite + React 演示站，支持在同一项目里持续对话迭代并保留版本历史。
 
-- 模型 Key **完全 BYOK**：平台不内置任何公共 Key，用户在「设置」里配置自己的 Anthropic / OpenAI / Google / DeepSeek / OpenRouter 或自定义 OpenAI 兼容端点。
+- 模型 Key **完全 BYOK**：平台不内置任何公共 Key，用户在「设置」里配置自己的 Anthropic / OpenAI / Google / DeepSeek / OpenRouter / 智谱 Z.AI / MiniMax / Kimi / Qwen 或自定义 OpenAI 兼容端点（后四家使用 pi 内置的国内 provider 配置）。
 - 所有数据库、中间件全部自托管在同一台服务器（Postgres + Caddy + Docker Compose），无外部 SaaS 依赖。
 - 认证为邮箱 + 密码，邀请制注册（管理员生成邀请链接），不接公司 SSO。
 

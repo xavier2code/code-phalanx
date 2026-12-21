@@ -55,7 +55,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `provider_credentials` | `user_id`、`provider`（anthropic / openai / google / deepseek / openrouter / custom）、`base_url`、`api_kind`、`api_key_enc`、`key_last4`、`default_model`、`thinking_level`、`is_default`、`last_test_*` | CHECK：`provider = 'custom'` 时 `base_url` 必填。部分唯一索引 `provider_credentials_one_default ON (user_id) WHERE is_default` 保证每人最多一个默认 Key。API 永远不回传 `api_key_enc`，列表只给 `key_last4`。 |
+| `provider_credentials` | `user_id`、`provider`（anthropic / openai / google / deepseek / openrouter / zai-coding-cn / minimax-cn / moonshotai-cn / qwen-token-plan-cn / custom）、`base_url`、`api_kind`、`api_key_enc`、`key_last4`、`default_model`、`thinking_level`、`is_default`、`last_test_*` | CHECK：`provider = 'custom'` 时 `base_url` 必填。部分唯一索引 `provider_credentials_one_default ON (user_id) WHERE is_default` 保证每人最多一个默认 Key。API 永远不回传 `api_key_enc`，列表只给 `key_last4`。后四家为国内 provider，ID 与 pi-ai 内置一致（minimax-cn 走 anthropic-messages，其余走 openai-completions） |
 
 ### 项目与材料
 
