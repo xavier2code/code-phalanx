@@ -45,6 +45,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，腾讯云上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
 13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
 14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
+15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
 
 ## 代码约定
 

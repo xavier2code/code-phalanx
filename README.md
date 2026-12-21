@@ -160,6 +160,7 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
 | `docker compose up -d --build api worker` | 更新 API / worker |
 | `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
+| `pnpm --filter @phalanx/worker test:unit` | 加固 flag 单一来源断言：TS 与 Python 对 `deploy/hardening.json` 的拼装结果逐字节一致、只有 pi 容器允许出网 |
 | `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown |
 | `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
 

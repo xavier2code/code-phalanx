@@ -5,31 +5,17 @@ import {
 } from "node:child_process";
 import { promisify } from "node:util";
 import { env } from "./env";
+import { RUNNER_GID, RUNNER_UID, hardenedArgs } from "./hardening";
 import { workspaceDir } from "./paths";
 
 const execFileAsync = promisify(execFile);
-
-const HARDEN_ARGS = [
-  "--read-only",
-  "--cap-drop",
-  "ALL",
-  "--security-opt",
-  "no-new-privileges",
-  "--pids-limit",
-  "512",
-  "-e",
-  "HOME=/tmp",
-  "--tmpfs",
-  "/tmp:rw,size=256m,mode=1777",
-  "--tmpfs",
-  "/run:rw,size=64m,mode=1777",
-];
 
 export interface PiProcess {
   containerName: string;
   child: ChildProcessWithoutNullStreams;
 }
 
+/** 运行 pi 的一次性容器：加固 flag 来自 deploy/hardening.json（需要出网调模型 API） */
 export function startPiContainer(opts: {
   containerName: string;
   projectId: string;
@@ -47,9 +33,9 @@ export function startPiContainer(opts: {
     `${env.RUN_MEMORY_MB + 1024}m`,
     "--cpus",
     String(env.RUN_CPUS),
-    ...HARDEN_ARGS,
+    ...hardenedArgs("pi"),
     "--user",
-    "1000:1000",
+    `${RUNNER_UID}:${RUNNER_GID}`,
     "-v",
     `${workspaceDir(opts.projectId)}:/workspace`,
     "-w",
@@ -62,7 +48,7 @@ export function startPiContainer(opts: {
   return { containerName: opts.containerName, child };
 }
 
-/** 一次性容器：断网、只读根、限额；用于构建校验与文档转换 */
+/** 一次性容器：断网、只读根、限额；用于构建校验 */
 export async function runOneShot(opts: {
   projectId: string;
   containerWorkdir: string;
@@ -74,24 +60,12 @@ export async function runOneShot(opts: {
   const args = [
     "run",
     "--rm",
-    "--network",
-    "none",
-    "--read-only",
-    "--cap-drop",
-    "ALL",
-    "--security-opt",
-    "no-new-privileges",
-    "--pids-limit",
-    "512",
+    ...hardenedArgs("oneShot"),
     "--memory",
     `${opts.memoryMb ?? 768}m`,
     "--cpus",
     String(env.RUN_CPUS),
     ...(opts.user ? ["--user", opts.user] : []),
-    "-e",
-    "HOME=/tmp",
-    "--tmpfs",
-    "/tmp:rw,size=256m,mode=1777",
     "-v",
     `${workspaceDir(opts.projectId)}:/workspace`,
     "-w",
@@ -106,7 +80,7 @@ export async function runOneShot(opts: {
   return { stdout: String(stdout), stderr: String(stderr) };
 }
 
-/** 首次运行时把镜像里预装好依赖的站点模板拷进项目 workspace */
+/** 首次运行时把镜像里预装好依赖的站点模板拷进项目 workspace（可信的 root 命令，不走加固 flag） */
 export async function seedSite(projectId: string): Promise<void> {
   await execFileAsync(
     "docker",

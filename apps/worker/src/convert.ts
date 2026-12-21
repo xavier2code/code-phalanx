@@ -4,6 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
 import { env } from "./env";
+import { hardenedArgs } from "./hardening";
 import { materialsMdDir, storageDir } from "./paths";
 
 const execFileAsync = promisify(execFile);
@@ -30,27 +31,15 @@ async function claimPendingMaterial(): Promise<PendingMaterial | null> {
 }
 
 async function markitdown(filenameWithPath: string, mountDir: string): Promise<string> {
-  // 在一次性容器里解析不可信文档：断网、只读根、限额
+  // 在一次性容器里解析不可信文档：断网、只读根、限额（flag 来自 deploy/hardening.json）
   const { stdout } = await execFileAsync(
     "docker",
     [
       "run",
       "--rm",
-      "--network",
-      "none",
-      "--read-only",
-      "--cap-drop",
-      "ALL",
-      "--security-opt",
-      "no-new-privileges",
-      "--pids-limit",
-      "256",
+      ...hardenedArgs("markitdown"),
       "--memory",
       "768m",
-      "-e",
-      "HOME=/tmp",
-      "--tmpfs",
-      "/tmp:rw,size=256m,mode=1777",
       "-v",
       `${mountDir}:/in:ro`,
       env.RUNNER_IMAGE,

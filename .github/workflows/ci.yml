@@ -59,6 +59,8 @@ jobs:
           pi --version
       # 零 token、不联网：守卫拦截/放行/脱敏、agent_error 判定、pi 早退快速失败
       - run: pnpm --filter @phalanx/worker test:it
+      # 加固 flag 单一来源：TS 与 Python 拼装结果逐字节一致、策略断言
+      - run: pnpm --filter @phalanx/worker test:unit
 
   runner-image:
     name: runner 镜像构建 + 加固容器冒烟

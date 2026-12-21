@@ -44,33 +44,38 @@ def run(args, timeout=300, input_text=None):
     return subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input_text)
 
 
-# 与 apps/worker/src/sandbox.ts 的 HARDEN_ARGS / runOneShot / startPiContainer 保持一致
-HARDEN = [
-    "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512",
-    "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,size=256m,mode=1777", "--tmpfs", "/run:rw,size=64m,mode=1777",
-]
+# 加固 flag 的唯一来源是 deploy/hardening.json（与 apps/worker/src/hardening.ts 同源），这里不硬编码任何 flag
+HARDENING = json.load(open(os.path.join(REPO, "deploy", "hardening.json"), encoding="utf-8"))
+RUNNER_UID = HARDENING["uid"]
+RUNNER_GID = HARDENING["gid"]
+
+
+def hardened(purpose):
+    p = HARDENING["purposes"][purpose]
+    network = [] if p["network"] is None else ["--network", p["network"]]
+    return [*network, *HARDENING["common"], "--pids-limit", str(p["pidsLimit"]), *p["extra"]]
 
 
 def seed_site(ws):
     r = run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{ws}:/workspace", IMAGE,
-             "sh", "-lc", "mkdir -p /workspace/site && cp -a /opt/site-template/. /workspace/site/ && chown -R 1000:1000 /workspace"], 120)
+             "sh", "-lc", f"mkdir -p /workspace/site && cp -a /opt/site-template/. /workspace/site/ && chown -R {RUNNER_UID}:{RUNNER_GID} /workspace"], 120)
     return r.returncode == 0, r.stderr[-600:]
 
 
 def build_one_shot(ws):
-    r = run(["docker", "run", "--rm", "--network", "none", *HARDEN, "--memory", "1024m", "--cpus", "1.5",
-             "--user", "1000:1000", "-v", f"{ws}:/workspace", "-w", "/workspace/site", IMAGE, "sh", "-lc", "npm run build"], 300)
+    r = run(["docker", "run", "--rm", *hardened("oneShot"), "--memory", "1024m", "--cpus", "1.5",
+             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-w", "/workspace/site", IMAGE, "sh", "-lc", "npm run build"], 300)
     return r.returncode == 0, (r.stdout + r.stderr)[-600:]
 
 
 def chown_to_runner(ws):
-    """把工作区交给 uid 1000。非 root（如 GitHub runner）没有 CAP_CHOWN，借 root 容器做。"""
+    """把工作区交给 runner 用户。非 root（如 GitHub runner）没有 CAP_CHOWN，借 root 容器做。"""
     if os.geteuid() == 0:
-        subprocess.run(["chown", "-R", "1000:1000", ws], check=True)
+        subprocess.run(["chown", "-R", f"{RUNNER_UID}:{RUNNER_GID}", ws], check=True)
         return
     parent, name = os.path.split(ws.rstrip("/"))
     r = run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{parent}:/w", IMAGE,
-             "chown", "-R", "1000:1000", f"/w/{name}"], 60)
+             "chown", "-R", f"{RUNNER_UID}:{RUNNER_GID}", f"/w/{name}"], 60)
     if r.returncode != 0:
         raise RuntimeError(f"chown via container failed: {r.stderr[-300:]}")
 
@@ -94,7 +99,7 @@ def pi_rpc(ws, scenario, session_id, timeout=180):
     """返回 (records, stderr_tail)"""
     name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"
     args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
-            "--memory", "512m", "--memory-swap", "1024m", "--cpus", "1.5", *HARDEN, "--user", "1000:1000",
+            "--memory", "512m", "--memory-swap", "1024m", "--cpus", "1.5", *hardened("pi"), "--user", f"{RUNNER_UID}:{RUNNER_GID}",
             "-v", f"{ws}:/workspace", "-v", f"{FIXTURES}:/fixtures:ro", "-w", "/workspace",
             "-e", f"FAKE_SCENARIO={scenario}", IMAGE, "pi", "--mode", "rpc",
             "--agent-dir", "/workspace/.pi-run/agent", "--session-dir", "/workspace/.pi-sessions", "--session-id", session_id,
@@ -215,8 +220,7 @@ def main():
     os.makedirs(up, exist_ok=True)
     with open(os.path.join(up, "original.md"), "w") as f:
         f.write("# 你好\n\n一段材料。\n")
-    r = run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-             "--pids-limit", "256", "--memory", "768m", "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,size=256m,mode=1777",
+    r = run(["docker", "run", "--rm", *hardened("markitdown"), "--memory", "768m",
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
     check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
 

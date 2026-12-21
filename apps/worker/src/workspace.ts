@@ -14,6 +14,7 @@ import {
 import path from "node:path";
 import { decryptSecret } from "@phalanx/shared/crypto";
 import { env } from "./env";
+import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
   agentDir,
   inputsDir,
@@ -25,8 +26,7 @@ import {
 } from "./paths";
 import { seedSite } from "./sandbox";
 
-export const RUNNER_UID = 1000;
-export const RUNNER_GID = 1000;
+export { RUNNER_UID, RUNNER_GID };
 
 export interface RunRow {
   id: string;
