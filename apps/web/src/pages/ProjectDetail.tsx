@@ -3,6 +3,7 @@ import { previewPath, type RunStatus } from "@phalanx/shared";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
 import { apiFetch, errorMessage } from "../lib/api";
+import { runFailureAdvice } from "../lib/run-advice";
 import type { Material, Project, Run, Version } from "../lib/types";
 
 const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2code.site").replace(/\/$/, "");
@@ -31,7 +32,7 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
   const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [status, setStatus] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
 
@@ -65,7 +66,7 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
       const data = (e as MessageEvent).data;
       if (typeof data === "string" && data) {
         const d = JSON.parse(data);
-        setError(d.message ?? "生成失败");
+        setError({ code: d.code, message: d.message ?? "生成失败" });
       }
     });
     es.addEventListener("done", (e) => {
@@ -97,7 +98,12 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
           {text}
         </pre>
       )}
-      {error && <p className="text-sm text-red-600">{error}</p>}
+      {error && (
+        <div className="space-y-1">
+          <p className="text-sm text-red-600">{error.message}</p>
+          <p className="text-xs text-slate-500">{runFailureAdvice(error.code)}</p>
+        </div>
+      )}
     </div>
   );
 }
@@ -443,7 +449,12 @@ export default function ProjectDetail() {
                       {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
                       {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
                     </p>
-                    {r.errorMessage && <p className="text-xs text-red-600">{r.errorMessage}</p>}
+                    {r.errorMessage && (
+                      <div className="space-y-0.5">
+                        <p className="text-xs text-red-600">{r.errorMessage}</p>
+                        <p className="text-xs text-slate-500">{runFailureAdvice(r.errorCode)}</p>
+                      </div>
+                    )}
                   </li>
                 ))}
               </ul>
