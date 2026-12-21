@@ -18,8 +18,8 @@ preview.xavier2code.site ► Caddy（独立 CSP，无 cookie 共享）
 
 worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
   ├─ 轮询 materials(pending) → markitdown 容器（断网）→ storage/materials/*.md
-  └─ 抢占 runs(queued) → 工作区/agent 目录 → Pi RPC 容器 → 归一化事件写 run_events
-                        → 校验构建（断网一次性容器）→ 发布版本（previews + source.zip）
+  └─ 抢占 runs(queued) → 工作区/agent 目录 → Pi RPC 容器（-e 守卫扩展）→ 归一化事件写 run_events
+                        → 发布前三道检查 → 校验构建（断网一次性容器）→ 发布版本（previews + source.zip）
 ```
 
 关键设计：
@@ -33,6 +33,11 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
 | 预览隔离 | 独立子域名 `preview.xavier2code.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
 | 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续 |
+| 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
+| 发布前三道检查 | `agent_settled{aborted:false}` ≠ 成功：最后一条 assistant `stopReason=error` → `failed/agent_error`；没有任何响应 → `no_response`；`site/` 内容指纹（排除 node_modules/dist）未变 → `no_changes`。防止把未改动的模板占位页当成成功版本发布 |
+| 超时与预算 | 超时、取消、费用、总 token、轮次五道闸，任一触发即 RPC `abort`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token / 轮次闸是必需的 |
+| 启动顺序 | compose：postgres `pg_isready` 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 等 api 健康后才启动，且启动清理带重试 |
+| worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器 |
 
 数据表、状态机、存储布局详见 [docs/database.md](docs/database.md)。
 
@@ -40,14 +45,15 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 
 ```text
 .
-├── package.json / pnpm-workspace.yaml / tsconfig.base.json / .env.example
-├── docker-compose.yml                # caddy + postgres + api + worker
+├── package.json / pnpm-workspace.yaml / pnpm-lock.yaml / tsconfig.base.json / .env.example / .dockerignore
+├── docker-compose.yml                # caddy + postgres + api + worker，含健康检查与启动顺序
 ├── deploy/
 │   ├── Caddyfile                     # app 与 preview 两个站点
-│   ├── Dockerfile.api / Dockerfile.worker
+│   ├── Dockerfile.api / Dockerfile.worker   # 支持 NPM_CONFIG_REGISTRY / APT_MIRROR build-arg
+│   ├── smoke_runner.py               # 构建完镜像后跑：加固容器里验证 pi + 守卫 + 模板构建 + markitdown
 │   └── backup.sh                     # pg_dump + storage/previews 打包，14 天保留
 ├── packages/
-│   ├── shared/                       # @phalanx/shared：供应商预设、运行状态与常量、DTO、AES-GCM 工具
+│   ├── shared/                       # @phalanx/shared：供应商预设、运行状态与常量、DTO、AES-GCM 工具（node:crypto 只走深路径 /crypto，桶文件被浏览器引用）
 │   └── db/                           # @phalanx/db：Drizzle schema、迁移 SQL、迁移执行器
 │       └── migrations/0000_init.sql
 ├── apps/
@@ -55,25 +61,30 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / admin
 │   │   └── src/scripts/create-invite.ts
 │   ├── worker/                       # @phalanx/worker：队列抢占、事件归一化、容器编排、发布
-│   │   └── src/{index,claim,executor,convert,publish,rpc,events,sandbox,workspace}.ts
+│   │   ├── src/{index,claim,executor,convert,publish,rpc,events,sandbox,workspace}.ts
+│   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider 的 RPC 集成测试）+ fixtures/fake-provider.ts
 │   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
 │       └── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
-│   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + 模板依赖
-│   ├── resources/                    # APPEND_SYSTEM.md、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫：路径保护/bash 拦截/DLP）
+│   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + 模板依赖；分层，支持镜像源 build-arg
+│   ├── resources/                    # APPEND_SYSTEM.md、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）
 │   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
-└── docs/database.md
+└── docs/
+    ├── database.md                  # 表、状态机、存储布局、运行生命周期、API 一览
+    └── pi-agent/                    # Pi 1.10.0 中文参考文档（12 章）
 ```
 
 ## 本地开发
 
-要求：Node.js ≥ 24、pnpm 10、Docker（worker 需要本地 docker 守护进程）、PostgreSQL 16。
+要求：Node.js ≥ 24、pnpm 10、Docker（worker 需要本地 docker 守护进程）、PostgreSQL 16；跑 `test:it` 还需本机装有 pi（`~/.pi/agent/bin/pi`）。
 
 ```bash
 cp .env.example .env                  # 填好 DATABASE_URL、BETTER_AUTH_SECRET、CREDENTIALS_ENC_KEY 等
-pnpm install
+pnpm install                         # 仓库已有 pnpm-lock.yaml
+pnpm typecheck                       # 全仓 tsc --noEmit
 pnpm db:migrate                       # 执行 packages/db/migrations
-pnpm build:runner                     # docker build -t phalanx/pi-runner:local runner
+pnpm build:runner                     # docker build -t phalanx/pi-runner:local runner（国内加镜像源 build-arg，见「部署」）
+pnpm --filter @phalanx/worker test:it   # 真实 pi + 假 provider 的 RPC 链路集成测试，零 token
 
 pnpm --filter @phalanx/api create-invite   # 生成首个管理员邀请链接（SELECT users 为空时注册即为 admin）
 pnpm dev:api                          # :3000
@@ -85,34 +96,58 @@ pnpm dev:web                          # :5173，/api 代理到 :3000
 
 ## 部署（服务器 43.136.46.101）
 
-前提（已完成）：4G swap、docker-ce + docker compose（腾讯镜像源）、daemon.json 配 registry mirror 与日志轮转、安全组放行 80/443、DNS A 记录 `app` 与 `preview` 指向 43.136.46.101。原有 1111 端口的 zola 不受影响。
+**前提**：4G swap、docker-ce + docker compose（已配腾讯镜像源与日志轮转）、安全组放行 80/443。原有 1111 端口的 zola 不受影响。
+
+**DNS**：`xavier2code.site` 托管在 DNSPod，需要两条 A 记录指向 `43.136.46.101`：主机记录 `app` 与 `preview`（线路默认）。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效，直接问权威服务器、不受缓存影响：
 
 ```bash
-# 1. 放置代码（约定目录 /srv/code-phalanx，使 DATA_DIR 与宿主机 ./data 路径一致）
+dig +short @chimpanzee.dnspod.net app.xavier2code.site      # 应返回 43.136.46.101
+dig +short @chimpanzee.dnspod.net preview.xavier2code.site
+```
+
+```bash
+# 1. 放置代码：约定目录 /srv/code-phalanx（使 DATA_DIR 与宿主机 ./data 路径一致）
+git clone https://github.com/xavier2code/code-phalanx.git /srv/code-phalanx
 cd /srv/code-phalanx
 cp .env.example .env && vim .env       # 生成密钥：openssl rand -base64 32 / openssl rand -hex 32
+#    （服务器到 GitHub 不稳时：本地 git bundle create x.bundle --all → scp → 在服务器 git fetch <bundle> 'refs/heads/*:refs/remotes/origin/*'）
 
-# 2. 构建运行镜像（需要外网拉 npm / pypi，构建耗时主要花在模板 npm install 与 markitdown）
-#    国内（腾讯云）走内网镜像加速约 3~5 分钟；不传 build-arg 则走官方源
+# 2. 构建运行镜像（pi + markitdown + 模板依赖）。国内（腾讯云）走内网镜像源约 2 分钟；不传 build-arg 则走官方源（apt 实测 6 分钟以上）
 docker build -t phalanx/pi-runner:local \
   --build-arg APT_MIRROR=mirrors.tencentyun.com \
   --build-arg PIP_INDEX_URL=https://mirrors.tencentyun.com/pypi/simple \
   --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com runner
 
-# 3. 构建前端并放到 Caddy 的 /srv/web
-#    可在服务器上：docker run --rm -v "$PWD":/app -w /app node:24-bookworm-slim sh -lc "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2code.site pnpm --filter @phalanx/web build"
+# 3. 镜像冒烟（推荐）：在与 worker 相同的加固 flag 下验证 pi + 守卫 + 模板断网构建 + markitdown
+python3 deploy/smoke_runner.py
+
+# 4. 构建前端并放到 Caddy 的 /srv/web
+docker run --rm -v "$PWD":/app -v pnpm-store:/root/.local/share/pnpm -w /app node:24-bookworm-slim sh -lc \
+  "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2code.site pnpm --filter @phalanx/web build"
 mkdir -p data/web && cp -r apps/web/dist/. data/web/
 
-# 4. 启动（api 容器启动时自动执行数据库迁移）
-docker compose up -d --build
-docker compose logs -f api
+# 5. 构建并启动 api / worker。compose 定义了启动顺序：postgres 健康 → api（先迁移再监听）→ worker
+docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com
+docker compose up -d
+docker compose logs -f api            # 看到 "migrations applied" 与 "Server listening"
+docker compose logs worker            # 看到 "[worker] started ... staleRuns=0 ..."
 
-# 5. 生成首个管理员邀请
-docker compose exec api pnpm --filter @phalanx/api create-invite
-#    打开输出的链接完成注册，之后可在「管理」页继续发邀请
+# 6. HTTPS：DNS 生效后 Caddy 自动签证书；想立即重试：docker compose restart caddy
+curl -fsS https://app.xavier2code.site/api/health      # {"ok":true}
 
-# 6. 备份（可选 cron）
+# 7. 生成首个管理员邀请（用浏览器打开输出的链接注册，首个用户自动成为管理员；邀请 7 天有效）
+docker compose exec -T api pnpm --filter @phalanx/api create-invite
+#    脚本里调用一定要带 -T：否则 docker exec 会吃掉脚本的 stdin
+
+# 8. 备份（可选 cron）
 crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalanx/data/backup.log 2>&1
+``n
+**日常更新**：
+
+```bash
+cd /srv/code-phalanx && git pull
+docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d
+# runner/ 有改动时还要重建 pi-runner 镜像（步骤 2）并重跑 smoke（步骤 3）；web 有改动时重做步骤 4
 ```
 
 ## 常用命令
@@ -125,6 +160,8 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
 | `docker compose up -d --build api worker` | 更新 API / worker |
 | `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
+| `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown |
+| `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
 
 ## 当前完成度
 
@@ -136,4 +173,4 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 - 前端：登录/注册/项目列表/项目详情（材料上传、删除与勾选、发起生成、SSE 实时进度、版本切换、预览与源码下载）/设置（供应商预设、Key 管理、测试连接）/管理（邀请与成员管理：禁用/启用、改角色；用量统计：总览卡片、按成员、按日期）。
 - 运行镜像：Dockerfile、系统提示词、build-site 技能、预装依赖的站点模板。
 
-**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`；worker 的 RPC 链路（守卫、事件归一化、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟（断网只读构建 / pi RPC + 守卫 / provider 失败 / markitdown）；整套栈（Caddy + Postgres + API + Worker）在 43.136.46.101 健康运行，首次联调的测试数据已清空。
+**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`，`pnpm-lock.yaml` 已提交；worker 的 RPC 链路（守卫、事件归一化、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟；整套栈在 43.136.46.101 健康运行（启动顺序竞态、web 构建失败、`useradd` UID 冲突、官方源构建过慢等首部署问题均已修复并联调通过）；真实 worker 流水线已在真栈上跑通（材料经 markitdown 转换、run 落 `agent_error` 而非发布空模板），测试数据已清空。**待办**：DNSPod 的 `app` / `preview` A 记录尚未生效（HTTPS 未签证书）；真实模型的 happy path 待首次 UI 使用；出站网络白名单；api / worker 镜像约 1.2GB（全量 devDependencies）。

@@ -7,3 +7,6 @@ data/
 *.tsbuildinfo
 # worker 集成测试的临时工作区（正常会自动清理，崩溃时兜底）
 **/.it-tmp/
+
+# pnpm 在构建容器里落在工作区根目录的 store
+.pnpm-store/
