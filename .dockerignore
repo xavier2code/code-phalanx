@@ -1,0 +1,12 @@
+# api / worker 镜像都是 COPY . .，这些绝不能进镜像层：
+#   data/ 是 Postgres 卷与用户上传；.env 是密钥；node_modules 由镜像内 pnpm install 重建
+node_modules
+**/node_modules
+.git
+.github
+data
+.env
+*.log
+**/dist
+**/.it-tmp
+**/*.tsbuildinfo
