@@ -128,7 +128,7 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 
 ## 当前完成度
 
-**已实现（代码完整，等待首次安装后联调）**
+**已实现（2026-12-21 已部署到 43.136.46.101 并联调通过）**
 
 - 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI。
 - API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回；测试时解密后按协议发一次 `ping` 最小请求并回写 `last_test_*`）、材料上传与删除（multipart 流式落盘、校验类型/大小/数量、算 sha256 后以 `pending` 入队；删除时清理原件与转换结果）、生成任务入队/取消/查询、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载、邀请管理、用户列表与用户禁用/启用、改角色（禁止禁用或降级自己，禁用时清除其会话）、用量统计（按 `?days=` 聚合 tokens / 费用 / 成功率，按用户与北京时间日期分组）。
@@ -136,4 +136,4 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 - 前端：登录/注册/项目列表/项目详情（材料上传、删除与勾选、发起生成、SSE 实时进度、版本切换、预览与源码下载）/设置（供应商预设、Key 管理、测试连接）/管理（邀请与成员管理：禁用/启用、改角色；用量统计：总览卡片、按成员、按日期）。
 - 运行镜像：Dockerfile、系统提示词、build-site 技能、预装依赖的站点模板。
 
-**注意**：全仓已通过 `pnpm typecheck`；worker 的 RPC 链路（守卫、事件归一化、早退处理）已有假 provider 集成测试覆盖。`docker build` 运行镜像仍待在服务器上首跑——本机没有 Docker。
+**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`；worker 的 RPC 链路（守卫、事件归一化、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟（断网只读构建 / pi RPC + 守卫 / provider 失败 / markitdown）；整套栈（Caddy + Postgres + API + Worker）在 43.136.46.101 健康运行，首次联调的测试数据已清空。
