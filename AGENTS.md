@@ -1,0 +1,57 @@
+# AGENTS.md
+
+给在本仓库里干活的编码代理（包括 pi 自己——pi 会自动读取本文件）。面向人的完整说明见 `README.md`，数据模型与运行生命周期见 `docs/database.md`，Pi 1.10.0 机制参考见 `docs/pi-agent/`。
+
+## 这是什么
+
+云端演示站生成平台：用户上传材料 + 写提示词，`pi-coding-agent`（1.10.0）在隔离容器里生成 Vite + React 静态站。pnpm monorepo，TypeScript，全部跑在 Docker Compose 里（Caddy + Postgres + api + worker）。
+
+- `apps/api` Fastify 5 + better-auth + Drizzle：所有 HTTP 接口与 SSE
+- `apps/worker` 队列抢占、工作区准备、拉起 pi 容器、RPC 客户端、事件归一化、发布
+- `apps/web` React 19 + Vite 7 + Tailwind v4
+- `packages/shared` 浏览器与 Node 共用；`packages/db` Drizzle schema + 原生 SQL 迁移
+- `runner/` 运行镜像 `phalanx/pi-runner:local`：pi + markitdown + 站点模板 + 守卫扩展
+- `deploy/` compose 用的 Dockerfile、Caddyfile、冒烟脚本、备份
+
+## 常用命令
+
+```bash
+pnpm install                                   # 已有 pnpm-lock.yaml，--frozen-lockfile 可过
+pnpm typecheck                                 # 全仓 tsc --noEmit；提交前必须绿
+pnpm --filter @phalanx/worker test:it          # 真实 pi + 假 provider 的 RPC 集成测试；零 token，需本机装有 pi
+python3 deploy/smoke_runner.py                 # 服务器上：在加固容器里验证 runner 镜像（需 Docker 与已构建的镜像）
+pnpm build:runner                              # 重建 runner 镜像（国内加镜像源 build-arg，见 README「部署」）
+```
+
+集成测试不联网、不调真实模型：`apps/worker/test/fixtures/fake-provider.ts` 用 `registerProvider + streamSimple` 按脚本返回带工具调用的消息。新增 worker 行为时，先在这里加场景再改代码。
+
+## 不可违反的规则
+
+这些都是联调中真实踩过的，每条都有对应的提交。
+
+1. **`@phalanx/shared` 的桶文件被浏览器引用**。任何依赖 `node:crypto` / Node API 的东西不能从 `packages/shared/src/index.ts` re-export，否则 `vite build` 失败。Node 端走深路径 `@phalanx/shared/crypto`。
+2. **`agent_settled{aborted:false}` 不等于成功**。provider 失败、模型只回文字、被守卫全部拦掉，都会正常 settle。发布前必须过三道检查：最后一条 assistant 的 `stopReason`、是否有响应、`site/` 内容指纹是否变化（`executor.ts`）。不要为了"提高成功率"绕过它们。
+3. **pi 早退是常态路径**。`PiRpc` 监听了 `stdin` 的 `error` 与 `stdout` 的 `end`，并在流关闭时拒绝所有 pending 命令、resolve `closed`。调用方必须让 `agent_settled` 与 `rpc.closed` 竞速，不能只等 settled。不要在没有 error 监听的情况下向 `child.stdin` 写数据——会以未捕获异常拖垮整个 worker。
+4. **RPC 分帧只按 `\n`**，不要用 `readline`（它把 U+2028/U+2029 也当行边界）。命令带 `id`，按 `id` 关联响应；`prompt` 的 response 只代表受理。
+5. **守卫扩展（`runner/resources/extensions/phalanx-guard.ts`）在容器里由 pi 的 jiti 运行时编译**，不在 `tsc` 范围内。只能 import `@earendil-works/pi-coding-agent`（类型）、`@earendil-works/pi-ai` 和 Node 内置模块；没有 `node_modules`。它只做纵深防御，不假设自己是安全边界（出站白名单仍是 TODO）。拦截与脱敏必须 `pi.appendEntry("phalanx.audit", …)` 留痕；无 UI 时一律 fail closed。
+6. **解密后的模型 Key 只存在于 `.pi-run/agent/`**。它必须在本轮 `finally` 删除、worker 启动时兜底清理；守卫拦截对该目录的一切读写；不要把它写进日志、事件、审计条目或错误信息。
+7. **自定义端点的 `cost` 为 0**，费用熔断对它无效。预算必须有 token 与轮次两道独立于单价的闸（`RUN_MAX_TOKENS` / `RUN_MAX_TURNS`）。
+8. **compose 启动顺序是契约**：postgres 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 依赖迁移先完成，不要改回 `depends_on: [postgres]`。
+9. **`.dockerignore` 必须排除 `data/` 与 `.env`**：api / worker 的 Dockerfile 都是 `COPY . .`，而 `data/` 是 Postgres 卷和用户上传。
+10. **脚本里调用 `docker compose exec` 必须带 `-T`**，否则它会吃掉脚本的 stdin（`bash -s` 的剩余内容会被吞掉，表现为脚本"中途静默结束"）。
+11. **`runner/` 下任何改动都要重建 `phalanx/pi-runner:local` 并重跑 `deploy/smoke_runner.py`**；api / worker 的改动要 `docker compose build` 后 `up -d`；web 的改动要重新构建并拷到 `data/web/`。
+12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，腾讯云上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
+13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
+14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
+
+## 代码约定
+
+- 提交：conventional commits，中文标题（`feat:` / `fix:` / `test:` / `docs:` / `build:` / `chore:`），正文写"为什么"和"怎么验证的"。
+- 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
+- 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
+- 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。
+- 密钥、Token、服务器口令不进代码、文档、提交信息和对话；需要时走环境变量或服务器上的 `.env`。
+
+## 部署速查
+
+服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git pull && docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。完整步骤与 DNS 核对命令见 `README.md`「部署」。
