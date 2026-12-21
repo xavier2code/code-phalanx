@@ -73,7 +73,7 @@ export default function Projects() {
               placeholder="目标或受众（可选），例如：给连锁零售客户讲解会员运营方案"
               aria-label="项目目标或受众"
             />
-            <Button type="submit" disabled={create.isPending}>
+            <Button type="submit" disabled={create.isPending} rolling>
               <Plus />
               {create.isPending ? "创建中…" : "新建项目"}
             </Button>

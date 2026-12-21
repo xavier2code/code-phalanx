@@ -144,10 +144,26 @@
 @theme inline {
   /* iOS spring 缓动（轻快回弹感） */
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  /* 编辑感 expo-out 缓动：滚动换字、进度光带等「展示型」动效 */
+  --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
   /* 卡片浮雕：无描边、默认无 hover 浮动；零偏移全向阴影（四边均匀）形成静态凸起感：
      近距细影收边 + 远距柔影扩散，边缘清晰不发虚 */
   --shadow-soft: 0 0 12px -2px rgb(0 0 0 / 0.06), 0 0 28px -4px rgb(0 0 0 / 0.08);
   --shadow-lift: 0 0 16px -2px rgb(0 0 0 / 0.08), 0 0 36px -4px rgb(0 0 0 / 0.12);
+}
+
+/* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */
+@theme {
+  --animate-step-progress: step-progress 1.6s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+
+  @keyframes step-progress {
+    from {
+      transform: translateX(-110%);
+    }
+    to {
+      transform: translateX(320%);
+    }
+  }
 }
 
 @layer base {

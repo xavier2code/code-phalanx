@@ -69,7 +69,7 @@ export default function Login() {
             {errorMessage(login.error)}
           </p>
         )}
-        <Button type="submit" className="w-full" disabled={login.isPending}>
+        <Button type="submit" className="w-full" disabled={login.isPending} rolling>
           {login.isPending ? "登录中…" : "登录"}
         </Button>
         <p className="text-center text-sm text-muted-foreground">

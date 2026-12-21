@@ -178,7 +178,7 @@ export default function Admin() {
                 ))}
               </SelectContent>
             </Select>
-            <Button type="submit" disabled={create.isPending}>
+            <Button type="submit" disabled={create.isPending} rolling>
               <Plus />
               {create.isPending ? "生成中…" : "生成邀请链接"}
             </Button>

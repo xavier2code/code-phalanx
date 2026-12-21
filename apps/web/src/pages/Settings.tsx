@@ -417,7 +417,7 @@ export default function Settings() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-              <Button type="submit" disabled={create.isPending}>
+              <Button type="submit" disabled={create.isPending} rolling>
                 {create.isPending ? "保存中…" : "保存 Key"}
               </Button>
               {create.isError && (

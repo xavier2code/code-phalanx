@@ -20,10 +20,10 @@ const buttonVariants = cva(
         link: 'text-primary underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-9 px-4 py-2 has-[>svg]:px-3',
-        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: 'h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5',
-        lg: 'h-10 rounded-md px-6 has-[>svg]:px-4',
+        default: 'h-9 px-4 py-2 has-[svg]:px-3',
+        xs: "h-6 gap-1 rounded-md px-2 text-xs has-[svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
+        sm: 'h-8 gap-1.5 rounded-md px-3 has-[svg]:px-2.5',
+        lg: 'h-10 rounded-md px-6 has-[svg]:px-4',
         icon: 'size-9',
         'icon-xs': "size-6 rounded-md [&_svg:not([class*='size-'])]:size-3",
         'icon-sm': 'size-8',
@@ -42,21 +42,42 @@ function Button({
   variant = 'default',
   size = 'default',
   asChild = false,
+  rolling = false,
+  children,
   ...props
 }: React.ComponentProps<'button'> &
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean
+    /** 悬停时文案上下滚动换字：仅主操作（普通 button）使用的展示型微交互 */
+    rolling?: boolean
   }) {
   const Comp = asChild ? Slot.Root : 'button'
+  const roll = rolling && !asChild
 
   return (
     <Comp
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size, className }))}
+      className={cn(buttonVariants({ variant, size, className }), roll && 'group/roll')}
       {...props}
-    />
+    >
+      {roll ? (
+        <span className="relative flex items-center justify-center overflow-hidden">
+          <span className="flex items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-editorial motion-safe:group-hover/roll:-translate-y-full">
+            {children}
+          </span>
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 flex translate-y-full items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-editorial motion-safe:group-hover/roll:translate-y-0"
+          >
+            {children}
+          </span>
+        </span>
+      ) : (
+        children
+      )}
+    </Comp>
   )
 }
 

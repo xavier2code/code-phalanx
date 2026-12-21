@@ -32,6 +32,55 @@ export function runStatusMeta(status: string): StatusMeta {
   return RUN_STATUS_META[status] ?? { label: status, variant: "secondary" };
 }
 
+export const RUN_STEPS = ["准备", "生成", "发布"] as const;
+
+export type StepState = "pending" | "active" | "done" | "error";
+
+/** 状态事件把运行推进到的最远步骤下标（失败/取消时据此定位停在哪一步） */
+export function runStatusStep(status: string): number | null {
+  switch (status) {
+    case "preparing":
+      return 0;
+    case "running":
+    case "settled":
+    case "aborted":
+      return 1;
+    case "publishing":
+    case "succeeded":
+      return 2;
+    default:
+      return null;
+  }
+}
+
+/** 当前状态 + 已到达的最远步骤 → 分步进度条（RUN_STEPS）的位置与状态 */
+export function runProgress(
+  status: string,
+  reachedStep: number,
+): { current: number; state: StepState } {
+  const reached = Math.min(Math.max(reachedStep, 0), RUN_STEPS.length - 1);
+  switch (status) {
+    case "preparing":
+      return { current: 0, state: "active" };
+    case "running":
+    case "settled":
+      return { current: 1, state: "active" };
+    case "aborted":
+      return { current: 1, state: "error" };
+    case "publishing":
+      return { current: 2, state: "active" };
+    case "succeeded":
+      return { current: 2, state: "done" };
+    case "failed":
+    case "timed_out":
+      return { current: reached, state: "error" };
+    case "canceled":
+      return { current: reached, state: "pending" };
+    default:
+      return { current: 0, state: "pending" };
+  }
+}
+
 export const MATERIAL_STATUS_META: Record<string, StatusMeta> = {
   pending: { label: "解析中", variant: "info" },
   converting: { label: "解析中", variant: "info" },

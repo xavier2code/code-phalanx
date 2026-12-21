@@ -36,10 +36,17 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { StepProgress } from "@/components/ui/step-progress";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
-import { materialStatusMeta, runStatusMeta } from "@/lib/status";
+import {
+  RUN_STEPS,
+  materialStatusMeta,
+  runProgress,
+  runStatusMeta,
+  runStatusStep,
+} from "@/lib/status";
 import type { Material, Project, Run, Version } from "@/lib/types";
 
 const PREVIEW_BASE = (
@@ -53,6 +60,7 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
   const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [status, setStatus] = useState("");
+  const [reachedStep, setReachedStep] = useState(0);
   const [error, setError] = useState<{ code?: string; message: string } | null>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
@@ -62,6 +70,7 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
     setStage(null);
     setActivity([]);
     setStatus("");
+    setReachedStep(0);
     setError(null);
 
     const es = new EventSource(`/api/runs/${runId}/events`);
@@ -69,7 +78,10 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
 
     es.addEventListener("status", (e) => {
       const d = parse(e);
-      if (d.status) setStatus(d.status);
+      if (!d.status) return;
+      setStatus(d.status);
+      const step = runStatusStep(d.status);
+      if (step !== null) setReachedStep((prev) => Math.max(prev, step));
     });
     es.addEventListener("stage", (e) => {
       const d = parse(e);
@@ -101,15 +113,18 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
     return () => es.close();
   }, [runId]);
 
-  const st = runStatusMeta(status || "queued");
+  const effectiveStatus = status || "queued";
+  const st = runStatusMeta(effectiveStatus);
+  const progress = runProgress(effectiveStatus, reachedStep);
 
   return (
     <Card className="py-4">
-      <CardContent className="space-y-3">
-        <div className="flex flex-wrap items-center gap-2 text-sm">
+      <CardContent className="space-y-4">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <Badge variant={st.variant}>{st.label}</Badge>
-          {stage && <span className="text-muted-foreground">· {stage.label}</span>}
+          {stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
         </div>
+        <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
         {activity.length > 0 && (
           <ul className="space-y-1 text-xs text-muted-foreground">
             {activity.map((label, i) => (
@@ -514,7 +529,7 @@ export default function ProjectDetail() {
                   </Button>
                 </ReasonTip>
               ) : (
-                <Button type="submit" disabled={startRun.isPending}>
+                <Button type="submit" disabled={startRun.isPending} rolling>
                   {startRun.isPending ? "提交中…" : "开始生成"}
                 </Button>
               )}
