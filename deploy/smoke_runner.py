@@ -4,6 +4,7 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
 
     python3 deploy/smoke_runner.py            # 默认镜像 phalanx/pi-runner:local
     RUNNER_IMAGE=... python3 deploy/smoke_runner.py
+    PHALANX_SMOKE_ROOT=/tmp/x python3 deploy/smoke_runner.py   # 工作区根目录，默认 /srv/phalanx-smoke（CI 的非 root runner 需覆盖）
 
   1. seedSite + publishVersion 的断网只读构建校验（模板能 npm run build）
   2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
@@ -24,7 +25,7 @@ import uuid
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 FIXTURES = os.path.join(REPO, "apps", "worker", "test", "fixtures")
-ROOT = "/srv/phalanx-smoke"
+ROOT = os.environ.get("PHALANX_SMOKE_ROOT", "/srv/phalanx-smoke")
 FAKE_SECRET = "sk-abcdefghijklmnopqrstuvwxyz0123456789"
 
 failures = 0
@@ -62,6 +63,18 @@ def build_one_shot(ws):
     return r.returncode == 0, (r.stdout + r.stderr)[-600:]
 
 
+def chown_to_runner(ws):
+    """把工作区交给 uid 1000。非 root（如 GitHub runner）没有 CAP_CHOWN，借 root 容器做。"""
+    if os.geteuid() == 0:
+        subprocess.run(["chown", "-R", "1000:1000", ws], check=True)
+        return
+    parent, name = os.path.split(ws.rstrip("/"))
+    r = run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{parent}:/w", IMAGE,
+             "chown", "-R", "1000:1000", f"/w/{name}"], 60)
+    if r.returncode != 0:
+        raise RuntimeError(f"chown via container failed: {r.stderr[-300:]}")
+
+
 def mk_ws(name, scenario_settings):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
@@ -73,14 +86,13 @@ def mk_ws(name, scenario_settings):
         json.dump({"fake": {"type": "api_key", "key": "not-a-real-key"}}, f)
     with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w") as f:
         json.dump(scenario_settings, f)
-    subprocess.run(["chown", "-R", "1000:1000", ws], check=True)
+    chown_to_runner(ws)
     return ws
 
 
 def pi_rpc(ws, scenario, session_id, timeout=180):
     """返回 (records, stderr_tail)"""
-    name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"
-    args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
+    name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"    args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
             "--memory", "512m", "--memory-swap", "1024m", "--cpus", "1.5", *HARDEN, "--user", "1000:1000",
             "-v", f"{ws}:/workspace", "-v", f"{FIXTURES}:/fixtures:ro", "-w", "/workspace",
             "-e", f"FAKE_SCENARIO={scenario}", IMAGE, "pi", "--mode", "rpc",

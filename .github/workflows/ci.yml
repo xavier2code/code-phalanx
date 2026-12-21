@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支的新推送取消进行中的旧运行
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+# 密封纪律（借鉴 Mobius 的 ci.yml）：pi 离线模式禁止任何自动网络活动；
+# 各家 provider 的 Key 显式置空，防止任何路径悄悄打真实模型烧 token。
+# 三个 job 都只需要 pi 的 npm 包 / Docker，不需要任何 secrets。
+env:
+  PI_OFFLINE: "1"
+  ANTHROPIC_API_KEY: ""
+  OPENAI_API_KEY: ""
+  GOOGLE_GENERATIVE_AI_API_KEY: ""
+  GEMINI_API_KEY: ""
+  DEEPSEEK_API_KEY: ""
+  OPENROUTER_API_KEY: ""
+  MOONSHOT_API_KEY: ""
+  ZAI_API_KEY: ""
+
+jobs:
+  static:
+    name: typecheck + web 打包
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4 # 版本读 package.json 的 packageManager
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      # 浏览器打包能抓到 tsc 抓不到的问题：例如 node:crypto 被 re-export 进 web 引用的桶文件
+      - run: pnpm --filter @phalanx/web build
+
+  integration:
+    name: worker RPC 集成测试（真实 pi + 假 provider）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: 安装与 runner 镜像相同版本的 pi
+        run: |
+          npm install -g @earendil-works/pi-coding-agent@1.10.0
+          echo "PI_BIN=$(npm prefix -g)/bin/pi" >> "$GITHUB_ENV"
+          pi --version
+      # 零 token、不联网：守卫拦截/放行/脱敏、agent_error 判定、pi 早退快速失败
+      - run: pnpm --filter @phalanx/worker test:it
+
+  runner-image:
+    name: runner 镜像构建 + 加固容器冒烟
+    runs-on: ubuntu-latest
+    env:
+      # 非 root 的 runner 上 /srv 不可写；smoke 脚本的 chown 会借 root 容器完成
+      PHALANX_SMOKE_ROOT: ${{ runner.temp }}/phalanx-smoke
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: runner
+          load: true
+          tags: phalanx/pi-runner:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # 与 worker 相同的加固 flag：模板断网只读构建 / pi RPC + 守卫 / provider 失败 / markitdown
+      - run: python3 deploy/smoke_runner.py
