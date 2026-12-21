@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Lock, Mail } from "lucide-react";
+import { Loader2, Lock, LogIn, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AuthShell } from "@/components/auth-shell";
@@ -70,6 +70,7 @@ export default function Login() {
           </p>
         )}
         <Button type="submit" className="w-full" disabled={login.isPending} rolling>
+          {login.isPending ? <Loader2 className="animate-spin" /> : <LogIn />}
           {login.isPending ? "登录中…" : "登录"}
         </Button>
         <p className="text-center text-sm text-muted-foreground">

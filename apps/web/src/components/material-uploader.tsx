@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { LIMITS } from "@phalanx/shared";
-import { CircleCheck, CircleX, Loader2, Upload, X } from "lucide-react";
+import { CircleCheck, CircleX, Loader2, RefreshCw, Upload, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { apiUpload, errorMessage } from "@/lib/api";
@@ -244,6 +244,7 @@ export function MaterialUploader({ projectId, disabled = false }: MaterialUpload
               </div>
               {it.status === "error" && it.retryable && (
                 <Button type="button" variant="outline" size="xs" onClick={() => retryItem(it.id)}>
+                  <RefreshCw />
                   重试
                 </Button>
               )}

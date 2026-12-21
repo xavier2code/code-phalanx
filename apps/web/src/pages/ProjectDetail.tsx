@@ -1,12 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, LIMITS, previewPath } from "@phalanx/shared";
 import {
+  Activity,
   Archive,
   ArchiveRestore,
+  Check,
   Download,
   ExternalLink,
+  Eye,
+  EyeOff,
+  FileText,
+  History,
+  ListChecks,
   Loader2,
+  PackageCheck,
   Pencil,
+  Sparkles,
   Square,
   Trash2,
   TriangleAlert,
@@ -381,7 +390,12 @@ export default function ProjectDetail() {
         description={
           archived || p.goal ? (
             <span className="inline-flex flex-wrap items-center gap-2">
-              {archived && <Badge variant="outline">已归档</Badge>}
+              {archived && (
+                <Badge variant="outline">
+                  <Archive aria-hidden="true" />
+                  已归档
+                </Badge>
+              )}
               {p.goal && <span>{p.goal}</span>}
             </span>
           ) : undefined
@@ -427,6 +441,7 @@ export default function ProjectDetail() {
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
                     <AlertDialogAction onClick={() => setArchived.mutate(true)}>
+                      <Archive />
                       归档
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -442,7 +457,10 @@ export default function ProjectDetail() {
       <section className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">材料</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
+              材料
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {materials.isLoading && <ListSkeleton />}
@@ -534,6 +552,7 @@ export default function ProjectDetail() {
                                 variant="destructive"
                                 onClick={() => removeMaterial.mutate(m.id)}
                               >
+                                <Trash2 />
                                 删除
                               </AlertDialogAction>
                             </AlertDialogFooter>
@@ -557,7 +576,10 @@ export default function ProjectDetail() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">当前版本</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <PackageCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+              当前版本
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {p.currentVersionId ? (
@@ -597,7 +619,10 @@ export default function ProjectDetail() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">生成新版本</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
+            生成新版本
+          </CardTitle>
           <CardDescription>
             使用「设置」中的默认模型 Key；未勾选材料时使用全部已解析材料
           </CardDescription>
@@ -618,6 +643,7 @@ export default function ProjectDetail() {
               {archived ? (
                 <ReasonTip reason="项目已归档，恢复后才能生成新版本">
                   <Button type="submit" disabled>
+                    <Sparkles />
                     开始生成
                   </Button>
                 </ReasonTip>
@@ -630,6 +656,7 @@ export default function ProjectDetail() {
                 </ReasonTip>
               ) : (
                 <Button type="submit" disabled={startRun.isPending} rolling>
+                  {startRun.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
                   {startRun.isPending ? "提交中…" : "开始生成"}
                 </Button>
               )}
@@ -647,7 +674,10 @@ export default function ProjectDetail() {
         <div ref={runPanelRef}>
           <Card>
             <CardHeader>
-              <CardTitle className="text-base">运行过程</CardTitle>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
+                运行过程
+              </CardTitle>
               <CardDescription className="line-clamp-2 min-w-0 break-words">
                 {viewedRun.prompt}
               </CardDescription>
@@ -693,7 +723,10 @@ export default function ProjectDetail() {
       <section className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">版本历史</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <History className="size-4 text-muted-foreground" aria-hidden="true" />
+              版本历史
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {versions.isLoading ? (
@@ -745,6 +778,7 @@ export default function ProjectDetail() {
                         (archived ? (
                           <ReasonTip reason="项目已归档，恢复后才能切换当前版本">
                             <Button type="button" variant="ghost" size="xs" disabled>
+                              <Check />
                               设为当前
                             </Button>
                           </ReasonTip>
@@ -756,6 +790,7 @@ export default function ProjectDetail() {
                             disabled={activate.isPending}
                             onClick={() => activate.mutate(v.id)}
                           >
+                            <Check />
                             设为当前
                           </Button>
                         ))}
@@ -769,7 +804,10 @@ export default function ProjectDetail() {
 
         <Card>
           <CardHeader>
-            <CardTitle className="text-base">运行记录</CardTitle>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
+              运行记录
+            </CardTitle>
           </CardHeader>
           <CardContent>
             {runs.isLoading ? (
@@ -813,6 +851,7 @@ export default function ProjectDetail() {
                             aria-expanded={isViewed}
                             onClick={() => toggleRunPanel(r.id)}
                           >
+                            {isViewed ? <EyeOff /> : <Eye />}
                             {isViewed ? "收起过程" : activeRun ? "查看进度" : "查看过程"}
                           </Button>
                         </div>

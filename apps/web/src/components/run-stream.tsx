@@ -1,5 +1,5 @@
 import { isTerminalRunStatus } from "@phalanx/shared";
-import { ArrowDown } from "lucide-react";
+import { ArrowDown, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -239,8 +239,11 @@ export function RunStream({ run, onDone }: RunStreamProps) {
 
       {error && (
         <div className="space-y-1">
-          <p className="text-sm break-words text-destructive">{error.message}</p>
-          <p className="text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
+          <p className="flex items-start gap-1.5 text-sm break-words text-destructive">
+            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>{error.message}</span>
+          </p>
+          <p className="pl-[22px] text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
         </div>
       )}
     </div>

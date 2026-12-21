@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { Archive, Clock3, FolderKanban, Plus, X } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -35,7 +35,7 @@ function FilterTab({
   active: boolean;
   count: number;
   onClick: () => void;
-  children: string;
+  children: ReactNode;
 }) {
   return (
     <button
@@ -195,6 +195,7 @@ export default function Projects() {
               count={activeProjects.length}
               onClick={() => setStatusParam("")}
             >
+              <FolderKanban className="size-3.5" aria-hidden="true" />
               进行中
             </FilterTab>
             <FilterTab
@@ -202,6 +203,7 @@ export default function Projects() {
               count={archivedProjects.length}
               onClick={() => setStatusParam("archived")}
             >
+              <Archive className="size-3.5" aria-hidden="true" />
               已归档
             </FilterTab>
           </div>
@@ -221,6 +223,7 @@ export default function Projects() {
               description={`在「${scopeLabel}」里没有找到包含「${query.trim()}」的项目，可以换个关键词或切换状态查看`}
               action={
                 <Button type="button" variant="outline" size="sm" onClick={() => setQuery("")}>
+                  <X />
                   清除搜索
                 </Button>
               }
@@ -241,6 +244,7 @@ export default function Projects() {
                   size="sm"
                   onClick={() => setStatusParam("archived")}
                 >
+                  <Archive />
                   查看已归档（{archivedProjects.length}）
                 </Button>
               }
@@ -258,14 +262,25 @@ export default function Projects() {
               className="group block rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <Card className="h-full gap-0 p-5 transition-shadow duration-200 group-hover:shadow-(--shadow-lift)">
-                <div className="flex items-start justify-between gap-2">
-                  <h2 className="min-w-0 truncate text-base font-semibold">{p.name}</h2>
-                  {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                      <FolderKanban className="size-4" aria-hidden="true" />
+                    </span>
+                    <h2 className="min-w-0 truncate text-base font-semibold">{p.name}</h2>
+                  </div>
+                  {p.status === "archived" && (
+                    <Badge variant="outline">
+                      <Archive aria-hidden="true" />
+                      已归档
+                    </Badge>
+                  )}
                 </div>
                 <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
                   {p.goal || "未填写目标"}
                 </p>
-                <p className="mt-3 text-xs text-muted-foreground">
+                <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
+                  <Clock3 className="size-3" aria-hidden="true" />
                   更新于 {new Date(p.updatedAt).toLocaleString("zh-CN")}
                 </p>
               </Card>

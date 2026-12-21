@@ -1,5 +1,21 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleCheck, Copy, Plus } from "lucide-react";
+import {
+  Activity,
+  Ban,
+  ChartColumn,
+  CircleCheck,
+  Coins,
+  Copy,
+  Plus,
+  Shield,
+  Ticket,
+  User,
+  UserCheck,
+  UserPlus,
+  UserX,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState, TableEmptyRow } from "@/components/empty-state";
@@ -142,7 +158,10 @@ export default function Admin() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">创建邀请</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <UserPlus className="size-4 text-muted-foreground" aria-hidden="true" />
+            创建邀请
+          </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -207,7 +226,10 @@ export default function Admin() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">邀请记录</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Ticket className="size-4 text-muted-foreground" aria-hidden="true" />
+            邀请记录
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {invites.isLoading && (
@@ -276,6 +298,7 @@ export default function Admin() {
                                   disabled={revoke.isPending}
                                   className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                 >
+                                  <Ban />
                                   撤销
                                 </Button>
                               </AlertDialogTrigger>
@@ -293,6 +316,7 @@ export default function Admin() {
                                     variant="destructive"
                                     onClick={() => revoke.mutate(inv.id)}
                                   >
+                                    <Ban />
                                     撤销
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -317,7 +341,10 @@ export default function Admin() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="text-base">成员</CardTitle>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Users className="size-4 text-muted-foreground" aria-hidden="true" />
+            成员
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {users.isLoading && (
@@ -386,6 +413,7 @@ export default function Admin() {
                                   })
                                 }
                               >
+                                {u.role === "admin" ? <User /> : <Shield />}
                                 {u.role === "admin" ? "设为成员" : "设为管理员"}
                               </Button>
                             </ReasonTip>
@@ -399,6 +427,7 @@ export default function Admin() {
                                     disabled={updateUser.isPending}
                                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                                   >
+                                    <UserX />
                                     禁用
                                   </Button>
                                 </AlertDialogTrigger>
@@ -417,6 +446,7 @@ export default function Admin() {
                                         updateUser.mutate({ id: u.id, patch: { status: "disabled" } })
                                       }
                                     >
+                                      <UserX />
                                       禁用
                                     </AlertDialogAction>
                                   </AlertDialogFooter>
@@ -434,6 +464,7 @@ export default function Admin() {
                                     updateUser.mutate({ id: u.id, patch: { status: "active" } })
                                   }
                                 >
+                                  {isActive ? <UserX /> : <UserCheck />}
                                   {isActive ? "禁用" : "启用"}
                                 </Button>
                               </ReasonTip>
@@ -458,7 +489,10 @@ export default function Admin() {
 
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-base font-semibold">用量统计</h2>
+          <h2 className="flex items-center gap-2 text-base font-semibold">
+            <ChartColumn className="size-4 text-muted-foreground" aria-hidden="true" />
+            用量统计
+          </h2>
           <Select
             value={String(usageDays)}
             onValueChange={(value) => setUsageDays(Number(value))}
@@ -505,7 +539,10 @@ export default function Admin() {
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <p className="text-xs text-muted-foreground">运行次数</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">运行次数</p>
+                        <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
+                      </div>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">{s.runs}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         成功 {s.succeeded} · 失败 {s.failed} · 取消 {s.canceled} · 超时{" "}
@@ -516,7 +553,10 @@ export default function Admin() {
                   </Card>
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <p className="text-xs text-muted-foreground">成功率（已结束运行）</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">成功率（已结束运行）</p>
+                        <CircleCheck className="size-4 text-muted-foreground" aria-hidden="true" />
+                      </div>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {fmtRate(s.successRate)}
                       </p>
@@ -527,7 +567,10 @@ export default function Admin() {
                   </Card>
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <p className="text-xs text-muted-foreground">Token 总量</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">Token 总量</p>
+                        <Coins className="size-4 text-muted-foreground" aria-hidden="true" />
+                      </div>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {fmtNum(s.totalTokens)}
                       </p>
@@ -539,7 +582,10 @@ export default function Admin() {
                   </Card>
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
+                        <Wallet className="size-4 text-muted-foreground" aria-hidden="true" />
+                      </div>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {fmtUsd(s.costUsd)}
                       </p>

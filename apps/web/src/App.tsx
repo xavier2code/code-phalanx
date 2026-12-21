@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
+import { FolderKanban, LogOut, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
 import {
   NavLink,
   Navigate,
@@ -58,7 +58,7 @@ function Layout() {
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+    `inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
       isActive
         ? "bg-primary/10 text-primary"
         : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
@@ -85,13 +85,16 @@ function Layout() {
           </NavLink>
           <nav className="flex items-center gap-1">
             <NavLink to="/" end className={linkClass}>
+              <FolderKanban className="size-4" aria-hidden="true" />
               项目
             </NavLink>
             <NavLink to="/settings" className={linkClass}>
+              <SettingsIcon className="size-4" aria-hidden="true" />
               设置
             </NavLink>
             {user?.role === "admin" && (
               <NavLink to="/admin" className={linkClass}>
+                <ShieldCheck className="size-4" aria-hidden="true" />
                 管理
               </NavLink>
             )}

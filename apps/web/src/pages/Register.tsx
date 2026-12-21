@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Lock, Mail, Ticket, User } from "lucide-react";
+import { Loader2, Lock, Mail, Ticket, User, UserPlus } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AuthShell } from "@/components/auth-shell";
@@ -106,6 +106,7 @@ export default function Register() {
           </p>
         )}
         <Button type="submit" className="w-full" disabled={register.isPending} rolling>
+          {register.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
           {register.isPending ? "注册中…" : "注册并登录"}
         </Button>
         <p className="text-center text-sm text-muted-foreground">
