@@ -12,6 +12,7 @@ colors:
   brand:
     primary: var(--primary)                  # light oklch(0.52 0.19 260) / dark oklch(0.72 0.16 258)
     primary-foreground: var(--primary-foreground)
+    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册左侧品牌区
     secondary: var(--secondary)
     secondary-foreground: var(--secondary-foreground)
     accent: var(--accent)
@@ -169,7 +170,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - `--primary` 靛蓝：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图。
 - `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover 与选中行底色。
-- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页左侧品牌区）。
+- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页左侧品牌区，改用恒定深色 `--brand-ink` 叠 `assets/auth-bg.jpg` 背景图）。
 
 ### Surface
 
@@ -312,6 +313,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 ### Auth Pages
 
 - 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 图标前缀 `Input className="pl-8"`。
+- 左侧品牌区：`bg-brand-ink` 深靛蓝底，右侧 68% 叠 `assets/auth-bg.jpg`（`object-cover object-[76%_center]`），左侧与上下用 `brand-ink` 渐变过渡到底色；文字与图标恒用白色系（`text-white`、`bg-white/xx`），不随主题反色（暗色下 `--primary-foreground` 是深色，深底上不可读）。
 
 ## Do's and Don'ts
 
