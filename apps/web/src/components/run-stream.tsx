@@ -14,6 +14,29 @@ import type { Run } from "@/lib/types";
 const TEXT_LIMIT = 20000;
 const ACTIVITY_LIMIT = 5;
 
+const COMPACTION_START_LABELS: Record<string, string> = {
+  threshold: "对话上下文较长，正在压缩历史记录…",
+  overflow: "上下文超出模型窗口，正在压缩后重试…",
+  manual: "正在压缩对话上下文…",
+};
+const COMPACTION_START_FALLBACK = "正在整理历史上下文…";
+
+function formatTokenCount(n: number): string {
+  return n.toLocaleString("zh-CN");
+}
+
+function compactionEndLabel(d: Record<string, any>): string | null {
+  if (typeof d.errorMessage === "string" && d.errorMessage) {
+    return `整理历史上下文失败：${d.errorMessage}`;
+  }
+  if (d.aborted) return null;
+  const before = typeof d.tokensBefore === "number" ? d.tokensBefore : null;
+  const after = typeof d.estimatedTokensAfter === "number" ? d.estimatedTokensAfter : null;
+  return before !== null && after !== null
+    ? `已整理历史上下文（约 ${formatTokenCount(before)} → ${formatTokenCount(after)} tokens）`
+    : "已整理历史上下文";
+}
+
 function formatElapsed(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
   const minutes = Math.floor(total / 60);
@@ -38,6 +61,7 @@ interface RunStreamProps {
 export function RunStream({ run, onDone }: RunStreamProps) {
   const [status, setStatus] = useState(run.status);
   const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
+  const [compaction, setCompaction] = useState<string | null>(null);
   const [activity, setActivity] = useState<string[]>([]);
   const [text, setText] = useState("");
   const [reachedStep, setReachedStep] = useState(() => runStatusStep(run.status) ?? 0);
@@ -102,6 +126,16 @@ export function RunStream({ run, onDone }: RunStreamProps) {
         setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
       } else if (d.isError) {
         setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
+      }
+    });
+    es.addEventListener("compaction", (e) => {
+      const d = parse(e);
+      if (d.state === "start") {
+        setCompaction(typeof d.reason === "string" ? d.reason : "");
+      } else if (d.state === "end") {
+        setCompaction(null);
+        const label = compactionEndLabel(d);
+        if (label) setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), label]);
       }
     });
     es.addEventListener("error", (e) => {
@@ -223,6 +257,14 @@ export function RunStream({ run, onDone }: RunStreamProps) {
             {conn === "reconnecting"
               ? "实时连接断开，正在重连…"
               : "实时连接不可用，已切换为轮询更新"}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      {active && compaction !== null && (
+        <Alert>
+          <AlertDescription>
+            {COMPACTION_START_LABELS[compaction] ?? COMPACTION_START_FALLBACK}
           </AlertDescription>
         </Alert>
       )}

@@ -2,7 +2,7 @@
  * 测试用假模型 provider：不联网、零 token，按脚本返回带工具调用的 assistant 消息。
  *
  * 用法：pi --mode rpc --provider fake --model fake-1 -e ./fake-provider.ts
- * 场景由环境变量 FAKE_SCENARIO 选择（happy | error），默认 happy。
+ * 场景由环境变量 FAKE_SCENARIO 选择（happy | error | compact），默认 happy。
  * 只在 worker 的集成测试里用，不进 runner 镜像。
  */
 import {
@@ -25,11 +25,17 @@ interface ScriptedTurn {
   text?: string;
   stopReason: "stop" | "toolUse" | "error";
   errorMessage?: string;
+  /** 覆盖本轮 usage（compact 场景把上下文撑到压缩阈值以上用） */
+  inputTokens?: number;
+  outputTokens?: number;
 }
 
 /**
  * happy：第一轮发 6 个工具调用（覆盖守卫的放行 / 拦截两侧），第二轮只回文字。
  * error：第一轮就以 provider 错误结束（配合 settings 里 retry.enabled=false）。
+ * compact：第一轮 usage 逼近模型窗口（200k − reserveTokens 16384），
+ *   工具结果追加后触发 pi 自动压缩（reason=threshold）；摘要调用占脚本第二步，
+ *   压缩完成后继续最终回复（第三步）。
  */
 const SCENARIOS: Record<string, ScriptedTurn[]> = {
   happy: [
@@ -50,15 +56,24 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
     { text: "演示站已生成。", stopReason: "stop" },
   ],
   error: [{ text: "", stopReason: "error", errorMessage: "401 Unauthorized: invalid api key" }],
+  compact: [
+    {
+      calls: [{ name: "read", args: { path: "inputs/01-doc.md" } }],
+      stopReason: "toolUse",
+      inputTokens: 190_000,
+    },
+    { text: "历史对话摘要：已读取产品资料。", stopReason: "stop" },
+    { text: "演示站已生成。", stopReason: "stop" },
+  ],
 };
 
-function usage(): AssistantMessage["usage"] {
+function usage(input = 1234, output = 56): AssistantMessage["usage"] {
   return {
-    input: 1234,
-    output: 56,
+    input,
+    output,
     cacheRead: 0,
     cacheWrite: 0,
-    totalTokens: 1290,
+    totalTokens: input + output,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
   };
 }
@@ -101,7 +116,7 @@ export default function fakeProvider(pi: ExtensionAPI): void {
         provider: PROVIDER,
         model: model.id,
         timestamp: Date.now(),
-        usage: usage(),
+        usage: usage(step.inputTokens, step.outputTokens),
         stopReason: "pending",
       };
       const snap = (

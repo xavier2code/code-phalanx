@@ -16,6 +16,16 @@ export interface TextDeltaPayload {
   delta: string;
 }
 
+export interface CompactionPayload {
+  state: "start" | "end";
+  reason?: "manual" | "threshold" | "overflow";
+  aborted?: boolean;
+  willRetry?: boolean;
+  tokensBefore?: number;
+  estimatedTokensAfter?: number;
+  errorMessage?: string;
+}
+
 export interface ErrorPayload {
   code: string;
   message: string;

@@ -4,11 +4,12 @@
  *
  *   pnpm --filter @phalanx/worker test:it
  *
- * 覆盖三件事（分别对应 P0 的三项修复）：
+ * 覆盖四件事：
  *   A. happy   —— 守卫在真实工具管线里拦截 / 放行 / 脱敏，事件归一化正确，agent_settled 正常
  *   B. error   —— provider 返回 stopReason=error 时 agent_settled 仍是 aborted=false，
  *                 normalizer 必须记下 lastStopReason="error"（executor 据此落 agent_error，而不是发布空模板）
  *   C. pi 早退 —— PiRpc.prompt 快速以 code=pi_exited 拒绝，进程不崩，不等超时
+ *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -84,13 +85,17 @@ interface Harness {
   child: ChildProcessWithoutNullStreams;
   rpc: PiRpc;
   normalizer: PiEventNormalizer;
+  events: Array<{ kind: string; payload: unknown }>;
   records: Record<string, any>[];
   settled: Promise<{ aborted: boolean }>;
   stderr: () => string;
   close: () => Promise<void>;
 }
 
-function startPi(ws: string, opts: { sessionId: string; scenario: "happy" | "error"; extraArgs?: string[] }): Harness {
+function startPi(
+  ws: string,
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact"; extraArgs?: string[] },
+): Harness {
   const nodeDir = path.dirname(process.execPath);
   const child = spawn(
     PI_BIN,
@@ -129,7 +134,7 @@ function startPi(ws: string, opts: { sessionId: string; scenario: "happy" | "err
   });
 
   const rpc = new PiRpc(child.stdin, child.stdout);
-  const { recorder } = fakeRecorder();
+  const { recorder, events } = fakeRecorder();
   const normalizer = new PiEventNormalizer(recorder);
   const records: Record<string, any>[] = [];
   rpc.onRecord((record) => {
@@ -147,6 +152,7 @@ function startPi(ws: string, opts: { sessionId: string; scenario: "happy" | "err
     child,
     rpc,
     normalizer,
+    events,
     records,
     settled,
     stderr: () => stderr,
@@ -286,6 +292,74 @@ async function scenarioError(): Promise<void> {
   }
 }
 
+async function scenarioCompaction(): Promise<void> {
+  console.log("\n[D] compact：阈值触发自动压缩，事件归一化与摘要 usage 累计");
+  const ws = await mkWorkspace("compact", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+    // 测试消息文本很小；调小保留窗口，让 pi 的切点算法有可总结的历史
+    compaction: { keepRecentTokens: 1 },
+  });
+  const h = startPi(ws, { sessionId: "it-compact", scenario: "compact" });
+  try {
+    const res = await h.rpc.prompt("做一个演示站");
+    check(res.success === true, "prompt 被 pi 受理", res);
+
+    const outcome = await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    check(outcome.aborted === false, "agent_settled aborted=false");
+    check(h.normalizer.lastStopReason === "stop", "最后一条 assistant stopReason=stop", h.normalizer.lastStopReason);
+
+    const compactEvents = h.events
+      .filter((e) => e.kind === "compaction")
+      .map((e) => e.payload as Record<string, any>);
+    check(compactEvents.length === 2, "发出一对 compaction start/end 事件", compactEvents);
+    check(
+      compactEvents[0]?.state === "start" && compactEvents[0]?.reason === "threshold",
+      "start 事件 reason=threshold",
+      compactEvents[0],
+    );
+    const end = compactEvents[1] ?? {};
+    check(
+      end.state === "end" && end.reason === "threshold" && end.aborted === false && !end.errorMessage,
+      "end 事件成功且无 errorMessage",
+      end,
+    );
+    check(
+      typeof end.tokensBefore === "number" &&
+        typeof end.estimatedTokensAfter === "number" &&
+        end.tokensBefore > end.estimatedTokensAfter,
+      "tokensBefore > estimatedTokensAfter",
+      end,
+    );
+    check(!("summary" in end), "事件 payload 不携带摘要原文", end);
+
+    // 三次模型调用：首轮 toolUse（input 190000）+ 压缩摘要（默认 1234/56）+ 最终回复（默认 1234/56）
+    check(
+      h.normalizer.usage.inputTokens === 190_000 + 1234 * 2,
+      "usage 含压缩摘要调用（input）",
+      h.normalizer.usage.inputTokens,
+    );
+    check(h.normalizer.usage.outputTokens === 56 * 3, "usage 含压缩摘要调用（output）", h.normalizer.usage.outputTokens);
+    check(h.normalizer.usage.turnCount === 2, "压缩不额外计入轮次", h.normalizer.usage.turnCount);
+
+    const entries = await readdir(path.join(ws, ".pi-sessions"), { recursive: true });
+    const sessionFile = entries.find((f) => f.endsWith(".jsonl"));
+    const jsonl = sessionFile ? await readFile(path.join(ws, ".pi-sessions", sessionFile), "utf8") : "";
+    check(/"type":\s*"compaction"/.test(jsonl), "会话 JSONL 追加了 compaction 条目");
+  } finally {
+    await h.close();
+  }
+}
+
 async function scenarioEarlyExit(): Promise<void> {
   console.log("\n[C] pi 早退：快速失败，不崩进程，不等超时");
   const ws = await mkWorkspace("exit", { defaultProvider: "fake", defaultModel: "fake-1" });
@@ -312,6 +386,7 @@ await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
 await scenarioError();
+await scenarioCompaction();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

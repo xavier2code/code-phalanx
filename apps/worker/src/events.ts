@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { RunEventKind, StagePayload } from "@phalanx/shared";
+import type { CompactionPayload, RunEventKind, StagePayload } from "@phalanx/shared";
 
 export class RunRecorder {
   private seq = 0;
@@ -106,6 +106,15 @@ function deriveStage(tool: string, args: unknown): StageKey | null {
   return null;
 }
 
+const COMPACTION_REASONS = ["manual", "threshold", "overflow"] as const;
+type CompactionReason = (typeof COMPACTION_REASONS)[number];
+
+function parseCompactionReason(value: unknown): CompactionReason | undefined {
+  return (COMPACTION_REASONS as readonly unknown[]).includes(value)
+    ? (value as CompactionReason)
+    : undefined;
+}
+
 /** 把 Pi 的原始事件归一化成面向非技术用户的事件流，并累计用量 */
 export class PiEventNormalizer {
   readonly usage: UsageTotals = {
@@ -132,6 +141,22 @@ export class PiEventNormalizer {
   lastErrorMessage: string | null = null;
 
   constructor(private recorder: RunRecorder) {}
+
+  private addUsage(u: unknown): void {
+    if (!u || typeof u !== "object") return;
+    const { input, output, cacheRead, cacheWrite, cost } = u as {
+      input?: unknown;
+      output?: unknown;
+      cacheRead?: unknown;
+      cacheWrite?: unknown;
+      cost?: { total?: unknown };
+    };
+    if (typeof input === "number") this.usage.inputTokens += input;
+    if (typeof output === "number") this.usage.outputTokens += output;
+    if (typeof cacheRead === "number") this.usage.cacheReadTokens += cacheRead;
+    if (typeof cacheWrite === "number") this.usage.cacheWriteTokens += cacheWrite;
+    if (typeof cost?.total === "number") this.usage.costUsd += cost.total;
+  }
 
   async handle(record: Record<string, any>): Promise<void> {
     switch (record.type) {
@@ -174,15 +199,39 @@ export class PiEventNormalizer {
           // 取「最后一条」：失败后的自动重试若成功，会被后续正常的 message_end 覆盖
           this.lastStopReason = typeof msg.stopReason === "string" ? msg.stopReason : null;
           this.lastErrorMessage = typeof msg.errorMessage === "string" ? msg.errorMessage : null;
-          const u = msg.usage;
-          if (u) {
-            this.usage.inputTokens += u.input ?? 0;
-            this.usage.outputTokens += u.output ?? 0;
-            this.usage.cacheReadTokens += u.cacheRead ?? 0;
-            this.usage.cacheWriteTokens += u.cacheWrite ?? 0;
-            this.usage.costUsd += u.cost?.total ?? 0;
-          }
+          this.addUsage(msg.usage);
         }
+        break;
+      }
+      case "compaction_start": {
+        const reason = parseCompactionReason(record.reason);
+        await this.recorder.append("compaction", {
+          state: "start",
+          ...(reason ? { reason } : {}),
+        } satisfies CompactionPayload);
+        break;
+      }
+      case "compaction_end": {
+        const result = record.result as
+          | { tokensBefore?: unknown; estimatedTokensAfter?: unknown; usage?: unknown }
+          | undefined;
+        // 压缩摘要是一次独立的总结调用，不经过 assistant 的 message_end，
+        // usage 只挂在 compaction_end.result.usage 上，必须在这里补记
+        this.addUsage(result?.usage);
+        const reason = parseCompactionReason(record.reason);
+        await this.recorder.append("compaction", {
+          state: "end",
+          ...(reason ? { reason } : {}),
+          aborted: Boolean(record.aborted),
+          willRetry: Boolean(record.willRetry),
+          ...(typeof result?.tokensBefore === "number" ? { tokensBefore: result.tokensBefore } : {}),
+          ...(typeof result?.estimatedTokensAfter === "number"
+            ? { estimatedTokensAfter: result.estimatedTokensAfter }
+            : {}),
+          ...(typeof record.errorMessage === "string" && record.errorMessage
+            ? { errorMessage: record.errorMessage }
+            : {}),
+        } satisfies CompactionPayload);
         break;
       }
       case "turn_end": {
