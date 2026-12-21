@@ -3,6 +3,10 @@ import type { RunEventKind, StagePayload } from "@phalanx/shared";
 
 export class RunRecorder {
   private seq = 0;
+  /** text_delta 合并缓冲：高频 delta 在 100ms 窗口内合成一条事件，减少 run_events 行数 */
+  private textBuffer: string[] = [];
+  private textTimer: NodeJS.Timeout | null = null;
+  private textFlushChain: Promise<void> = Promise.resolve();
 
   constructor(
     private pool: pg.Pool,
@@ -17,13 +21,44 @@ export class RunRecorder {
     this.seq = rows[0]?.seq ?? 0;
   }
 
-  // 每次写入立即落库；text_delta 很密时可在此按 100ms 合并批量 INSERT
+  /**
+   * text_delta 在 100ms 窗口内合并（借鉴 Mobius CommitThrottle）；其他事件先来先 flush，
+   * 保证 run_events 的顺序与真实发生顺序一致。
+   */
   async append(kind: RunEventKind, payload: Record<string, unknown>): Promise<void> {
+    if (kind === "text_delta") {
+      const delta = (payload as { delta?: unknown }).delta;
+      if (typeof delta === "string" && delta.length > 0) {
+        this.textBuffer.push(delta);
+        if (!this.textTimer) {
+          this.textTimer = setTimeout(() => {
+            this.textTimer = null;
+            void this.flushText().catch((err) => console.error("[worker] text_delta flush failed:", err));
+          }, 100);
+        }
+      }
+      return;
+    }
+    await this.flushText();
     this.seq += 1;
     await this.pool.query(
       "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
       [this.runId, this.seq, kind, JSON.stringify(payload)],
     );
+  }
+
+  private async flushText(): Promise<void> {
+    this.textFlushChain = this.textFlushChain.then(async () => {
+      if (this.textBuffer.length === 0) return;
+      const delta = this.textBuffer.join("");
+      this.textBuffer = [];
+      this.seq += 1;
+      await this.pool.query(
+        "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
+        [this.runId, this.seq, "text_delta", JSON.stringify({ delta })],
+      );
+    });
+    await this.textFlushChain;
   }
 }
 
