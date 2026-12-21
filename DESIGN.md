@@ -290,7 +290,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - 空态：`EmptyState`（表格内用 `TableEmptyRow`）；
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
 - 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
-- 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；文本区仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`。
+- 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；文本区仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`；上下文压缩进行中显示 `Alert` 提示，结束后在操作列表追加一条「已整理历史上下文（约 X → Y tokens）」（失败则显示原因）。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
 - 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标、查看 / 打开历史版本预览、下载源码、查看运行回放。
