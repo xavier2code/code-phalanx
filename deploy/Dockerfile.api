@@ -1,5 +1,8 @@
 FROM node:24-bookworm-slim
 
+# 国内构建可传 --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com（npm/pnpm 原生识别的环境变量）
+ARG NPM_CONFIG_REGISTRY=
+
 RUN npm install -g pnpm@10
 
 WORKDIR /app

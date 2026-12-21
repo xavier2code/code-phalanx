@@ -1,9 +1,14 @@
 FROM node:24-bookworm-slim
 
-RUN npm install -g pnpm@10 \
+# 国内构建可传 --build-arg NPM_CONFIG_REGISTRY=... --build-arg APT_MIRROR=mirrors.tencentyun.com（见 runner/Dockerfile）
+ARG NPM_CONFIG_REGISTRY=
+ARG APT_MIRROR=
+
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
 	&& apt-get update \
 	&& apt-get install -y --no-install-recommends zip \
-	&& rm -rf /var/lib/apt/lists/*
+	&& rm -rf /var/lib/apt/lists/* \
+	&& npm install -g pnpm@10
 
 # worker 用 docker CLI 拉起一次性 runner / 构建校验 / 文档转换容器
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
