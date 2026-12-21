@@ -92,7 +92,8 @@ def mk_ws(name, scenario_settings):
 
 def pi_rpc(ws, scenario, session_id, timeout=180):
     """返回 (records, stderr_tail)"""
-    name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"    args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
+    name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"
+    args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
             "--memory", "512m", "--memory-swap", "1024m", "--cpus", "1.5", *HARDEN, "--user", "1000:1000",
             "-v", f"{ws}:/workspace", "-v", f"{FIXTURES}:/fixtures:ro", "-w", "/workspace",
             "-e", f"FAKE_SCENARIO={scenario}", IMAGE, "pi", "--mode", "rpc",

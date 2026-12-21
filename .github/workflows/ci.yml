@@ -63,9 +63,6 @@ jobs:
   runner-image:
     name: runner 镜像构建 + 加固容器冒烟
     runs-on: ubuntu-latest
-    env:
-      # 非 root 的 runner 上 /srv 不可写；smoke 脚本的 chown 会借 root 容器完成
-      PHALANX_SMOKE_ROOT: ${{ runner.temp }}/phalanx-smoke
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -77,4 +74,8 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # 与 worker 相同的加固 flag：模板断网只读构建 / pi RPC + 守卫 / provider 失败 / markitdown
+      # 非 root 的 runner 上 /srv 不可写，工作区指到 runner.temp；smoke 脚本的 chown 会借 root 容器完成
+      # （runner 上下文只能在 step 里用，不能放在 job 级 env）
       - run: python3 deploy/smoke_runner.py
+        env:
+          PHALANX_SMOKE_ROOT: ${{ runner.temp }}/phalanx-smoke
