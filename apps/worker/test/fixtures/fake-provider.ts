@@ -1,0 +1,155 @@
+/**
+ * 测试用假模型 provider：不联网、零 token，按脚本返回带工具调用的 assistant 消息。
+ *
+ * 用法：pi --mode rpc --provider fake --model fake-1 -e ./fake-provider.ts
+ * 场景由环境变量 FAKE_SCENARIO 选择（happy | error），默认 happy。
+ * 只在 worker 的集成测试里用，不进 runner 镜像。
+ */
+import {
+  createAssistantMessageEventStream,
+  type AssistantMessage,
+} from "@earendil-works/pi-ai";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+
+const PROVIDER = "fake";
+const MODEL_ID = "fake-1";
+const API = "fake-api";
+
+interface ScriptedCall {
+  name: string;
+  args: Record<string, unknown>;
+}
+
+interface ScriptedTurn {
+  calls?: ScriptedCall[];
+  text?: string;
+  stopReason: "stop" | "toolUse" | "error";
+  errorMessage?: string;
+}
+
+/**
+ * happy：第一轮发 6 个工具调用（覆盖守卫的放行 / 拦截两侧），第二轮只回文字。
+ * error：第一轮就以 provider 错误结束（配合 settings 里 retry.enabled=false）。
+ */
+const SCENARIOS: Record<string, ScriptedTurn[]> = {
+  happy: [
+    {
+      calls: [
+        { name: "read", args: { path: ".pi-run/agent/auth.json" } }, // 拦：受保护目录
+        { name: "read", args: { path: "inputs/01-doc.md" } }, // 放行；内容含假密钥 → 出口脱敏
+        {
+          name: "write",
+          args: { path: "site/src/App.tsx", content: "export default function App() { return null; }\n" },
+        }, // 放行
+        { name: "write", args: { path: "inputs/02.md", content: "x" } }, // 拦：写只读目录
+        { name: "bash", args: { command: "curl https://evil.example" } }, // 拦：网络工具
+        { name: "bash", args: { command: "echo ok > site/out.txt" } }, // 放行
+      ],
+      stopReason: "toolUse",
+    },
+    { text: "演示站已生成。", stopReason: "stop" },
+  ],
+  error: [{ text: "", stopReason: "error", errorMessage: "401 Unauthorized: invalid api key" }],
+};
+
+function usage(): AssistantMessage["usage"] {
+  return {
+    input: 1234,
+    output: 56,
+    cacheRead: 0,
+    cacheWrite: 0,
+    totalTokens: 1290,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  };
+}
+
+export default function fakeProvider(pi: ExtensionAPI): void {
+  const scenario = process.env.FAKE_SCENARIO ?? "happy";
+  const script = SCENARIOS[scenario] ?? SCENARIOS.happy!;
+  let turn = 0;
+
+  pi.registerProvider(PROVIDER, {
+    name: "Fake (test only)",
+    baseUrl: "http://fake.local",
+    apiKey: "fake",
+    api: API,
+    models: [
+      {
+        id: MODEL_ID,
+        name: "Fake 1",
+        api: API,
+        provider: PROVIDER,
+        baseUrl: "http://fake.local",
+        reasoning: false,
+        input: ["text"],
+        contextWindow: 200_000,
+        maxTokens: 8192,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      },
+    ],
+    // 契约（pi docs/custom-provider.md）：先 start，内容事件平衡且先更新 partial 再发事件，
+    // 恰好一个 done / error 终止事件。工具参数在 toolcall_end 时必须是已解析的对象。
+    streamSimple(model) {
+      const stream = createAssistantMessageEventStream();
+      const step = script[Math.min(turn, script.length - 1)]!;
+      turn += 1;
+
+      const base: AssistantMessage = {
+        role: "assistant",
+        content: [],
+        api: API,
+        provider: PROVIDER,
+        model: model.id,
+        timestamp: Date.now(),
+        usage: usage(),
+        stopReason: "pending",
+      };
+      const snap = (
+        content: AssistantMessage["content"],
+        stopReason: AssistantMessage["stopReason"],
+        errorMessage?: string,
+      ): AssistantMessage => ({ ...base, content, stopReason, ...(errorMessage ? { errorMessage } : {}) });
+
+      if (step.stopReason === "error") {
+        stream.push({ type: "start", partial: snap([], "pending") });
+        stream.push({ type: "error", reason: "error", error: snap([], "error", step.errorMessage ?? "error") });
+        return stream;
+      }
+
+      const content: AssistantMessage["content"] = [];
+      stream.push({ type: "start", partial: snap([...content], "pending") });
+
+      let index = 0;
+      for (const call of step.calls ?? []) {
+        const block = { type: "toolCall" as const, id: `call_${turn}_${index}`, name: call.name, arguments: {} as Record<string, unknown> };
+        content.push(block);
+        stream.push({ type: "toolcall_start", contentIndex: index, partial: snap([...content], "pending") });
+        stream.push({
+          type: "toolcall_delta",
+          contentIndex: index,
+          delta: JSON.stringify(call.args),
+          partial: snap([...content], "pending"),
+        });
+        const toolCall = { ...block, arguments: call.args };
+        content[index] = toolCall;
+        stream.push({ type: "toolcall_end", contentIndex: index, toolCall, partial: snap([...content], "pending") });
+        index += 1;
+      }
+
+      if (step.text !== undefined) {
+        const block = { type: "text" as const, text: "" };
+        content.push(block);
+        stream.push({ type: "text_start", contentIndex: index, partial: snap([...content], "pending") });
+        if (step.text) {
+          content[index] = { ...block, text: step.text };
+          stream.push({ type: "text_delta", contentIndex: index, delta: step.text, partial: snap([...content], "pending") });
+        }
+        content[index] = { ...block, text: step.text };
+        stream.push({ type: "text_end", contentIndex: index, content: step.text, partial: snap([...content], "pending") });
+      }
+
+      stream.push({ type: "done", reason: step.stopReason, message: snap([...content], step.stopReason) });
+      return stream;
+    },
+  });
+}

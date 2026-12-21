@@ -5,3 +5,5 @@ data/
 *.log
 .DS_Store
 *.tsbuildinfo
+# worker 集成测试的临时工作区（正常会自动清理，崩溃时兜底）
+**/.it-tmp/

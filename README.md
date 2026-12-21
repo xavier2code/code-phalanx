@@ -120,6 +120,7 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 | `pnpm --filter @phalanx/db generate` | 改完 `schema.ts` 后用 drizzle-kit 生成新迁移 |
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
 | `docker compose up -d --build api worker` | 更新 API / worker |
+| `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
 
 ## 当前完成度
 
@@ -131,4 +132,4 @@ crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalan
 - 前端：登录/注册/项目列表/项目详情（材料上传、删除与勾选、发起生成、SSE 实时进度、版本切换、预览与源码下载）/设置（供应商预设、Key 管理、测试连接）/管理（邀请与成员管理：禁用/启用、改角色；用量统计：总览卡片、按成员、按日期）。
 - 运行镜像：Dockerfile、系统提示词、build-site 技能、预装依赖的站点模板。
 
-**注意**：本骨架尚未在开发机上 `pnpm install` / `tsc` / `docker build`（当前机器没有 pnpm 与 docker），首次部署时请先跑 `pnpm typecheck` 与 `pnpm build:runner` 验证。
+**注意**：全仓已通过 `pnpm typecheck`；worker 的 RPC 链路（守卫、事件归一化、早退处理）已有假 provider 集成测试覆盖。`docker build` 运行镜像仍待在服务器上首跑——本机没有 Docker。
