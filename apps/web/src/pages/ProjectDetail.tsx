@@ -5,13 +5,12 @@ import {
   Archive,
   ArchiveRestore,
   Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
-  Eye,
-  EyeOff,
   FileText,
   History,
-  ListChecks,
   Loader2,
   PackageCheck,
   Pencil,
@@ -59,7 +58,7 @@ import { apiFetch, errorMessage } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { materialStatusMeta, runStatusMeta } from "@/lib/status";
 import type { Material, Project, Run, Version } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatRelativeTime } from "@/lib/utils";
 
 const PREVIEW_BASE = (
   import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
@@ -93,7 +92,7 @@ function clearDraft(projectId: string) {
   try {
     localStorage.removeItem(draftKeyFor(projectId));
   } catch {
-    // 存储不可用（隐私模式 / 配额）时静默放弃草稿
+    // 存储不可用时静默放弃草稿
   }
 }
 
@@ -146,13 +145,14 @@ export default function ProjectDetail() {
 
   const [prompt, setPrompt] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [historyTab, setHistoryTab] = useState<"versions" | "runs">("versions");
   const [editOpen, setEditOpen] = useState(false);
-  // 正在查看过程的运行写进 URL（?run=id），刷新或分享链接可直接回到同一回放
+  const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const [viewingRunParam, setViewingRunParam] = useUrlState("run");
   const viewingRunId = viewingRunParam || null;
   const autoOpenedRef = useRef<string | null>(null);
   const lastProjectIdRef = useRef<string | null>(null);
-  const runPanelRef = useRef<HTMLDivElement>(null);
 
   // 切换项目：重置本地状态并恢复该项目未提交的草稿（每个项目只恢复一次）
   useEffect(() => {
@@ -163,6 +163,7 @@ export default function ProjectDetail() {
     setSelected(new Set());
     if (switching) {
       setEditOpen(false);
+      setMaterialsOpen(false);
       autoOpenedRef.current = null;
       setViewingRunParam("");
       toast.dismiss(DRAFT_TOAST_ID);
@@ -208,8 +209,7 @@ export default function ProjectDetail() {
     return () => window.clearTimeout(timer);
   }, [id, prompt, selected]);
 
-  // 恢复的勾选可能指向已删除或尚未解析完成的材料：材料列表就绪后剔除无效项。
-  // 切换项目时 placeholderData 还是上一个项目的材料，必须等真实数据到了再剔除
+  // 恢复的勾选可能指向已删除或尚未解析完成的材料：材料列表就绪后剔除无效项
   useEffect(() => {
     if (materials.isPlaceholderData) return;
     const list = materials.data?.materials;
@@ -230,7 +230,7 @@ export default function ProjectDetail() {
     ? undefined
     : runs.data?.runs.find((r) => !isTerminalRunStatus(r.status));
 
-  // 进入页面或新任务开始后自动展开实时运行过程；URL 已指定回放时先不抢占
+  // 有活跃任务时自动在创作区下方展示过程，但不滚动页面、不抢夺浏览位置
   useEffect(() => {
     if (liveRun && !viewingRunParam && autoOpenedRef.current !== liveRun.id) {
       autoOpenedRef.current = liveRun.id;
@@ -238,17 +238,10 @@ export default function ProjectDetail() {
     }
   }, [liveRun, viewingRunParam, setViewingRunParam]);
 
-  useEffect(() => {
-    if (!viewingRunId) return;
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    runPanelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
-  }, [viewingRunId]);
-
   const viewedRun = viewingRunId
     ? runs.data?.runs.find((r) => r.id === viewingRunId)
     : undefined;
 
-  // URL 里的 ?run= 指向不存在的运行时去掉参数，避免空挂；placeholderData 阶段先不判断
   useEffect(() => {
     if (viewingRunParam && runs.data && !runs.isPlaceholderData && !viewedRun) {
       setViewingRunParam("");
@@ -278,9 +271,7 @@ export default function ProjectDetail() {
       autoOpenedRef.current = run.id;
       setViewingRunParam(run.id);
       qc.setQueryData<{ runs: Run[] }>(["runs", id], (old) =>
-        old
-          ? { runs: [run, ...old.runs.filter((r) => r.id !== run.id)] }
-          : { runs: [run] },
+        old ? { runs: [run, ...old.runs.filter((r) => r.id !== run.id)] } : { runs: [run] },
       );
       void qc.invalidateQueries({ queryKey: ["runs", id] });
     },
@@ -334,6 +325,12 @@ export default function ProjectDetail() {
   });
 
   const archived = project.data?.project.status === "archived";
+  const currentVersionId = project.data?.project.currentVersionId ?? null;
+
+  // 当前版本变化时，预览跟随到最新当前版本；手动查看历史版本只影响本次预览，不改当前指针
+  useEffect(() => {
+    setPreviewVersionId(currentVersionId);
+  }, [currentVersionId]);
 
   const onSubmitRun = (e: FormEvent) => {
     e.preventDefault();
@@ -350,10 +347,6 @@ export default function ProjectDetail() {
     });
   };
 
-  const toggleRunPanel = (runId: string) => {
-    setViewingRunParam(viewingRunId === runId ? "" : runId);
-  };
-
   if (project.isLoading) {
     return (
       <div className="space-y-5">
@@ -361,9 +354,9 @@ export default function ProjectDetail() {
           <Skeleton className="h-7 w-56" />
           <Skeleton className="h-4 w-80 max-w-full" />
         </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Skeleton className="h-56 rounded-xl" />
-          <Skeleton className="h-56 rounded-xl" />
+        <div className="grid gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
+          <Skeleton className="h-96 rounded-xl" />
+          <Skeleton className="h-96 rounded-xl" />
         </div>
         <Skeleton className="h-40 rounded-xl" />
       </div>
@@ -380,8 +373,14 @@ export default function ProjectDetail() {
     );
   }
   if (!project.data) return null;
+
   const p = project.data.project;
-  const currentVersion = versions.data?.versions.find((v) => v.id === p.currentVersionId);
+  const allVersions = versions.data?.versions ?? [];
+  const previewVersion =
+    allVersions.find((v) => v.id === previewVersionId) ??
+    allVersions.find((v) => v.id === p.currentVersionId);
+  const latestRun = runs.data?.runs[0];
+  const readyMaterialCount = materials.data?.materials.filter((m) => m.status === "ready").length ?? 0;
 
   return (
     <div className="space-y-5">
@@ -402,6 +401,18 @@ export default function ProjectDetail() {
         }
         actions={
           <>
+            {p.currentVersionId && (
+              <Button asChild size="sm" rolling>
+                <a
+                  href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  <ExternalLink />
+                  打开预览
+                </a>
+              </Button>
+            )}
             <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
               <Pencil />
               编辑
@@ -420,13 +431,7 @@ export default function ProjectDetail() {
             ) : (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={setArchived.isPending}
-                    className="text-muted-foreground hover:text-foreground"
-                  >
+                  <Button type="button" variant="outline" size="sm" disabled={setArchived.isPending}>
                     <Archive />
                     归档
                   </Button>
@@ -435,7 +440,7 @@ export default function ProjectDetail() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>归档项目</AlertDialogTitle>
                     <AlertDialogDescription>
-                      归档后项目会移到「已归档」，不能再上传材料或生成新版本；历史版本、预览与源码下载不受影响，随时可以恢复。
+                      归档后不能再上传材料或生成新版本；历史版本、预览与源码下载不受影响，随时可以恢复。
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -454,163 +459,327 @@ export default function ProjectDetail() {
 
       {editOpen && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
 
-      <section className="grid items-start gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <FileText className="size-4 text-muted-foreground" aria-hidden="true" />
-              材料
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {materials.isLoading && <ListSkeleton />}
-            {materials.isError && (
-              <ErrorState
-                className="py-8"
-                message={errorMessage(materials.error)}
-                onRetry={() => void materials.refetch()}
-              />
-            )}
-            {materials.data && materials.data.materials.length === 0 && (
-              <EmptyState
-                className="py-6"
-                title="暂无材料"
-                description="支持 .docx / .md / .pdf；不上传材料也可以直接描述需求生成"
-              />
-            )}
-            {materials.data && materials.data.materials.length > 0 && (
-              <ul className="space-y-1">
-                {materials.data.materials.map((m) => {
-                  const st = materialStatusMeta(m.status);
-                  const dlpHitCount =
-                    m.dlpHits?.reduce((n, h) => n + h.count, 0) ?? 0;
-                  const dlpDetail =
-                    m.dlpHits?.map((h) => `${h.label}×${h.count}`).join("、") ?? "";
-                  const busy = m.status === "converting" || removeMaterial.isPending;
-                  const deleteButton = (disabled: boolean) => (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="xs"
-                      disabled={disabled}
-                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                    >
-                      <Trash2 />
-                      删除
-                    </Button>
-                  );
-                  return (
-                    <li
-                      key={m.id}
-                      className="flex items-start gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60"
-                    >
-                      <Checkbox
-                        checked={selected.has(m.id)}
-                        disabled={m.status !== "ready"}
-                        onCheckedChange={() => toggleMaterial(m.id)}
-                        aria-label={`选择材料 ${m.filename}`}
-                        className="mt-0.5"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="truncate text-sm font-medium">{m.filename}</span>
-                          <Badge variant={st.variant}>{st.label}</Badge>
-                        </div>
-                        {m.dlpHits && m.dlpHits.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <ReasonTip reason="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面">
-                              <Badge variant="warning">
-                                <TriangleAlert />
-                                已脱敏 {dlpHitCount} 处疑似密钥
-                              </Badge>
-                            </ReasonTip>
-                            <span className="text-xs text-muted-foreground">{dlpDetail}</span>
-                          </div>
-                        )}
-                      </div>
-                      {m.status === "converting" ? (
-                        <ReasonTip reason="材料正在解析，完成后才能删除">
-                          {deleteButton(true)}
-                        </ReasonTip>
-                      ) : archived ? (
-                        <ReasonTip reason="项目已归档，恢复后才能删除材料">
-                          {deleteButton(true)}
-                        </ReasonTip>
-                      ) : (
-                        <AlertDialog>
-                          <AlertDialogTrigger asChild>{deleteButton(busy)}</AlertDialogTrigger>
-                          <AlertDialogContent>
-                            <AlertDialogHeader>
-                              <AlertDialogTitle>删除材料</AlertDialogTitle>
-                              <AlertDialogDescription>
-                                确定删除材料「{m.filename}」？删除后需要重新上传。
-                              </AlertDialogDescription>
-                            </AlertDialogHeader>
-                            <AlertDialogFooter>
-                              <AlertDialogCancel>取消</AlertDialogCancel>
-                              <AlertDialogAction
-                                variant="destructive"
-                                onClick={() => removeMaterial.mutate(m.id)}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+        {previewVersion ? (
+          <span className="inline-flex items-center gap-1.5">
+            <PackageCheck className="size-3.5" />
+            当前 v{previewVersion.versionNo}
+          </span>
+        ) : (
+          <span>尚未生成版本</span>
+        )}
+        {latestRun && (
+          <>
+            <span aria-hidden>·</span>
+            <span className="inline-flex items-center gap-1.5">
+              最近生成{runStatusMeta(latestRun.status).label} · {formatRelativeTime(latestRun.createdAt)}
+            </span>
+          </>
+        )}
+        <span aria-hidden>·</span>
+        <span>项目更新于 {formatRelativeTime(p.updatedAt)}</span>
+      </div>
+
+      <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
+                创作区
+              </CardTitle>
+              <CardDescription>
+                描述需求即可生成；未勾选材料时使用全部已解析材料
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <form onSubmit={onSubmitRun} className="space-y-3">
+                <Textarea
+                  required
+                  maxLength={LIMITS.maxPromptChars}
+                  rows={5}
+                  value={prompt}
+                  onChange={(e) => setPrompt(e.target.value)}
+                  placeholder="例如：基于上传的方案文档做一个面向连锁零售客户的会员运营方案演示，突出三个核心卖点"
+                  aria-label="生成提示词"
+                  className="min-h-28"
+                />
+
+                <div className="rounded-lg border border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => setMaterialsOpen((v) => !v)}
+                    aria-expanded={materialsOpen}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
+                  >
+                    <FileText className="size-4 text-muted-foreground" />
+                    <span className="flex-1">
+                      参考材料{readyMaterialCount > 0 ? `（${readyMaterialCount} 份可用）` : "（可选）"}
+                      {selected.size > 0 && (
+                        <span className="ml-1 text-muted-foreground">已选 {selected.size} 份</span>
+                      )}
+                    </span>
+                    {materialsOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                  </button>
+
+                  {materialsOpen && (
+                    <div className="border-t border-border/70 px-3 pb-3">
+                      {materials.isLoading && <div className="pt-3"><ListSkeleton /></div>}
+                      {materials.isError && (
+                        <ErrorState
+                          className="py-6"
+                          message={errorMessage(materials.error)}
+                          onRetry={() => void materials.refetch()}
+                        />
+                      )}
+                      {materials.data && materials.data.materials.length === 0 && (
+                        <p className="pt-3 text-xs text-muted-foreground">
+                          支持 .docx / .md / .pdf；不上传材料也可以直接描述需求生成
+                        </p>
+                      )}
+                      {materials.data && materials.data.materials.length > 0 && (
+                        <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
+                          {materials.data.materials.map((m) => {
+                            const st = materialStatusMeta(m.status);
+                            const dlpHitCount = m.dlpHits?.reduce((n, h) => n + h.count, 0) ?? 0;
+                            const dlpDetail = m.dlpHits?.map((h) => `${h.label}×${h.count}`).join("、") ?? "";
+                            const busy = m.status === "converting" || removeMaterial.isPending;
+                            const deleteButton = (disabled: boolean) => (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={disabled}
+                                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               >
                                 <Trash2 />
                                 删除
-                              </AlertDialogAction>
-                            </AlertDialogFooter>
-                          </AlertDialogContent>
-                        </AlertDialog>
+                              </Button>
+                            );
+                            return (
+                              <li key={m.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/60">
+                                <Checkbox
+                                  checked={selected.has(m.id)}
+                                  disabled={m.status !== "ready"}
+                                  onCheckedChange={() => toggleMaterial(m.id)}
+                                  aria-label={`选择材料 ${m.filename}`}
+                                  className="mt-0.5"
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <span className="truncate text-sm font-medium">{m.filename}</span>
+                                    <Badge variant={st.variant}>{st.label}</Badge>
+                                  </div>
+                                  {m.dlpHits && m.dlpHits.length > 0 && (
+                                    <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+                                      <ReasonTip reason="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面">
+                                        <Badge variant="warning">
+                                          <TriangleAlert />
+                                          已脱敏 {dlpHitCount} 处
+                                        </Badge>
+                                      </ReasonTip>
+                                      <span className="text-xs text-muted-foreground">{dlpDetail}</span>
+                                    </div>
+                                  )}
+                                </div>
+                                {m.status === "converting" ? (
+                                  <ReasonTip reason="材料正在解析，完成后才能删除">
+                                    {deleteButton(true)}
+                                  </ReasonTip>
+                                ) : archived ? (
+                                  <ReasonTip reason="项目已归档，恢复后才能删除材料">
+                                    {deleteButton(true)}
+                                  </ReasonTip>
+                                ) : (
+                                  <AlertDialog>
+                                    <AlertDialogTrigger asChild>{deleteButton(busy)}</AlertDialogTrigger>
+                                    <AlertDialogContent>
+                                      <AlertDialogHeader>
+                                        <AlertDialogTitle>删除材料</AlertDialogTitle>
+                                        <AlertDialogDescription>
+                                          确定删除材料「{m.filename}」？删除后需要重新上传。
+                                        </AlertDialogDescription>
+                                      </AlertDialogHeader>
+                                      <AlertDialogFooter>
+                                        <AlertDialogCancel>取消</AlertDialogCancel>
+                                        <AlertDialogAction
+                                          variant="destructive"
+                                          onClick={() => removeMaterial.mutate(m.id)}
+                                        >
+                                          <Trash2 />
+                                          删除
+                                        </AlertDialogAction>
+                                      </AlertDialogFooter>
+                                    </AlertDialogContent>
+                                  </AlertDialog>
+                                )}
+                              </li>
+                            );
+                          })}
+                        </ul>
                       )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {removeMaterial.isError && (
-              <p role="alert" className="mt-2 text-xs text-destructive">
-                {errorMessage(removeMaterial.error)}
-              </p>
-            )}
+                      {removeMaterial.isError && (
+                        <p role="alert" className="mt-2 text-xs text-destructive">
+                          {errorMessage(removeMaterial.error)}
+                        </p>
+                      )}
+                      <MaterialUploader key={id} projectId={id} disabled={archived} />
+                    </div>
+                  )}
+                </div>
 
-            <MaterialUploader key={id} projectId={id} disabled={archived} />
-          </CardContent>
-        </Card>
+                <div className="flex flex-wrap items-center gap-3">
+                  {archived ? (
+                    <ReasonTip reason="项目已归档，恢复后才能生成新版本">
+                      <Button type="submit" disabled>
+                        <Sparkles />
+                        开始生成
+                      </Button>
+                    </ReasonTip>
+                  ) : liveRun ? (
+                    <ReasonTip reason="当前已有运行中的任务，完成或取消后才能再次生成">
+                      <Button type="submit" disabled>
+                        <Loader2 className="animate-spin" />
+                        已有任务进行中
+                      </Button>
+                    </ReasonTip>
+                  ) : (
+                    <Button type="submit" disabled={startRun.isPending} rolling>
+                      {startRun.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                      {startRun.isPending ? "提交中…" : "开始生成"}
+                    </Button>
+                  )}
+                  {startRun.isError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {errorMessage(startRun.error)}
+                    </p>
+                  )}
+                </div>
+              </form>
+            </CardContent>
+          </Card>
 
-        <Card>
+          {viewedRun && (
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
+                  运行过程
+                </CardTitle>
+                <CardDescription className="line-clamp-2 min-w-0 break-words">
+                  {viewedRun.prompt}
+                </CardDescription>
+                <CardAction>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label="关闭运行过程"
+                    onClick={() => setViewingRunParam("")}
+                  >
+                    <X />
+                  </Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <RunStream key={viewedRun.id} run={viewedRun} onDone={handleRunDone} />
+                {!isTerminalRunStatus(viewedRun.status) && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => cancelRun.mutate(viewedRun.id)}
+                      disabled={cancelRun.isPending}
+                      className="text-muted-foreground hover:text-destructive"
+                    >
+                      <Square className="size-3" />
+                      取消当前运行
+                    </Button>
+                    {cancelRun.isError && (
+                      <p role="alert" className="text-xs text-destructive">
+                        {errorMessage(cancelRun.error)}
+                      </p>
+                    )}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
+        </div>
+
+        <Card className="xl:sticky xl:top-20">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <PackageCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-              当前版本
+              当前版本预览
             </CardTitle>
+            {allVersions.length > 0 && (
+              <CardAction>
+                <select
+                  aria-label="选择要预览的版本"
+                  value={previewVersion?.id ?? ""}
+                  onChange={(e) => setPreviewVersionId(e.target.value)}
+                  className="h-8 rounded-md border border-input bg-background px-2 text-xs focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
+                >
+                  {allVersions.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      v{v.versionNo}{v.id === p.currentVersionId ? "（当前）" : ""}
+                    </option>
+                  ))}
+                </select>
+              </CardAction>
+            )}
           </CardHeader>
           <CardContent>
-            {p.currentVersionId ? (
+            {previewVersion ? (
               <div className="space-y-3">
+                <iframe
+                  key={previewVersion.id}
+                  title={`${p.name} v${previewVersion.versionNo} 预览`}
+                  src={`${PREVIEW_BASE}${previewPath(p.id, previewVersion.id)}`}
+                  sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+                  className="h-[560px] w-full rounded-lg border border-border/70 bg-white"
+                />
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-2xl font-semibold tabular-nums">
-                    {currentVersion ? `v${currentVersion.versionNo}` : "…"}
-                  </span>
-                  <Badge>当前</Badge>
+                  <Button asChild variant="outline" size="sm">
+                    <a
+                      href={`${PREVIEW_BASE}${previewPath(p.id, previewVersion.id)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink />
+                      新窗口打开
+                    </a>
+                  </Button>
+                  <Button asChild variant="outline" size="sm">
+                    <a href={`/api/projects/${p.id}/versions/${previewVersion.id}/source.zip`}>
+                      <Download />
+                      下载源码
+                    </a>
+                  </Button>
+                  {previewVersion.id !== p.currentVersionId && !archived && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={activate.isPending}
+                      onClick={() => activate.mutate(previewVersion.id)}
+                    >
+                      <Check />
+                      设为当前版本
+                    </Button>
+                  )}
                 </div>
-                {currentVersion && (
-                  <p className="text-xs text-muted-foreground">
-                    发布于 {new Date(currentVersion.createdAt).toLocaleString("zh-CN")}
-                  </p>
-                )}
-                <Button asChild variant="outline" size="sm">
-                  <a
-                    href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    <ExternalLink />
-                    打开预览
-                  </a>
-                </Button>
+                <p className="text-xs text-muted-foreground">
+                  v{previewVersion.versionNo} · 发布于 {formatRelativeTime(previewVersion.createdAt)} · {previewVersion.prompt}
+                </p>
               </div>
             ) : (
               <EmptyState
-                className="py-6"
-                title="还没有生成过版本"
-                description="在下方描述你想要的演示，生成完成后即可在这里打开预览"
+                className="py-16"
+                title="完成第一次生成后，在这里预览"
+                description="在左侧描述你想要的演示，生成成功后可以直接查看、继续迭代或下载源码"
               />
             )}
           </CardContent>
@@ -620,116 +789,33 @@ export default function ProjectDetail() {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
-            <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
-            生成新版本
+            <History className="size-4 text-muted-foreground" aria-hidden="true" />
+            版本与运行
           </CardTitle>
-          <CardDescription>
-            使用「设置」中的默认模型 Key；未勾选材料时使用全部已解析材料
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <form onSubmit={onSubmitRun} className="space-y-3">
-            <Textarea
-              required
-              maxLength={LIMITS.maxPromptChars}
-              rows={4}
-              value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              placeholder="描述你想要的演示，例如：基于上传的方案文档做一个面向连锁零售客户的会员运营方案演示，突出三个核心卖点"
-              aria-label="生成提示词"
-              className="min-h-24"
-            />
-            <div className="flex flex-wrap items-center gap-3">
-              {archived ? (
-                <ReasonTip reason="项目已归档，恢复后才能生成新版本">
-                  <Button type="submit" disabled>
-                    <Sparkles />
-                    开始生成
-                  </Button>
-                </ReasonTip>
-              ) : liveRun ? (
-                <ReasonTip reason="当前已有运行中的任务，完成或取消后才能再次生成">
-                  <Button type="submit" disabled>
-                    <Loader2 className="animate-spin" />
-                    已有任务进行中
-                  </Button>
-                </ReasonTip>
-              ) : (
-                <Button type="submit" disabled={startRun.isPending} rolling>
-                  {startRun.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
-                  {startRun.isPending ? "提交中…" : "开始生成"}
-                </Button>
-              )}
-              {startRun.isError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {errorMessage(startRun.error)}
-                </p>
-              )}
+          <CardAction>
+            <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="历史类型">
+              <Button
+                type="button"
+                variant={historyTab === "versions" ? "secondary" : "ghost"}
+                size="xs"
+                onClick={() => setHistoryTab("versions")}
+              >
+                版本（{allVersions.length}）
+              </Button>
+              <Button
+                type="button"
+                variant={historyTab === "runs" ? "secondary" : "ghost"}
+                size="xs"
+                onClick={() => setHistoryTab("runs")}
+              >
+                运行记录（{runs.data?.runs.length ?? 0}）
+              </Button>
             </div>
-          </form>
-        </CardContent>
-      </Card>
-
-      {viewedRun && (
-        <div ref={runPanelRef}>
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
-                运行过程
-              </CardTitle>
-              <CardDescription className="line-clamp-2 min-w-0 break-words">
-                {viewedRun.prompt}
-              </CardDescription>
-              <CardAction>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  aria-label="关闭运行过程"
-                  onClick={() => setViewingRunParam("")}
-                >
-                  <X />
-                </Button>
-              </CardAction>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              <RunStream key={viewedRun.id} run={viewedRun} onDone={handleRunDone} />
-              {!isTerminalRunStatus(viewedRun.status) && (
-                <div className="flex flex-wrap items-center gap-3">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => cancelRun.mutate(viewedRun.id)}
-                    disabled={cancelRun.isPending}
-                    className="text-muted-foreground hover:text-destructive"
-                  >
-                    <Square className="size-3" />
-                    取消当前运行
-                  </Button>
-                  {cancelRun.isError && (
-                    <p role="alert" className="text-xs text-destructive">
-                      {errorMessage(cancelRun.error)}
-                    </p>
-                  )}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      <section className="grid items-start gap-4 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <History className="size-4 text-muted-foreground" aria-hidden="true" />
-              版本历史
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {versions.isLoading ? (
+          </CardAction>
+        </CardHeader>
+        <CardContent>
+          {historyTab === "versions" ? (
+            versions.isLoading ? (
               <ListSkeleton />
             ) : versions.isError ? (
               <ErrorState
@@ -737,36 +823,35 @@ export default function ProjectDetail() {
                 message={errorMessage(versions.error)}
                 onRetry={() => void versions.refetch()}
               />
-            ) : (versions.data?.versions.length ?? 0) === 0 ? (
+            ) : allVersions.length === 0 ? (
               <EmptyState
                 className="py-8"
                 title="暂无版本"
                 description="成功生成一次后，版本会出现在这里"
               />
             ) : (
-              <ul className="space-y-4">
-                {versions.data?.versions.map((v) => (
-                  <li key={v.id} className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+              <ul className="divide-y divide-border/70">
+                {allVersions.map((v) => (
+                  <li key={v.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-medium tabular-nums">v{v.versionNo}</p>
                         {p.currentVersionId === v.id && <Badge>当前</Badge>}
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{v.prompt}</p>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground" title={v.prompt}>{v.prompt}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
-                        {new Date(v.createdAt).toLocaleString("zh-CN")}
+                        {formatRelativeTime(v.createdAt)} · {v.fileCount} 个文件
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
-                      <Button asChild variant="outline" size="xs">
-                        <a
-                          href={`${PREVIEW_BASE}${previewPath(p.id, v.id)}`}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          <ExternalLink />
-                          预览
-                        </a>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setPreviewVersionId(v.id)}
+                      >
+                        <PackageCheck />
+                        查看
                       </Button>
                       <Button asChild variant="outline" size="xs">
                         <a href={`/api/projects/${p.id}/versions/${v.id}/source.zip`}>
@@ -774,116 +859,80 @@ export default function ProjectDetail() {
                           源码
                         </a>
                       </Button>
-                      {p.currentVersionId !== v.id &&
-                        (archived ? (
-                          <ReasonTip reason="项目已归档，恢复后才能切换当前版本">
-                            <Button type="button" variant="ghost" size="xs" disabled>
-                              <Check />
-                              设为当前
-                            </Button>
-                          </ReasonTip>
-                        ) : (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="xs"
-                            disabled={activate.isPending}
-                            onClick={() => activate.mutate(v.id)}
-                          >
-                            <Check />
-                            设为当前
-                          </Button>
-                        ))}
+                      {p.currentVersionId !== v.id && !archived && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={activate.isPending}
+                          onClick={() => activate.mutate(v.id)}
+                        >
+                          <Check />
+                          设为当前
+                        </Button>
+                      )}
                     </div>
                   </li>
                 ))}
               </ul>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ListChecks className="size-4 text-muted-foreground" aria-hidden="true" />
-              运行记录
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            {runs.isLoading ? (
-              <ListSkeleton />
-            ) : runs.isError ? (
-              <ErrorState
-                className="py-8"
-                message={errorMessage(runs.error)}
-                onRetry={() => void runs.refetch()}
-              />
-            ) : (runs.data?.runs.length ?? 0) === 0 ? (
-              <EmptyState
-                className="py-8"
-                title="暂无运行记录"
-                description="每次生成都会在这里留下状态与费用记录"
-              />
-            ) : (
-              <ul className="-mx-2 space-y-1">
-                {runs.data?.runs.slice(0, 10).map((r) => {
-                  const st = runStatusMeta(r.status);
-                  const activeRun = !isTerminalRunStatus(r.status);
-                  const isViewed = viewingRunId === r.id;
-                  return (
-                    <li
-                      key={r.id}
-                      className={cn(
-                        "space-y-1 rounded-lg px-2 py-2.5 transition-colors",
-                        isViewed ? "bg-accent/60" : "hover:bg-muted/50",
-                      )}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+            )
+          ) : runs.isLoading ? (
+            <ListSkeleton />
+          ) : runs.isError ? (
+            <ErrorState
+              className="py-8"
+              message={errorMessage(runs.error)}
+              onRetry={() => void runs.refetch()}
+            />
+          ) : (runs.data?.runs.length ?? 0) === 0 ? (
+            <EmptyState
+              className="py-8"
+              title="暂无运行记录"
+              description="每次生成都会在这里留下状态与费用记录"
+            />
+          ) : (
+            <ul className="divide-y divide-border/70">
+              {runs.data?.runs.map((r) => {
+                const st = runStatusMeta(r.status);
+                const activeRun = !isTerminalRunStatus(r.status);
+                const isViewed = viewingRunId === r.id;
+                return (
+                  <li key={r.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                      <div className="flex items-center gap-2">
                         <Badge variant={st.variant}>{st.label}</Badge>
-                        <div className="flex shrink-0 items-center gap-1.5">
-                          <span className="text-xs text-muted-foreground tabular-nums">
-                            {new Date(r.createdAt).toLocaleString("zh-CN")}
-                          </span>
-                          <Button
-                            type="button"
-                            variant={isViewed ? "secondary" : "ghost"}
-                            size="xs"
-                            aria-expanded={isViewed}
-                            onClick={() => toggleRunPanel(r.id)}
-                          >
-                            {isViewed ? <EyeOff /> : <Eye />}
-                            {isViewed ? "收起过程" : activeRun ? "查看进度" : "查看过程"}
-                          </Button>
-                        </div>
+                        <span className="text-xs text-muted-foreground">{formatRelativeTime(r.createdAt)}</span>
                       </div>
-                      <p className="truncate text-xs text-muted-foreground" title={r.prompt}>
-                        {r.prompt}
-                      </p>
-                      <p className="text-xs text-muted-foreground tabular-nums">
-                        {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
-                        {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
-                      </p>
-                      {r.errorMessage && (
-                        <div className="space-y-0.5">
-                          <p
-                            className="line-clamp-2 text-xs break-words text-destructive"
-                            title={r.errorMessage}
-                          >
-                            {r.errorMessage}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            {runFailureAdvice(r.errorCode)}
-                          </p>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </section>
+                      <Button
+                        type="button"
+                        variant={isViewed ? "secondary" : "ghost"}
+                        size="xs"
+                        aria-expanded={isViewed}
+                        onClick={() => setViewingRunParam(isViewed ? "" : r.id)}
+                      >
+                        {isViewed ? "收起过程" : activeRun ? "查看进度" : "查看过程"}
+                      </Button>
+                    </div>
+                    <p className="truncate text-xs text-muted-foreground" title={r.prompt}>{r.prompt}</p>
+                    <p className="text-xs text-muted-foreground tabular-nums">
+                      {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
+                      {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
+                    </p>
+                    {r.errorMessage && (
+                      <div className="space-y-0.5">
+                        <p className="line-clamp-2 text-xs break-words text-destructive" title={r.errorMessage}>
+                          {r.errorMessage}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{runFailureAdvice(r.errorCode)}</p>
+                      </div>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

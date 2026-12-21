@@ -1,19 +1,42 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Clock3, FolderKanban, Plus, X } from "lucide-react";
+import { previewPath } from "@phalanx/shared";
+import {
+  Archive,
+  ExternalLink,
+  FolderKanban,
+  Plus,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { SearchInput } from "@/components/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
 import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { Project } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, formatRelativeTime } from "@/lib/utils";
+
+const PREVIEW_BASE = (
+  import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
+).replace(/\/$/, "");
 
 function ProjectCardSkeleton() {
   return (
@@ -57,6 +80,8 @@ function FilterTab({
 
 export default function Projects() {
   const qc = useQueryClient();
+  const navigate = useNavigate();
+  const [createOpen, setCreateOpen] = useState(false);
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
   const [query, setQuery] = useUrlState("q");
@@ -73,13 +98,12 @@ export default function Projects() {
     mutationFn: () =>
       apiFetch<{ project: Project }>("/api/projects", {
         method: "POST",
-        json: { name, goal: goal.trim() || undefined },
+        json: { name: name.trim(), goal: goal.trim() || undefined },
       }),
-    onSuccess: () => {
+    onSuccess: ({ project }) => {
       setName("");
       setGoal("");
-      // 新建的项目一定是进行中：清掉筛选，确保创建后立刻可见。
-      // 两个 useUrlState 各调一次 setSearchParams 会基于同一旧快照互相覆盖，这里一次删掉
+      setCreateOpen(false);
       setSearchParams(
         (prev) => {
           const p = new URLSearchParams(prev);
@@ -90,6 +114,8 @@ export default function Projects() {
         { replace: true },
       );
       void qc.invalidateQueries({ queryKey: ["projects"] });
+      // 创建后直接进入创作台，而不是让用户在列表里再找一次
+      navigate(`/projects/${project.id}`);
     },
   });
 
@@ -118,44 +144,67 @@ export default function Projects() {
         title="我的项目"
         description="每个项目对应一个可以持续迭代的产品演示"
         actions={
-          <SearchInput
-            value={query}
-            onChange={setQuery}
-            placeholder="搜索项目名称或目标…"
-          />
+          <div className="flex flex-wrap items-center gap-2">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              placeholder="搜索项目名称或目标…"
+            />
+            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+              <DialogTrigger asChild>
+                <Button size="sm" rolling>
+                  <Plus />
+                  新建项目
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>新建演示项目</DialogTitle>
+                  <DialogDescription>
+                    创建后直接进入创作台，描述需求即可生成第一个版本
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={onSubmit} className="space-y-4">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="project-name">项目名称</Label>
+                    <Input
+                      id="project-name"
+                      required
+                      autoFocus
+                      maxLength={80}
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="例如：智能客服方案演示"
+                    />
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="project-goal">目标或受众（可选）</Label>
+                    <Textarea
+                      id="project-goal"
+                      rows={3}
+                      maxLength={500}
+                      value={goal}
+                      onChange={(e) => setGoal(e.target.value)}
+                      placeholder="例如：给连锁零售客户讲解会员运营方案"
+                    />
+                  </div>
+                  {create.isError && (
+                    <p role="alert" className="text-sm text-destructive">
+                      {errorMessage(create.error)}
+                    </p>
+                  )}
+                  <DialogFooter>
+                    <Button type="submit" disabled={create.isPending} rolling>
+                      <Sparkles />
+                      {create.isPending ? "创建中…" : "创建并开始创作"}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          </div>
         }
       />
-
-      <Card className="py-4">
-        <CardContent>
-          <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-[1fr_2fr_auto]">
-            <Input
-              required
-              maxLength={80}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="项目名称，例如：智能客服方案演示"
-              aria-label="项目名称"
-            />
-            <Input
-              maxLength={500}
-              value={goal}
-              onChange={(e) => setGoal(e.target.value)}
-              placeholder="目标或受众（可选），例如：给连锁零售客户讲解会员运营方案"
-              aria-label="项目目标或受众"
-            />
-            <Button type="submit" disabled={create.isPending} rolling>
-              <Plus />
-              {create.isPending ? "创建中…" : "新建项目"}
-            </Button>
-            {create.isError && (
-              <p role="alert" className="text-sm text-destructive sm:col-span-3">
-                {errorMessage(create.error)}
-              </p>
-            )}
-          </form>
-        </CardContent>
-      </Card>
 
       {projects.isLoading && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -177,8 +226,19 @@ export default function Projects() {
       {projects.data && allProjects.length === 0 && (
         <Card>
           <EmptyState
-            title="还没有项目"
-            description="在上方填写项目名称与目标，创建第一个演示项目"
+            title="从第一个演示项目开始"
+            description="不需要上传材料，也可以只用一句提示词生成"
+            steps={[
+              "创建项目并说明目标或受众",
+              "描述你想要的演示，或上传方案材料",
+              "生成预览，继续迭代或分享",
+            ]}
+            action={
+              <Button size="sm" onClick={() => setCreateOpen(true)} rolling>
+                <Plus />
+                新建项目
+              </Button>
+            }
           />
         </Card>
       )}
@@ -256,35 +316,58 @@ export default function Projects() {
       {filtered.length > 0 && (
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map((p) => (
-            <Link
-              key={p.id}
-              to={`/projects/${p.id}`}
-              className="group block rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-            >
-              <Card className="h-full gap-0 p-5 transition-shadow duration-200 group-hover:shadow-(--shadow-lift)">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                      <FolderKanban className="size-4" aria-hidden="true" />
-                    </span>
-                    <h2 className="min-w-0 truncate text-base font-semibold">{p.name}</h2>
-                  </div>
-                  {p.status === "archived" && (
-                    <Badge variant="outline">
-                      <Archive aria-hidden="true" />
-                      已归档
-                    </Badge>
-                  )}
+            <Card key={p.id} className="group h-full gap-0 p-5 transition-shadow duration-200 hover:shadow-(--shadow-lift)">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                    <FolderKanban className="size-4" aria-hidden="true" />
+                  </span>
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className="min-w-0 truncate text-base font-semibold hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    {p.name}
+                  </Link>
                 </div>
-                <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
-                  {p.goal || "未填写目标"}
-                </p>
-                <p className="mt-3 flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock3 className="size-3" aria-hidden="true" />
-                  更新于 {new Date(p.updatedAt).toLocaleString("zh-CN")}
-                </p>
-              </Card>
-            </Link>
+                {p.status === "archived" && (
+                  <Badge variant="outline">
+                    <Archive aria-hidden="true" />
+                    已归档
+                  </Badge>
+                )}
+              </div>
+              <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
+                {p.goal || "未填写目标"}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {p.currentVersionId ? (
+                  <Badge variant="secondary">已有版本</Badge>
+                ) : (
+                  <Badge variant="outline">尚未生成</Badge>
+                )}
+                <span>更新于 {formatRelativeTime(p.updatedAt)}</span>
+              </div>
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+                <Button asChild size="xs" rolling>
+                  <Link to={`/projects/${p.id}`}>
+                    <Sparkles />
+                    继续创作
+                  </Link>
+                </Button>
+                {p.currentVersionId && (
+                  <Button asChild variant="outline" size="xs">
+                    <a
+                      href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      <ExternalLink />
+                      预览
+                    </a>
+                  </Button>
+                )}
+              </div>
+            </Card>
           ))}
         </div>
       )}
