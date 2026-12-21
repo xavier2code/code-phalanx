@@ -48,7 +48,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
 16. **DLP 规则只在 `runner/resources/extensions/dlp-rules.ts` 改**（纯 RegExp，不 import 任何 Node/浏览器 API）。守卫（写入拦截 / 工具输出脱敏）、worker（markitdown 材料脱敏后落盘，命中存 `materials.dlp_hits`）、api（提示词含高危密钥 → 400）三处共用这一份；worker / api 通过相对路径 import 它。`test:unit` 里的 `dlp.test.ts` 守住语义。
 17. **产物是"先写盘、后写库"**（发布 / 转换 / 上传都是）。中途崩溃会留下没有 DB 行的孤儿文件，只在 worker **启动时**盘点删除（`housekeeping.ts`，纯函数 `planOrphanArtifacts` 有单测）。`storage/uploads/` 是 api 写的，正可能有上传在落盘，必须保留 10 分钟宽限期；不要把它改成运行时的周期清理——会和正在进行的发布竞争。纯函数模块不要顶层 import `./db` / `./paths`（加载时就解析 `process.env`，单测会炸）。
-18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 `followUp` 回灌同一会话，最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
+18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 **`prompt`** 回灌同一会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
 
 ## 代码约定
 

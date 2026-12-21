@@ -346,7 +346,9 @@ export async function executeRun(run: RunRow): Promise<void> {
           label: `构建或验收未通过，回灌修复（第 ${publishAttempt} 轮）`,
         });
         const diagnostic = (err as { diagnostic?: string }).diagnostic ?? String(err);
-        const follow = await rpc.followUp(
+        // agent_settled 后 pi 已空闲：follow_up 只会排队、不会自动开新 run（实测 disposition=queued），
+        // 所以回灌必须用 prompt 直接发起新一轮
+        const follow = await rpc.prompt(
           `独立构建或发布验收未通过。请根据下面的诊断修复，保持现有设计与其它功能不变，然后在 /workspace/site 执行 npm run build 确认成功：\n${diagnostic.slice(0, 3500)}`,
         );
         if (!follow.success) throw err;

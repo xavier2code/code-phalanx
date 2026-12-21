@@ -36,7 +36,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
 | 发布前三道检查 | `agent_settled{aborted:false}` ≠ 成功：最后一条 assistant `stopReason=error` → `failed/agent_error`；没有任何响应 → `no_response`；`site/` 内容指纹（排除 node_modules/dist）未变 → `no_changes`。防止把未改动的模板占位页当成成功版本发布 |
-| 构建门禁与失败回灌 | 独立 `npm run build` 后执行 `site-gate.ts`：无外部 URL / 网络请求、无路径路由、中文 lang 与文案、至少一个交互、`base:"./"` 与 build 脚本未被改。构建或门禁失败时把结构化诊断 `followUp` 回灌同一 pi 会话，最多两轮修复（共 3 次尝试），仍失败才落 `build_failed` / `gate_failed`；修复期间状态回到 `running`，超时/预算/取消全程有效 |
+| 构建门禁与失败回灌 | 独立 `npm run build` 后执行 `site-gate.ts`：无外部 URL / 网络请求、无路径路由、中文 lang 与文案、至少一个交互、`base:"./"` 与 build 脚本未被改。构建或门禁失败时把结构化诊断用 `prompt` 回灌同一 pi 会话（`agent_settled` 后 `follow_up` 只排队不开新 run），最多两轮修复（共 3 次尝试），仍失败才落 `build_failed` / `gate_failed`；修复期间状态回到 `running`，超时/预算/取消全程有效 |
 | 超时与预算 | 超时、取消、费用、总 token、轮次五道闸，任一触发即 RPC `abort`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token / 轮次闸是必需的 |
 | 启动顺序 | compose：postgres `pg_isready` 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 等 api 健康后才启动，且启动清理带重试 |
 | worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器；并盘点没有 DB 行的孤儿产物（previews / versions / 材料 md / 幽灵项目的 workspace）——产物都是先写盘后写库，崩溃会留孤儿；api 写的 uploads 可能正在落盘，留 10 分钟宽限 |
