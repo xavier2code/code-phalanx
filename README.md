@@ -93,7 +93,11 @@ cd /srv/code-phalanx
 cp .env.example .env && vim .env       # 生成密钥：openssl rand -base64 32 / openssl rand -hex 32
 
 # 2. 构建运行镜像（需要外网拉 npm / pypi，构建耗时主要花在模板 npm install 与 markitdown）
-docker build -t phalanx/pi-runner:local runner
+#    国内（腾讯云）走内网镜像加速约 3~5 分钟；不传 build-arg 则走官方源
+docker build -t phalanx/pi-runner:local \
+  --build-arg APT_MIRROR=mirrors.tencentyun.com \
+  --build-arg PIP_INDEX_URL=https://mirrors.tencentyun.com/pypi/simple \
+  --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com runner
 
 # 3. 构建前端并放到 Caddy 的 /srv/web
 #    可在服务器上：docker run --rm -v "$PWD":/app -w /app node:24-bookworm-slim sh -lc "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2code.site pnpm --filter @phalanx/web build"

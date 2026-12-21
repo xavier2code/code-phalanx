@@ -1,20 +1,34 @@
 # 运行镜像：Pi CLI + markitdown + 预装依赖的站点模板
 FROM node:24-bookworm-slim
 
-RUN apt-get update \
+# 国内构建可选镜像加速（腾讯云内网源）；不传则走官方源。示例：
+#   docker build -t phalanx/pi-runner:local \
+#     --build-arg APT_MIRROR=mirrors.tencentyun.com \
+#     --build-arg PIP_INDEX_URL=https://mirrors.tencentyun.com/pypi/simple \
+#     --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com runner
+# PIP_INDEX_URL / NPM_CONFIG_REGISTRY 是 pip / npm 原生识别的环境变量，ARG 在 RUN 内即为环境变量，
+# 不会写进镜像配置；APT 源需要改文件。apt / pip / npm 各自成层，失败或换版本只需重跑那一层。
+ARG APT_MIRROR=
+ARG PIP_INDEX_URL=
+ARG NPM_CONFIG_REGISTRY=
+
+RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
+	&& apt-get update \
 	&& apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
-	&& rm -rf /var/lib/apt/lists/* \
-	&& python3 -m venv /opt/markitdown \
+	&& rm -rf /var/lib/apt/lists/*
+
+RUN python3 -m venv /opt/markitdown \
 	&& /opt/markitdown/bin/pip install --no-cache-dir "markitdown[pdf,docx]" \
-	&& ln -s /opt/markitdown/bin/markitdown /usr/local/bin/markitdown \
-	&& npm install -g @earendil-works/pi-coding-agent@1.10.0 \
+	&& ln -s /opt/markitdown/bin/markitdown /usr/local/bin/markitdown
+
+RUN npm install -g @earendil-works/pi-coding-agent@1.10.0 \
 	&& npm cache clean --force
 
 # 站点模板：镜像构建时就把 node_modules 装好，运行时容器无外网也能构建
 COPY template /opt/site-template
 RUN cd /opt/site-template && npm install --no-audit --no-fund && npm cache clean --force
 
-# APPEND_SYSTEM.md 与 skills，由 worker 拷进每次运行的 agent 目录
+# APPEND_SYSTEM.md 与 skills / 守卫扩展，由 worker 引用（-e）或拷进每次运行的 agent 目录
 COPY resources /opt/pi-resources
 
 # uid 1000 与 worker 里的 RUNNER_UID 保持一致
