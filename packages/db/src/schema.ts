@@ -173,6 +173,8 @@ export const materials = pgTable(
     mdKey: text("md_key"),
     status: text("status").notNull().default("pending"),
     error: text("error"),
+    /** DLP 命中明细 [{id,label,severity,count}]；转换时已脱敏，原件不动 */
+    dlpHits: jsonb("dlp_hits").$type<Array<{ id: string; label: string; severity: string; count: number }>>(),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

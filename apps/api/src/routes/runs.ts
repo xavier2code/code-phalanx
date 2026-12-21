@@ -11,6 +11,8 @@ import { requireUser } from "../auth";
 import { db } from "../db";
 import { loadVisibleProject, loadVisibleRun } from "../lib/access";
 import { HttpError } from "../lib/errors";
+// DLP 规则的唯一来源（与守卫、材料转换同一份）
+import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -33,6 +35,16 @@ export async function runRoutes(app: FastifyInstance) {
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     const project = await loadVisibleProject(user, projectId);
     const body = createBody.parse(req.body);
+
+    // 入口 DLP：提示词里的高危密钥形态直接拒绝（它会原样进模型上下文；与 Mobius 对任务文本的 terminate 语义一致）
+    const promptHits = dlpScan(body.prompt, "high");
+    if (promptHits.length > 0) {
+      throw new HttpError(
+        400,
+        "prompt_contains_secret",
+        `提示词中疑似包含密钥（${promptHits.map((h) => h.label).join("、")}），请移除后再试`,
+      );
+    }
 
     const credential = await loadDefaultCredential(user.id);
     if (!credential) {

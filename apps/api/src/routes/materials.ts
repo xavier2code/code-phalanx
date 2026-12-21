@@ -50,6 +50,7 @@ export async function materialRoutes(app: FastifyInstance) {
         sizeBytes: materials.sizeBytes,
         status: materials.status,
         error: materials.error,
+        dlpHits: materials.dlpHits,
         createdAt: materials.createdAt,
       })
       .from(materials)

@@ -62,7 +62,7 @@ erDiagram
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。 |
-| `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → 写 `materials/<project_id>/<id>.md` 并置 `ready`。 |
+| `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
 ### 运行、版本、事件
 
@@ -167,10 +167,10 @@ data/
 | `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
 | `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
 | `POST /api/settings/credentials/:id/test` | 已实现 | 解密 Key 后按协议类型（anthropic-messages / openai-responses / openai-completions / google-generative-ai）发一次 `ping` 最小请求（20s 超时，401/403/404/429/5xx 归一为中文提示），结果写回 `last_test_status / last_test_error / last_tested_at` 并返回 `{ ok, error, latencyMs, model }`；模型取 `defaultModel`，没有则退到预设推荐模型 |
-| `GET /api/projects/:id/materials` | 已实现 | 材料列表 |
+| `GET /api/projects/:id/materials` | 已实现 | 材料列表（含 `dlpHits`） |
 | `POST /api/projects/:id/materials` | 已实现 | multipart 单文件（字段名 `file`）：校验扩展名（docx/md/pdf）、20MB 大小、每项目 10 份上限 → 流式落盘并同步算 sha256 到 `storage/uploads/<pid>/<mid>/original.<ext>` → 插入 `materials(status=pending)` 入队，worker 轮询转换 |
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
-| `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
+| `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |

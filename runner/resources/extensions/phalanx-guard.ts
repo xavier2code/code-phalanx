@@ -5,7 +5,8 @@
  *   1. 路径保护：read/write/edit 不得触碰运行目录 .pi-run/**（含解密后的模型 Key）
  *      与 .pi-sessions/**；写入只允许 <workspace>/site/** 与 /tmp/**（inputs/ 只读）。
  *   2. bash 拦截：引用受保护目录、联网/外带工具、下载安装类命令一律 block。
- *   3. DLP：写文件内容含密钥形态 → block；工具输出含密钥形态 → 脱敏后再回灌模型。
+ *   3. DLP：写文件内容含高危密钥形态 → block（中危只记）；工具输出含密钥形态 → 脱敏后再回灌模型。
+ *      规则在 ./dlp-rules.ts（与 worker 的材料脱敏、api 的提示词扫描同一份）。
  *
  * 这是纵深防御的一层，不是安全边界：真正的出站限制要靠容器网络白名单。
  * 所有拦截与脱敏经 pi.appendEntry 落进会话 JSONL（不进模型上下文）。
@@ -14,56 +15,7 @@
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-
-// ---------- DLP 规则（移植自 Mobius packages/agent-core/src/mobius_agent_core/sensitive.py）----------
-
-type Severity = "high" | "medium";
-
-interface DlpRule {
-  id: string;
-  severity: Severity;
-  /** 单次匹配用（test）；始终不带 g，避免 lastIndex 状态 */
-  re: RegExp;
-  /** 全量替换用（replace） */
-  reAll: RegExp;
-}
-
-function rule(id: string, source: string, flags = "", severity: Severity = "high"): DlpRule {
-  return { id, severity, re: new RegExp(source, flags), reAll: new RegExp(source, `${flags}g`) };
-}
-
-const DLP_RULES: DlpRule[] = [
-  rule("openai-key", "sk-[A-Za-z0-9][A-Za-z0-9-]{19,}"),
-  rule("aws-access-key", "AKIA[0-9A-Z]{16}"),
-  rule("github-token", "gh[pousr]_[A-Za-z0-9]{36,}"),
-  rule("private-key", "-----BEGIN (?:RSA |EC |OPENSSH |DSA )?PRIVATE KEY-----"),
-  rule("db-conn-string", "(?:postgres(?:ql)?|mysql|mongodb(?:\\+srv)?|redis|amqp)://[^\\s:@/]+:[^\\s@/]+@"),
-  rule("jwt-token", "eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{5,}"),
-  // medium：演示站里的模拟登录表单可能合理出现，写入只记不拦，输出照常脱敏
-  rule("password-assign", "(?:password|passwd|secret|api_key|apikey|access_token)\\s*[:=]\\s*[\"'][^\"']{8,}[\"']", "i", "medium"),
-  rule("bearer-token", "Bearer\\s+[A-Za-z0-9_\\-.=]{20,}", "", "medium"),
-];
-
-function dlpHitIds(text: string, minSeverity: Severity): string[] {
-  const ids: string[] = [];
-  for (const r of DLP_RULES) {
-    if (minSeverity === "high" && r.severity !== "high") continue;
-    if (r.re.test(text)) ids.push(r.id);
-  }
-  return ids;
-}
-
-function dlpRedact(text: string): { text: string; hits: string[] } {
-  const hits: string[] = [];
-  let out = text;
-  for (const r of DLP_RULES) {
-    out = out.replace(r.reAll, () => {
-      hits.push(r.id);
-      return `[REDACTED:${r.id}]`;
-    });
-  }
-  return { text: out, hits };
-}
+import { dlpRedact, dlpScan } from "./dlp-rules.ts";
 
 // ---------- 路径规则 ----------
 
@@ -193,17 +145,17 @@ async function checkToolCall(
       }
       // 2) 入口 DLP：写入内容含高危密钥形态 → block；中危只记
       const content = collectStrings(input).join("\n");
-      const high = dlpHitIds(content, "high");
+      const high = dlpScan(content, "high");
       if (high.length > 0) {
         return {
-          ruleId: `dlp-${high[0]}`,
-          reason: `内容疑似包含密钥（${high.join(", ")}），请改用占位符或示例数据。`,
-          detail: high.join(","),
+          ruleId: `dlp-${high[0]!.id}`,
+          reason: `内容疑似包含密钥（${high.map((h) => h.label).join("、")}），请改用占位符或示例数据。`,
+          detail: high.map((h) => h.id).join(","),
         };
       }
-      const medium = dlpHitIds(content, "medium");
-      if (medium.length > 0) {
-        return { ruleId: "dlp-observe", reason: "", detail: medium.join(",") };
+      const mediumOnly = dlpScan(content).filter((h) => h.severity === "medium");
+      if (mediumOnly.length > 0) {
+        return { ruleId: "dlp-observe", reason: "", detail: mediumOnly.map((h) => h.id).join(",") };
       }
     }
   }
@@ -243,7 +195,7 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       const r = dlpRedact(block.text);
       if (r.hits.length > 0) {
         changed = true;
-        for (const h of r.hits) hits.add(h);
+        for (const h of r.hits) hits.add(h.id);
       }
       return { type: "text" as const, text: r.text };
     });

@@ -35,7 +35,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 2. **`agent_settled{aborted:false}` 不等于成功**。provider 失败、模型只回文字、被守卫全部拦掉，都会正常 settle。发布前必须过三道检查：最后一条 assistant 的 `stopReason`、是否有响应、`site/` 内容指纹是否变化（`executor.ts`）。不要为了"提高成功率"绕过它们。
 3. **pi 早退是常态路径**。`PiRpc` 监听了 `stdin` 的 `error` 与 `stdout` 的 `end`，并在流关闭时拒绝所有 pending 命令、resolve `closed`。调用方必须让 `agent_settled` 与 `rpc.closed` 竞速，不能只等 settled。不要在没有 error 监听的情况下向 `child.stdin` 写数据——会以未捕获异常拖垮整个 worker。
 4. **RPC 分帧只按 `\n`**，不要用 `readline`（它把 U+2028/U+2029 也当行边界）。命令带 `id`，按 `id` 关联响应；`prompt` 的 response 只代表受理。
-5. **守卫扩展（`runner/resources/extensions/phalanx-guard.ts`）在容器里由 pi 的 jiti 运行时编译**，不在 `tsc` 范围内。只能 import `@earendil-works/pi-coding-agent`（类型）、`@earendil-works/pi-ai` 和 Node 内置模块；没有 `node_modules`。它只做纵深防御，不假设自己是安全边界（出站白名单仍是 TODO）。拦截与脱敏必须 `pi.appendEntry("phalanx.audit", …)` 留痕；无 UI 时一律 fail closed。
+5. **守卫扩展（`runner/resources/extensions/phalanx-guard.ts`）在容器里由 pi 的 jiti 运行时编译**，不在 `tsc` 范围内。只能 import `@earendil-works/pi-coding-agent`（类型）、`@earendil-works/pi-ai`、Node 内置模块和 `/opt/pi-resources` 下的同级文件（import 要带 `.ts` 后缀）；没有 `node_modules`。它只做纵深防御，不假设自己是安全边界（出站白名单仍是 TODO）。拦截与脱敏必须 `pi.appendEntry("phalanx.audit", …)` 留痕；无 UI 时一律 fail closed。
 6. **解密后的模型 Key 只存在于 `.pi-run/agent/`**。它必须在本轮 `finally` 删除、worker 启动时兜底清理；守卫拦截对该目录的一切读写；不要把它写进日志、事件、审计条目或错误信息。
 7. **自定义端点的 `cost` 为 0**，费用熔断对它无效。预算必须有 token 与轮次两道独立于单价的闸（`RUN_MAX_TOKENS` / `RUN_MAX_TURNS`）。
 8. **compose 启动顺序是契约**：postgres 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 依赖迁移先完成，不要改回 `depends_on: [postgres]`。
@@ -46,6 +46,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
 14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
 15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
+16. **DLP 规则只在 `runner/resources/extensions/dlp-rules.ts` 改**（纯 RegExp，不 import 任何 Node/浏览器 API）。守卫（写入拦截 / 工具输出脱敏）、worker（markitdown 材料脱敏后落盘，命中存 `materials.dlp_hits`）、api（提示词含高危密钥 → 400）三处共用这一份；worker / api 通过相对路径 import 它。`test:unit` 里的 `dlp.test.ts` 守住语义。
 
 ## 代码约定
 

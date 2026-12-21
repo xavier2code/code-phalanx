@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "test:it": "tsx test/pi-rpc.it.ts",
-    "test:unit": "tsx test/hardening.test.ts",
+    "test:unit": "tsx test/hardening.test.ts && tsx test/dlp.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

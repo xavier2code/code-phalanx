@@ -247,14 +247,26 @@ export default function ProjectDetail() {
             ) : (
               <ul className="space-y-2 text-sm">
                 {materials.data?.materials.map((m) => (
-                  <li key={m.id} className="flex items-center gap-2">
+                  <li key={m.id} className="flex items-start gap-2">
                     <input
                       type="checkbox"
                       disabled={m.status !== "ready"}
                       checked={selected.has(m.id)}
                       onChange={() => toggleMaterial(m.id)}
+                      className="mt-0.5"
                     />
-                    <span className="flex-1 truncate">{m.filename}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{m.filename}</span>
+                      {m.dlpHits && m.dlpHits.length > 0 && (
+                        <span
+                          className="mt-0.5 block text-xs text-amber-700"
+                          title="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面"
+                        >
+                          ⚠ 已脱敏 {m.dlpHits.reduce((n, h) => n + h.count, 0)} 处疑似密钥：
+                          {m.dlpHits.map((h) => `${h.label}×${h.count}`).join("、")}
+                        </span>
+                      )}
+                    </span>
                     <span className="text-xs text-slate-400">
                       {m.status === "ready" ? "已解析" : m.status === "failed" ? "解析失败" : "解析中"}
                     </span>
