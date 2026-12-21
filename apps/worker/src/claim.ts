@@ -1,5 +1,33 @@
+import { execFile } from "node:child_process";
+import { access, readdir, rm } from "node:fs/promises";
+import path from "node:path";
+import { promisify } from "node:util";
 import { pool } from "./db";
+import { workspacesDir } from "./paths";
 import type { RunRow } from "./workspace";
+
+const execFileAsync = promisify(execFile);
+
+export interface RestartCleanup {
+  staleRuns: number;
+  staleMaterials: number;
+  agentDirs: number;
+  containers: number;
+}
+
+/**
+ * worker 启动时清理上次进程被杀/崩溃后的残留：
+ * - runs / materials 的中间态 → 标失败（单 worker 部署，启动时不可能有本进程的在途任务）
+ * - 残留的 .pi-run/agent 目录 → 删除（里面有解密后的模型 Key，不能留盘）
+ * - 残留的 phalanx-run-* 容器 → 强删（pi 容器不随 worker 退出）
+ */
+export async function cleanupAfterRestart(): Promise<RestartCleanup> {
+  const staleRuns = await resetStaleRuns();
+  const staleMaterials = await resetStaleMaterials();
+  const agentDirs = await removeStaleAgentDirs();
+  const containers = await removeStaleContainers();
+  return { staleRuns, staleMaterials, agentDirs, containers };
+}
 
 export async function resetStaleRuns(): Promise<number> {
   // 单 worker 部署：启动时把上次进程遗留的未结束运行标记失败。
@@ -11,6 +39,58 @@ export async function resetStaleRuns(): Promise<number> {
       WHERE status IN ('preparing', 'running', 'publishing')`,
   );
   return rowCount ?? 0;
+}
+
+async function resetStaleMaterials(): Promise<number> {
+  // markitdown 转换中途 worker 死掉，材料会永远卡在 converting
+  const { rowCount } = await pool.query(
+    `UPDATE materials
+        SET status = 'failed', error = 'worker 重启导致转换中断，请重新上传', updated_at = now()
+      WHERE status = 'converting'`,
+  );
+  return rowCount ?? 0;
+}
+
+async function removeStaleAgentDirs(): Promise<number> {
+  let removed = 0;
+  let entries;
+  try {
+    entries = await readdir(workspacesDir, { withFileTypes: true });
+  } catch {
+    return 0; // workspaces 目录还不存在
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory()) continue;
+    const dir = path.join(workspacesDir, entry.name, ".pi-run");
+    try {
+      await access(dir);
+    } catch {
+      continue;
+    }
+    await rm(dir, { recursive: true, force: true });
+    removed += 1;
+  }
+  return removed;
+}
+
+async function removeStaleContainers(): Promise<number> {
+  try {
+    const { stdout } = await execFileAsync(
+      "docker",
+      ["ps", "-aq", "--filter", "name=^phalanx-run-"],
+      { timeout: 15_000 },
+    );
+    const ids = String(stdout)
+      .split("\n")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (ids.length === 0) return 0;
+    await execFileAsync("docker", ["rm", "-f", ...ids], { timeout: 30_000 });
+    return ids.length;
+  } catch (err) {
+    console.warn("[worker] stale container cleanup skipped:", (err as Error).message);
+    return 0;
+  }
 }
 
 export async function claimNextRun(workerId: string): Promise<RunRow | null> {

@@ -86,6 +86,18 @@ export class PiEventNormalizer {
   onSettled?: (info: { aborted: boolean }) => void;
   private currentStage: StageKey | null = null;
 
+  /**
+   * 最后一条 assistant 消息的 stopReason（stop | toolUse | length | error | aborted）。
+   * provider 失败时 pi 自动重试耗尽后仍会 agent_settled{aborted:false}，
+   * 只看 aborted 会把「模型调用失败」当成「生成完成」去发布空模板——必须看这里。
+   * null = 本次运行没有任何模型响应。
+   */
+  lastStopReason: string | null = null;
+  /** stopReason === "error" 时 pi 给出的 provider 错误文本 */
+  lastErrorMessage: string | null = null;
+  /** 成功执行的 write / edit 次数（不含被拦截或失败的调用）；为 0 说明没有文件被改动 */
+  writeEditCount = 0;
+
   constructor(private recorder: RunRecorder) {}
 
   async handle(record: Record<string, any>): Promise<void> {
@@ -113,6 +125,9 @@ export class PiEventNormalizer {
         break;
       }
       case "tool_execution_end": {
+        if (!record.isError && (record.toolName === "write" || record.toolName === "edit")) {
+          this.writeEditCount += 1;
+        }
         if (record.isError) {
           await this.recorder.append("tool_activity", {
             tool: String(record.toolName ?? "tool"),
@@ -125,13 +140,18 @@ export class PiEventNormalizer {
       }
       case "message_end": {
         const msg = record.message;
-        const u = msg?.usage;
-        if (msg?.role === "assistant" && u) {
-          this.usage.inputTokens += u.input ?? 0;
-          this.usage.outputTokens += u.output ?? 0;
-          this.usage.cacheReadTokens += u.cacheRead ?? 0;
-          this.usage.cacheWriteTokens += u.cacheWrite ?? 0;
-          this.usage.costUsd += u.cost?.total ?? 0;
+        if (msg?.role === "assistant") {
+          // 取「最后一条」：失败后的自动重试若成功，会被后续正常的 message_end 覆盖
+          this.lastStopReason = typeof msg.stopReason === "string" ? msg.stopReason : null;
+          this.lastErrorMessage = typeof msg.errorMessage === "string" ? msg.errorMessage : null;
+          const u = msg.usage;
+          if (u) {
+            this.usage.inputTokens += u.input ?? 0;
+            this.usage.outputTokens += u.output ?? 0;
+            this.usage.cacheReadTokens += u.cacheRead ?? 0;
+            this.usage.cacheWriteTokens += u.cacheWrite ?? 0;
+            this.usage.costUsd += u.cost?.total ?? 0;
+          }
         }
         break;
       }

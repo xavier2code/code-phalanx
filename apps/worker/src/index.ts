@@ -1,4 +1,4 @@
-import { claimNextRun, resetStaleRuns } from "./claim";
+import { claimNextRun, cleanupAfterRestart } from "./claim";
 import { convertOnePendingMaterial } from "./convert";
 import { pool } from "./db";
 import { env } from "./env";
@@ -9,7 +9,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 let running = 0;
 let stopping = false;
 
-async function tick(): Promise<void> {
+async function tick(): Promise<boolean> {
   if (await convertOnePendingMaterial()) return true;
 
   if (running < env.WORKER_CONCURRENCY) {
@@ -29,8 +29,12 @@ async function tick(): Promise<void> {
 }
 
 async function main(): Promise<void> {
-  const stale = await resetStaleRuns();
-  console.log(`[worker] started id=${env.WORKER_ID} concurrency=${env.WORKER_CONCURRENCY} staleReset=${stale}`);
+  const cleaned = await cleanupAfterRestart();
+  console.log(
+    `[worker] started id=${env.WORKER_ID} concurrency=${env.WORKER_CONCURRENCY}` +
+      ` staleRuns=${cleaned.staleRuns} staleMaterials=${cleaned.staleMaterials}` +
+      ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}`,
+  );
 
   const shutdown = (signal: string) => {
     if (stopping) return;

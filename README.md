@@ -60,7 +60,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │       └── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
 │   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + 模板依赖
-│   ├── resources/                    # APPEND_SYSTEM.md 与 skills/build-site/SKILL.md
+│   ├── resources/                    # APPEND_SYSTEM.md、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫：路径保护/bash 拦截/DLP）
 │   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
 └── docs/database.md
 ```

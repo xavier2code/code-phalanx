@@ -17,6 +17,9 @@ import {
   type RunRow,
 } from "./workspace";
 
+/** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
+const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
+
 async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
   const { rows } = await pool.query<{ id: string; filename: string; md_key: string }>(
     `SELECT id, filename, md_key FROM materials
@@ -124,6 +127,8 @@ export async function executeRun(run: RunRow): Promise<void> {
       "--model",
       run.model,
       ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
+      "-e",
+      GUARD_EXTENSION,
       "--no-approve",
     ];
     const proc = startPiContainer({
@@ -132,6 +137,12 @@ export async function executeRun(run: RunRow): Promise<void> {
       piArgs,
     });
     child = proc.child;
+
+    // pi 提前退出时记下退出信息，供 rpc.closed 路径拼错误详情
+    let exitInfo = "";
+    child.on("exit", (code, signal) => {
+      exitInfo = `pi exited code=${code ?? "?"} signal=${signal ?? "-"}`;
+    });
 
     child.stderr.on("data", (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4000);
@@ -188,7 +199,16 @@ export async function executeRun(run: RunRow): Promise<void> {
       });
     }
 
-    const outcome = await settled;
+    // pi 早退（启动失败 / 容器被杀）时 settled 永不 resolve：与 rpc.closed 竞速，
+    // 快速落 failed 而不是等满 RUN_TIMEOUT_SEC
+    const outcome = await Promise.race([
+      settled,
+      rpc.closed.then(() => {
+        throw Object.assign(new Error(`Pi 进程在完成前退出${exitInfo ? `（${exitInfo}）` : ""}`), {
+          code: "pi_exited",
+        });
+      }),
+    ]);
     clearTimers();
     await persistUsage(run.id, normalizer.usage);
 
@@ -217,6 +237,40 @@ export async function executeRun(run: RunRow): Promise<void> {
     if (outcome.aborted) {
       await finalizeRun(run.id, "failed", { errorCode: "aborted", errorMessage: "生成被中止" });
       await recorder.append("error", { code: "aborted", message: "生成被中止" });
+      await recorder.append("status", { status: "failed" });
+      return;
+    }
+
+    // 发布前三道检查：agent_settled{aborted:false} ≠ 成功。
+    // 否则模型调用失败 / 没干活时，会把未改动的模板占位页当成「成功版本」发布出去。
+    if (normalizer.lastStopReason === "error") {
+      const detail = (normalizer.lastErrorMessage ?? "模型调用失败").slice(0, 1000);
+      await finalizeRun(run.id, "failed", { errorCode: "agent_error", errorMessage: detail });
+      await recorder.append("error", {
+        code: "agent_error",
+        message: `模型调用失败，未生成任何内容：${detail.slice(0, 300)}`,
+      });
+      await recorder.append("status", { status: "failed" });
+      return;
+    }
+    if (normalizer.lastStopReason === null) {
+      await finalizeRun(run.id, "failed", {
+        errorCode: "no_response",
+        errorMessage: "模型没有返回任何响应",
+      });
+      await recorder.append("error", { code: "no_response", message: "模型没有返回任何响应" });
+      await recorder.append("status", { status: "failed" });
+      return;
+    }
+    if (normalizer.writeEditCount === 0) {
+      await finalizeRun(run.id, "failed", {
+        errorCode: "no_changes",
+        errorMessage: "模型没有修改任何文件",
+      });
+      await recorder.append("error", {
+        code: "no_changes",
+        message: "模型没有修改任何文件，未产生新版本；请调整提示词或检查模型配置后重试",
+      });
       await recorder.append("status", { status: "failed" });
       return;
     }
