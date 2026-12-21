@@ -6,7 +6,7 @@ import { apiFetch, errorMessage } from "../lib/api";
 import { runFailureAdvice } from "../lib/run-advice";
 import type { Material, Project, Run, Version } from "../lib/types";
 
-const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2code.site").replace(/\/$/, "");
+const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site").replace(/\/$/, "");
 
 const TERMINAL: string[] = ["succeeded", "failed", "canceled", "timed_out"];
 

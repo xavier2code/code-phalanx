@@ -10,10 +10,10 @@
 
 ```text
                 ┌─────────────────────────────── 43.136.46.101 ───────────────────────────────┐
-app.xavier2code.site ──► Caddy :80/:443
+app.xavier2book.site ──► Caddy :80/:443
                           ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
                           └─ 其他      ──► /srv/web (React SPA 构建产物)
-preview.xavier2code.site ► Caddy（独立 CSP，无 cookie 共享）
+preview.xavier2book.site ► Caddy（独立 CSP，无 cookie 共享）
                           └─ /p/<pid>/<vid>/ ──► /srv/previews（只读静态文件）
 
 worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
@@ -31,7 +31,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 凭据安全 | `api_key_enc` 用 AES-256-GCM 加密存库；只在 worker 内存与当次运行的临时 agent 目录出现，`finally` 中立即删除 |
 | 进度展示 | worker 把 Pi 原始事件归一化成面向非技术用户的事件流（阶段、工具动作、文字增量），API 用 SSE 回放，支持 `Last-Event-ID` |
 | 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
-| 预览隔离 | 独立子域名 `preview.xavier2code.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
+| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
 | 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续 |
 | 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
@@ -99,11 +99,11 @@ pnpm dev:web                          # :5173，/api 代理到 :3000
 
 **前提**：4G swap、docker-ce + docker compose（已配腾讯镜像源与日志轮转）、安全组放行 80/443。原有 1111 端口的 zola 不受影响。
 
-**DNS**：`xavier2code.site` 托管在 DNSPod，需要两条 A 记录指向 `43.136.46.101`：主机记录 `app` 与 `preview`（线路默认）。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效，直接问权威服务器、不受缓存影响：
+**DNS**：`xavier2book.site` 托管在 DNSPod，需要两条 A 记录指向 `43.136.46.101`：主机记录 `app` 与 `preview`（线路默认）。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效，直接问权威服务器、不受缓存影响：
 
 ```bash
-dig +short @chimpanzee.dnspod.net app.xavier2code.site      # 应返回 43.136.46.101
-dig +short @chimpanzee.dnspod.net preview.xavier2code.site
+dig +short @chimpanzee.dnspod.net app.xavier2book.site      # 应返回 43.136.46.101
+dig +short @chimpanzee.dnspod.net preview.xavier2book.site
 ```
 
 ```bash
@@ -124,7 +124,7 @@ python3 deploy/smoke_runner.py
 
 # 4. 构建前端并放到 Caddy 的 /srv/web
 docker run --rm -v "$PWD":/app -v pnpm-store:/root/.local/share/pnpm -w /app node:24-bookworm-slim sh -lc \
-  "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2code.site pnpm --filter @phalanx/web build"
+  "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2book.site pnpm --filter @phalanx/web build"
 mkdir -p data/web && cp -r apps/web/dist/. data/web/
 
 # 5. 构建并启动 api / worker。compose 定义了启动顺序：postgres 健康 → api（先迁移再监听）→ worker
@@ -134,7 +134,7 @@ docker compose logs -f api            # 看到 "migrations applied" 与 "Server 
 docker compose logs worker            # 看到 "[worker] started ... staleRuns=0 ..."
 
 # 6. HTTPS：DNS 生效后 Caddy 自动签证书；想立即重试：docker compose restart caddy
-curl -fsS https://app.xavier2code.site/api/health      # {"ok":true}
+curl -fsS https://app.xavier2book.site/api/health      # {"ok":true}
 
 # 7. 生成首个管理员邀请（用浏览器打开输出的链接注册，首个用户自动成为管理员；邀请 7 天有效）
 docker compose exec -T api pnpm --filter @phalanx/api create-invite

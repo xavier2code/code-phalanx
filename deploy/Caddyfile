@@ -1,5 +1,5 @@
 # 平台：SPA + API
-app.xavier2code.site {
+app.xavier2book.site {
 	encode zstd gzip
 
 	handle /api/* {
@@ -20,7 +20,7 @@ app.xavier2code.site {
 }
 
 # 预览：只服务静态产物，与平台不同源；路径 /p/<projectId>/<versionId>/
-preview.xavier2code.site {
+preview.xavier2book.site {
 	header {
 		X-Content-Type-Options nosniff
 		# 生成页面按契约是自包含的：禁止外联脚本/请求，进一步限制被注入后的外带
