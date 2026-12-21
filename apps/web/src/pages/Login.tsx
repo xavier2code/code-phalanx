@@ -1,7 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Lock, Mail } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { errorMessage, signInWithPassword } from "../lib/api";
+import { AuthShell } from "@/components/auth-shell";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { errorMessage, signInWithPassword } from "@/lib/api";
 
 export default function Login() {
   const qc = useQueryClient();
@@ -26,44 +31,54 @@ export default function Login() {
   };
 
   return (
-    <div className="grid min-h-screen place-items-center px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-sm space-y-4 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div>
-          <h1 className="text-xl font-semibold">登录 Code Phalanx</h1>
-          <p className="mt-1 text-sm text-slate-500">用邀请注册的邮箱和密码登录</p>
+    <AuthShell title="登录 Code Phalanx" description="用邀请注册的邮箱和密码登录">
+      <form onSubmit={onSubmit} className="space-y-4">
+        <div className="space-y-1.5">
+          <Label htmlFor="email">邮箱</Label>
+          <div className="relative">
+            <Mail className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+            <Input
+              id="email"
+              type="email"
+              required
+              autoFocus
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              className="pl-8"
+            />
+          </div>
         </div>
-        <label className="block text-sm">
-          <span className="text-slate-600">邮箱</span>
-          <input
-            type="email"
-            required
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-          />
-        </label>
-        <label className="block text-sm">
-          <span className="text-slate-600">密码</span>
-          <input
-            type="password"
-            required
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-          />
-        </label>
-        {login.isError && <p className="text-sm text-red-600">{errorMessage(login.error)}</p>}
-        <button
-          type="submit"
-          disabled={login.isPending}
-          className="w-full rounded-md bg-slate-900 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-        >
+        <div className="space-y-1.5">
+          <Label htmlFor="password">密码</Label>
+          <div className="relative">
+            <Lock className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
+            <Input
+              id="password"
+              type="password"
+              required
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="pl-8"
+            />
+          </div>
+        </div>
+        {login.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            {errorMessage(login.error)}
+          </p>
+        )}
+        <Button type="submit" className="w-full" disabled={login.isPending}>
           {login.isPending ? "登录中…" : "登录"}
-        </button>
-        <p className="text-center text-sm text-slate-500">
-          有邀请链接？<Link to="/register" className="text-slate-900 underline">去注册</Link>
+        </Button>
+        <p className="text-center text-sm text-muted-foreground">
+          有邀请链接？
+          <Link to="/register" className="font-medium text-primary hover:underline">
+            去注册
+          </Link>
         </p>
       </form>
-    </div>
+    </AuthShell>
   );
 }

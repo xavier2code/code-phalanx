@@ -1,31 +1,52 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { previewPath, type RunStatus } from "@phalanx/shared";
+import { previewPath } from "@phalanx/shared";
+import {
+  Download,
+  ExternalLink,
+  Loader2,
+  Square,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { apiFetch, errorMessage } from "../lib/api";
-import { runFailureAdvice } from "../lib/run-advice";
-import type { Material, Project, Run, Version } from "../lib/types";
+import { EmptyState, ErrorState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { ReasonTip } from "@/components/reason-tip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
+import { Textarea } from "@/components/ui/textarea";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { runFailureAdvice } from "@/lib/run-advice";
+import { materialStatusMeta, runStatusMeta } from "@/lib/status";
+import type { Material, Project, Run, Version } from "@/lib/types";
 
-const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site").replace(/\/$/, "");
+const PREVIEW_BASE = (
+  import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
+).replace(/\/$/, "");
 
 const TERMINAL: string[] = ["succeeded", "failed", "canceled", "timed_out"];
-
-const STATUS_TEXT: Record<string, string> = {
-  queued: "排队中",
-  preparing: "准备中",
-  running: "生成中",
-  publishing: "正在发布",
-  succeeded: "已完成",
-  failed: "失败",
-  canceled: "已取消",
-  timed_out: "超时",
-  aborted: "已中止",
-  settled: "生成结束",
-};
-
-function statusLabel(status: string): string {
-  return STATUS_TEXT[status] ?? status;
-}
 
 function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) => void }) {
   const [text, setText] = useState("");
@@ -80,30 +101,48 @@ function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) 
     return () => es.close();
   }, [runId]);
 
+  const st = runStatusMeta(status || "queued");
+
   return (
-    <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-      <div className="flex items-center gap-3 text-sm">
-        <span className="font-medium">{statusLabel(status || "queued")}</span>
-        {stage && <span className="text-slate-500">· {stage.label}</span>}
-      </div>
-      {activity.length > 0 && (
-        <ul className="space-y-1 text-xs text-slate-500">
-          {activity.map((label, i) => (
-            <li key={i}>· {label}</li>
-          ))}
-        </ul>
-      )}
-      {text && (
-        <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md bg-slate-50 p-3 text-xs text-slate-700">
-          {text}
-        </pre>
-      )}
-      {error && (
-        <div className="space-y-1">
-          <p className="text-sm text-red-600">{error.message}</p>
-          <p className="text-xs text-slate-500">{runFailureAdvice(error.code)}</p>
+    <Card className="py-4">
+      <CardContent className="space-y-3">
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <Badge variant={st.variant}>{st.label}</Badge>
+          {stage && <span className="text-muted-foreground">· {stage.label}</span>}
         </div>
-      )}
+        {activity.length > 0 && (
+          <ul className="space-y-1 text-xs text-muted-foreground">
+            {activity.map((label, i) => (
+              <li key={i}>· {label}</li>
+            ))}
+          </ul>
+        )}
+        {text && (
+          <pre className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+            {text}
+          </pre>
+        )}
+        {error && (
+          <div className="space-y-1">
+            <p className="text-sm text-destructive">{error.message}</p>
+            <p className="text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function ListSkeleton({ rows = 2 }: { rows?: number }) {
+  return (
+    <div className="space-y-4">
+      {Array.from({ length: rows }).map((_, i) => (
+        <div key={i} className="space-y-2">
+          <Skeleton className="h-4 w-24" />
+          <Skeleton className="h-3 w-full" />
+          <Skeleton className="h-3 w-1/2" />
+        </div>
+      ))}
     </div>
   );
 }
@@ -175,13 +214,17 @@ export default function ProjectDetail() {
   });
 
   const cancelRun = useMutation({
-    mutationFn: (runId: string) => apiFetch(`/api/runs/${runId}/cancel`, { method: "POST", json: {} }),
+    mutationFn: (runId: string) =>
+      apiFetch(`/api/runs/${runId}/cancel`, { method: "POST", json: {} }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["runs", id] }),
   });
 
   const activate = useMutation({
     mutationFn: (versionId: string) =>
-      apiFetch(`/api/projects/${id}/versions/${versionId}/activate`, { method: "POST", json: {} }),
+      apiFetch(`/api/projects/${id}/versions/${versionId}/activate`, {
+        method: "POST",
+        json: {},
+      }),
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["project", id] });
       void qc.invalidateQueries({ queryKey: ["versions", id] });
@@ -232,69 +275,146 @@ export default function ProjectDetail() {
     });
   };
 
-  if (project.isLoading) return <p className="text-sm text-slate-500">加载中…</p>;
-  if (project.isError) return <p className="text-sm text-red-600">{errorMessage(project.error)}</p>;
+  if (project.isLoading) {
+    return (
+      <div className="space-y-5">
+        <div className="space-y-2">
+          <Skeleton className="h-7 w-56" />
+          <Skeleton className="h-4 w-80 max-w-full" />
+        </div>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Skeleton className="h-56 rounded-xl" />
+          <Skeleton className="h-56 rounded-xl" />
+        </div>
+        <Skeleton className="h-40 rounded-xl" />
+      </div>
+    );
+  }
+  if (project.isError) {
+    return (
+      <Card>
+        <ErrorState
+          message={errorMessage(project.error)}
+          onRetry={() => void project.refetch()}
+        />
+      </Card>
+    );
+  }
   if (!project.data) return null;
   const p = project.data.project;
+  const currentVersion = versions.data?.versions.find((v) => v.id === p.currentVersionId);
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold">{p.name}</h1>
-        {p.goal && <p className="mt-1 text-sm text-slate-500">{p.goal}</p>}
-      </div>
+    <div className="space-y-5">
+      <PageHeader title={p.name} description={p.goal || undefined} />
 
-      <section className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-3">
-          <h2 className="font-medium">材料</h2>
-          <div className="rounded-xl border border-slate-200 bg-white p-4">
-            {(materials.data?.materials.length ?? 0) === 0 ? (
-              <p className="text-sm text-slate-500">暂无材料（支持 .docx / .md / .pdf）</p>
-            ) : (
-              <ul className="space-y-2 text-sm">
-                {materials.data?.materials.map((m) => (
-                  <li key={m.id} className="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      disabled={m.status !== "ready"}
-                      checked={selected.has(m.id)}
-                      onChange={() => toggleMaterial(m.id)}
-                      className="mt-0.5"
-                    />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate">{m.filename}</span>
-                      {m.dlpHits && m.dlpHits.length > 0 && (
-                        <span
-                          className="mt-0.5 block text-xs text-amber-700"
-                          title="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面"
-                        >
-                          ⚠ 已脱敏 {m.dlpHits.reduce((n, h) => n + h.count, 0)} 处疑似密钥：
-                          {m.dlpHits.map((h) => `${h.label}×${h.count}`).join("、")}
-                        </span>
-                      )}
-                    </span>
-                    <span className="text-xs text-slate-400">
-                      {m.status === "ready" ? "已解析" : m.status === "failed" ? "解析失败" : "解析中"}
-                    </span>
-                    <button
-                      onClick={() => {
-                        if (window.confirm(`确定删除材料「${m.filename}」？`)) {
-                          removeMaterial.mutate(m.id);
-                        }
-                      }}
-                      disabled={m.status === "converting" || removeMaterial.isPending}
-                      className="text-xs text-slate-400 hover:text-red-600 disabled:opacity-40"
+      <section className="grid items-start gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">材料</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {materials.isLoading && <ListSkeleton />}
+            {materials.isError && (
+              <ErrorState
+                className="py-8"
+                message={errorMessage(materials.error)}
+                onRetry={() => void materials.refetch()}
+              />
+            )}
+            {materials.data && materials.data.materials.length === 0 && (
+              <EmptyState
+                className="py-6"
+                title="暂无材料"
+                description="支持 .docx / .md / .pdf；不上传材料也可以直接描述需求生成"
+              />
+            )}
+            {materials.data && materials.data.materials.length > 0 && (
+              <ul className="space-y-1">
+                {materials.data.materials.map((m) => {
+                  const st = materialStatusMeta(m.status);
+                  const dlpHitCount =
+                    m.dlpHits?.reduce((n, h) => n + h.count, 0) ?? 0;
+                  const dlpDetail =
+                    m.dlpHits?.map((h) => `${h.label}×${h.count}`).join("、") ?? "";
+                  const busy = m.status === "converting" || removeMaterial.isPending;
+                  const deleteButton = (disabled: boolean) => (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      disabled={disabled}
+                      className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                     >
+                      <Trash2 />
                       删除
-                    </button>
-                  </li>
-                ))}
+                    </Button>
+                  );
+                  return (
+                    <li
+                      key={m.id}
+                      className="flex items-start gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-muted/60"
+                    >
+                      <Checkbox
+                        checked={selected.has(m.id)}
+                        disabled={m.status !== "ready"}
+                        onCheckedChange={() => toggleMaterial(m.id)}
+                        aria-label={`选择材料 ${m.filename}`}
+                        className="mt-0.5"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-medium">{m.filename}</span>
+                          <Badge variant={st.variant}>{st.label}</Badge>
+                        </div>
+                        {m.dlpHits && m.dlpHits.length > 0 && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <ReasonTip reason="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面">
+                              <Badge variant="warning">
+                                <TriangleAlert />
+                                已脱敏 {dlpHitCount} 处疑似密钥
+                              </Badge>
+                            </ReasonTip>
+                            <span className="text-xs text-muted-foreground">{dlpDetail}</span>
+                          </div>
+                        )}
+                      </div>
+                      {m.status === "converting" ? (
+                        <ReasonTip reason="材料正在解析，完成后才能删除">
+                          {deleteButton(true)}
+                        </ReasonTip>
+                      ) : (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>{deleteButton(busy)}</AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>删除材料</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                确定删除材料「{m.filename}」？删除后需要重新上传。
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>取消</AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => removeMaterial.mutate(m.id)}
+                              >
+                                删除
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
-            <div className="mt-3 space-y-2 border-t border-dashed border-slate-200 pt-3">
-              <label className="block text-xs text-slate-500">
+
+            <div className="mt-4 space-y-2 border-t border-border/70 pt-4">
+              <label className="block space-y-1.5 text-xs text-muted-foreground">
                 <span>上传材料（支持 .docx / .md / .pdf，单个不超过 20MB，最多 10 份）</span>
-                <input
+                <Input
                   type="file"
                   accept=".docx,.md,.pdf"
                   disabled={upload.isPending}
@@ -303,164 +423,257 @@ export default function ProjectDetail() {
                     e.target.value = "";
                     if (f) upload.mutate(f);
                   }}
-                  className="mt-1 block w-full text-xs text-slate-600 file:mr-3 file:rounded-md file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:text-white hover:file:bg-slate-800 disabled:opacity-50"
+                  className="cursor-pointer text-xs file:mr-3 file:cursor-pointer file:rounded-md file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-secondary-foreground hover:file:bg-secondary/80"
                 />
               </label>
-              {upload.isPending && <p className="text-xs text-slate-500">上传中…</p>}
-              {upload.isError && <p className="text-xs text-red-600">{errorMessage(upload.error)}</p>}
+              {upload.isPending && (
+                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                  <Loader2 className="size-3.5 animate-spin" />
+                  上传中…
+                </p>
+              )}
+              {upload.isError && (
+                <p role="alert" className="text-xs text-destructive">
+                  {errorMessage(upload.error)}
+                </p>
+              )}
               {removeMaterial.isError && (
-                <p className="text-xs text-red-600">{errorMessage(removeMaterial.error)}</p>
+                <p role="alert" className="text-xs text-destructive">
+                  {errorMessage(removeMaterial.error)}
+                </p>
               )}
             </div>
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        <div className="space-y-3">
-          <h2 className="font-medium">当前版本</h2>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">当前版本</CardTitle>
+          </CardHeader>
+          <CardContent>
             {p.currentVersionId ? (
-              <div className="space-y-2">
-                <p className="text-slate-600">
-                  版本 v{versions.data?.versions.find((v) => v.id === p.currentVersionId)?.versionNo ?? "?"}
-                </p>
-                <a
-                  href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-block rounded-md bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800"
-                >
-                  打开预览
-                </a>
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {currentVersion ? `v${currentVersion.versionNo}` : "…"}
+                  </span>
+                  <Badge>当前</Badge>
+                </div>
+                {currentVersion && (
+                  <p className="text-xs text-muted-foreground">
+                    发布于 {new Date(currentVersion.createdAt).toLocaleString("zh-CN")}
+                  </p>
+                )}
+                <Button asChild variant="outline" size="sm">
+                  <a
+                    href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    <ExternalLink />
+                    打开预览
+                  </a>
+                </Button>
               </div>
             ) : (
-              <p className="text-slate-500">还没有生成过版本</p>
+              <EmptyState
+                className="py-6"
+                title="还没有生成过版本"
+                description="在下方描述你想要的演示，生成完成后即可在这里打开预览"
+              />
             )}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </section>
 
-      <section className="space-y-3">
-        <h2 className="font-medium">生成新版本</h2>
-        <form onSubmit={onSubmitRun} className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
-          <textarea
-            required
-            maxLength={4000}
-            rows={4}
-            value={prompt}
-            onChange={(e) => setPrompt(e.target.value)}
-            placeholder="描述你想要的演示，例如：基于上传的方案文档做一个面向连锁零售客户的会员运营方案演示，突出三个核心卖点"
-            className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-500"
-          />
-          <div className="flex items-center gap-3">
-            <button
-              type="submit"
-              disabled={startRun.isPending || !!liveRun}
-              className="rounded-md bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              {liveRun ? "已有任务进行中" : startRun.isPending ? "提交中…" : "开始生成"}
-            </button>
-            <span className="text-xs text-slate-400">使用「设置」中的默认模型 Key；未勾选材料时使用全部已解析材料</span>
-          </div>
-          {startRun.isError && <p className="text-sm text-red-600">{errorMessage(startRun.error)}</p>}
-        </form>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">生成新版本</CardTitle>
+          <CardDescription>
+            使用「设置」中的默认模型 Key；未勾选材料时使用全部已解析材料
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form onSubmit={onSubmitRun} className="space-y-3">
+            <Textarea
+              required
+              maxLength={4000}
+              rows={4}
+              value={prompt}
+              onChange={(e) => setPrompt(e.target.value)}
+              placeholder="描述你想要的演示，例如：基于上传的方案文档做一个面向连锁零售客户的会员运营方案演示，突出三个核心卖点"
+              aria-label="生成提示词"
+              className="min-h-24"
+            />
+            <div className="flex flex-wrap items-center gap-3">
+              {liveRun ? (
+                <ReasonTip reason="当前已有运行中的任务，完成或取消后才能再次生成">
+                  <Button type="submit" disabled>
+                    <Loader2 className="animate-spin" />
+                    已有任务进行中
+                  </Button>
+                </ReasonTip>
+              ) : (
+                <Button type="submit" disabled={startRun.isPending}>
+                  {startRun.isPending ? "提交中…" : "开始生成"}
+                </Button>
+              )}
+              {startRun.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {errorMessage(startRun.error)}
+                </p>
+              )}
+            </div>
+          </form>
 
-        {trackedRunId && <RunStream key={trackedRunId} runId={trackedRunId} onDone={refreshAll} />}
-        {trackedRunId && (
-          <button
-            onClick={() => cancelRun.mutate(trackedRunId)}
-            className="text-sm text-slate-500 underline hover:text-slate-900"
-          >
-            取消当前运行
-          </button>
-        )}
-        {cancelRun.isError && (
-          <p className="text-xs text-amber-700">{errorMessage(cancelRun.error)}</p>
-        )}
-      </section>
+          {trackedRunId && (
+            <div className="space-y-3">
+              <RunStream key={trackedRunId} runId={trackedRunId} onDone={refreshAll} />
+              <div className="flex flex-wrap items-center gap-3">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => cancelRun.mutate(trackedRunId)}
+                  disabled={cancelRun.isPending}
+                  className="text-muted-foreground hover:text-destructive"
+                >
+                  <Square className="size-3" />
+                  取消当前运行
+                </Button>
+                {cancelRun.isError && (
+                  <p className="text-xs text-destructive">{errorMessage(cancelRun.error)}</p>
+                )}
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
-      <section className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-3">
-          <h2 className="font-medium">版本历史</h2>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            {(versions.data?.versions.length ?? 0) === 0 ? (
-              <p className="text-slate-500">暂无版本</p>
+      <section className="grid items-start gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">版本历史</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {versions.isLoading ? (
+              <ListSkeleton />
+            ) : versions.isError ? (
+              <ErrorState
+                className="py-8"
+                message={errorMessage(versions.error)}
+                onRetry={() => void versions.refetch()}
+              />
+            ) : (versions.data?.versions.length ?? 0) === 0 ? (
+              <EmptyState
+                className="py-8"
+                title="暂无版本"
+                description="成功生成一次后，版本会出现在这里"
+              />
             ) : (
-              <ul className="space-y-3">
+              <ul className="space-y-4">
                 {versions.data?.versions.map((v) => (
                   <li key={v.id} className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="font-medium">
-                        v{v.versionNo}
-                        {p.currentVersionId === v.id && (
-                          <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700">当前</span>
-                        )}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium tabular-nums">v{v.versionNo}</p>
+                        {p.currentVersionId === v.id && <Badge>当前</Badge>}
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted-foreground">{v.prompt}</p>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        {new Date(v.createdAt).toLocaleString("zh-CN")}
                       </p>
-                      <p className="truncate text-xs text-slate-500">{v.prompt}</p>
-                      <p className="text-xs text-slate-400">{new Date(v.createdAt).toLocaleString("zh-CN")}</p>
                     </div>
-                    <div className="flex shrink-0 gap-2 text-xs">
-                      <a
-                        href={`${PREVIEW_BASE}${previewPath(p.id, v.id)}`}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
-                      >
-                        预览
-                      </a>
-                      <a
-                        href={`/api/projects/${p.id}/versions/${v.id}/source.zip`}
-                        className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
-                      >
-                        源码
-                      </a>
+                    <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
+                      <Button asChild variant="outline" size="xs">
+                        <a
+                          href={`${PREVIEW_BASE}${previewPath(p.id, v.id)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <ExternalLink />
+                          预览
+                        </a>
+                      </Button>
+                      <Button asChild variant="outline" size="xs">
+                        <a href={`/api/projects/${p.id}/versions/${v.id}/source.zip`}>
+                          <Download />
+                          源码
+                        </a>
+                      </Button>
                       {p.currentVersionId !== v.id && (
-                        <button
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          disabled={activate.isPending}
                           onClick={() => activate.mutate(v.id)}
-                          className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
                         >
                           设为当前
-                        </button>
+                        </Button>
                       )}
                     </div>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
 
-        <div className="space-y-3">
-          <h2 className="font-medium">运行记录</h2>
-          <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-            {(runs.data?.runs.length ?? 0) === 0 ? (
-              <p className="text-slate-500">暂无运行记录</p>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">运行记录</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {runs.isLoading ? (
+              <ListSkeleton />
+            ) : runs.isError ? (
+              <ErrorState
+                className="py-8"
+                message={errorMessage(runs.error)}
+                onRetry={() => void runs.refetch()}
+              />
+            ) : (runs.data?.runs.length ?? 0) === 0 ? (
+              <EmptyState
+                className="py-8"
+                title="暂无运行记录"
+                description="每次生成都会在这里留下状态与费用记录"
+              />
             ) : (
-              <ul className="space-y-3">
-                {runs.data?.runs.slice(0, 10).map((r) => (
-                  <li key={r.id} className="space-y-1 border-b border-slate-100 pb-2 last:border-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-medium">{statusLabel(r.status as RunStatus | string)}</span>
-                      <span className="text-xs text-slate-400">
-                        {new Date(r.createdAt).toLocaleString("zh-CN")}
-                      </span>
-                    </div>
-                    <p className="truncate text-xs text-slate-500">{r.prompt}</p>
-                    <p className="text-xs text-slate-400">
-                      {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
-                      {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
-                    </p>
-                    {r.errorMessage && (
-                      <div className="space-y-0.5">
-                        <p className="text-xs text-red-600">{r.errorMessage}</p>
-                        <p className="text-xs text-slate-500">{runFailureAdvice(r.errorCode)}</p>
+              <ul className="space-y-4">
+                {runs.data?.runs.slice(0, 10).map((r) => {
+                  const st = runStatusMeta(r.status);
+                  return (
+                    <li
+                      key={r.id}
+                      className="space-y-1 border-b border-border/70 pb-3 last:border-0 last:pb-0"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <Badge variant={st.variant}>{st.label}</Badge>
+                        <span className="text-xs text-muted-foreground">
+                          {new Date(r.createdAt).toLocaleString("zh-CN")}
+                        </span>
                       </div>
-                    )}
-                  </li>
-                ))}
+                      <p className="truncate text-xs text-muted-foreground">{r.prompt}</p>
+                      <p className="text-xs text-muted-foreground tabular-nums">
+                        {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
+                        {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
+                      </p>
+                      {r.errorMessage && (
+                        <div className="space-y-0.5">
+                          <p className="text-xs text-destructive">{r.errorMessage}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {runFailureAdvice(r.errorCode)}
+                          </p>
+                        </div>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
-          </div>
-        </div>
+          </CardContent>
+        </Card>
       </section>
     </div>
   );

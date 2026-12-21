@@ -1,13 +1,26 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from "react-router-dom";
-import { AuthContext } from "./lib/auth-context";
-import { fetchSession, signOut } from "./lib/api";
-import Admin from "./pages/Admin";
-import Login from "./pages/Login";
-import ProjectDetail from "./pages/ProjectDetail";
-import Projects from "./pages/Projects";
-import Register from "./pages/Register";
-import Settings from "./pages/Settings";
+import { LogOut } from "lucide-react";
+import {
+  NavLink,
+  Navigate,
+  Outlet,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router-dom";
+import { BrandBadge } from "@/components/brand-mark";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { ThemeToggle } from "@/components/theme-toggle";
+import { Button } from "@/components/ui/button";
+import { fetchSession, signOut } from "@/lib/api";
+import { AuthContext } from "@/lib/auth-context";
+import Admin from "@/pages/Admin";
+import Login from "@/pages/Login";
+import ProjectDetail from "@/pages/ProjectDetail";
+import Projects from "@/pages/Projects";
+import Register from "@/pages/Register";
+import Settings from "@/pages/Settings";
 
 function useSession() {
   return useQuery({
@@ -21,7 +34,11 @@ function RequireAuth() {
   const { data, isLoading } = useSession();
   const location = useLocation();
   if (isLoading) {
-    return <div className="grid min-h-screen place-items-center text-slate-500">加载中…</div>;
+    return (
+      <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">
+        加载中…
+      </div>
+    );
   }
   if (!data) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
@@ -37,10 +54,15 @@ function Layout() {
   const { data } = useSession();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `rounded-md px-3 py-1.5 text-sm ${isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"}`;
+    `rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+      isActive
+        ? "bg-primary/10 text-primary"
+        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+    }`;
 
   const handleSignOut = async () => {
     await signOut().catch(() => {});
@@ -49,10 +71,18 @@ function Layout() {
   };
 
   return (
-    <div className="min-h-screen">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-6xl items-center gap-6 px-4">
-          <span className="font-semibold tracking-tight">Code Phalanx</span>
+    <div className="flex min-h-svh flex-col bg-background text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur">
+        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-4 px-4 sm:gap-6">
+          <NavLink
+            to="/"
+            className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
+          >
+            <BrandBadge />
+            <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">
+              Code Phalanx
+            </span>
+          </NavLink>
           <nav className="flex items-center gap-1">
             <NavLink to="/" end className={linkClass}>
               项目
@@ -66,18 +96,37 @@ function Layout() {
               </NavLink>
             )}
           </nav>
-          <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
-            <span>
-              {user?.name}（{user?.email}）
-            </span>
-            <button onClick={handleSignOut} className="rounded-md px-2 py-1 hover:bg-slate-100">
-              退出
-            </button>
+          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <div className="hidden min-w-0 text-right sm:block">
+              <div className="truncate text-xs leading-tight font-medium">{user?.name}</div>
+              <div className="truncate text-[11px] leading-tight text-muted-foreground">
+                {user?.email}
+              </div>
+            </div>
+            <ThemeToggle />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleSignOut}
+              aria-label="退出登录"
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <LogOut />
+              <span className="hidden sm:inline">退出</span>
+            </Button>
           </div>
         </div>
       </header>
-      <main className="mx-auto max-w-6xl px-4 py-8">
-        <Outlet />
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
+        <ErrorBoundary
+          scope="page"
+          resetKey={location.pathname}
+          onReset={() => {
+            void qc.resetQueries();
+          }}
+        >
+          <Outlet />
+        </ErrorBoundary>
       </main>
     </div>
   );

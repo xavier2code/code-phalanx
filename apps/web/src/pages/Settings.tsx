@@ -1,8 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { THINKING_LEVELS, type ProviderPreset } from "@phalanx/shared";
+import { CircleCheck, CircleX, Loader2, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { apiFetch, errorMessage } from "../lib/api";
-import type { Credential } from "../lib/types";
+import { EmptyState, ErrorState } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import { apiFetch, errorMessage } from "@/lib/api";
+import type { Credential } from "@/lib/types";
 
 const API_KIND_LABELS: Record<string, string> = {
   "openai-completions": "OpenAI Chat Completions",
@@ -10,12 +38,17 @@ const API_KIND_LABELS: Record<string, string> = {
   "anthropic-messages": "Anthropic Messages",
 };
 
+const THINKING_DEFAULT = "__model_default__";
+
 export default function Settings() {
   const qc = useQueryClient();
 
   const providers = useQuery({
     queryKey: ["providers"],
-    queryFn: () => apiFetch<{ providers: ProviderPreset[]; allowCustomBaseUrl: boolean }>("/api/settings/providers"),
+    queryFn: () =>
+      apiFetch<{ providers: ProviderPreset[]; allowCustomBaseUrl: boolean }>(
+        "/api/settings/providers",
+      ),
   });
   const credentials = useQuery({
     queryKey: ["credentials"],
@@ -31,7 +64,9 @@ export default function Settings() {
   const [thinkingLevel, setThinkingLevel] = useState("");
   const [makeDefault, setMakeDefault] = useState(true);
   const [testing, setTesting] = useState<Record<string, boolean>>({});
-  const [testResults, setTestResults] = useState<Record<string, { ok: boolean; text: string }>>({});
+  const [testResults, setTestResults] = useState<
+    Record<string, { ok: boolean; text: string }>
+  >({});
 
   const preset = providers.data?.providers.find((p) => p.id === provider);
 
@@ -60,12 +95,14 @@ export default function Settings() {
   });
 
   const remove = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/settings/credentials/${id}`, { method: "DELETE" }),
+    mutationFn: (id: string) =>
+      apiFetch(`/api/settings/credentials/${id}`, { method: "DELETE" }),
     onSuccess: refresh,
   });
 
   const setDefault = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/settings/credentials/${id}/default`, { method: "POST", json: {} }),
+    mutationFn: (id: string) =>
+      apiFetch(`/api/settings/credentials/${id}/default`, { method: "POST", json: {} }),
     onSuccess: refresh,
   });
 
@@ -88,7 +125,8 @@ export default function Settings() {
     onError: (err, id) => {
       setTestResults((prev) => ({ ...prev, [id]: { ok: false, text: errorMessage(err) } }));
     },
-    onSettled: (_data, _err, id) => setTesting((prev) => ({ ...prev, [id]: false })),
+    onSettled: (_data, _err, id) =>
+      setTesting((prev) => ({ ...prev, [id]: false })),
   });
 
   const testResultFor = (c: Credential): { ok: boolean; text: string } | null => {
@@ -109,198 +147,288 @@ export default function Settings() {
     providers.data?.providers.find((p) => p.id === id)?.name ?? id;
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold">模型设置</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。
-        </p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="模型设置"
+        description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
+      />
 
-      <section className="space-y-3">
-        <h2 className="font-medium">已配置的 Key</h2>
-        <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-          {credentials.isLoading && <p className="text-slate-500">加载中…</p>}
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">已配置的 Key</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {credentials.isLoading && (
+            <div className="space-y-4">
+              {[0, 1].map((i) => (
+                <div key={i} className="space-y-2">
+                  <Skeleton className="h-4 w-48" />
+                  <Skeleton className="h-3 w-72 max-w-full" />
+                </div>
+              ))}
+            </div>
+          )}
+          {credentials.isError && (
+            <ErrorState
+              className="py-8"
+              message={errorMessage(credentials.error)}
+              onRetry={() => void credentials.refetch()}
+            />
+          )}
           {credentials.data && credentials.data.credentials.length === 0 && (
-            <p className="text-slate-500">还没有配置模型 Key</p>
+            <EmptyState
+              className="py-8"
+              title="还没有配置模型 Key"
+              description="在下方添加你自己的模型 API Key 后即可开始生成"
+            />
           )}
-          <ul className="space-y-3">
-            {credentials.data?.credentials.map((c) => (
-              <li key={c.id} className="flex flex-wrap items-center gap-3 border-b border-slate-100 pb-3 last:border-0 last:pb-0">
-                <div className="min-w-0 flex-1">
-                  <p className="font-medium">
-                    {providerName(c.provider)}
-                    {c.label ? ` · ${c.label}` : ""}
-                    {c.isDefault && (
-                      <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-xs text-emerald-700">默认</span>
-                    )}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Key 尾号 {c.keyLast4} · 模型 {c.defaultModel || "未指定"} · 思考 {c.thinkingLevel || "默认"}
-                    {c.baseUrl ? ` · ${c.baseUrl}` : ""}
-                  </p>
-                  {(() => {
-                    const r = testResultFor(c);
-                    return r ? (
-                      <p className={`mt-1 break-words text-xs ${r.ok ? "text-emerald-600" : "text-red-600"}`}>
-                        {r.text}
+          {credentials.data && credentials.data.credentials.length > 0 && (
+            <ul className="divide-y divide-border/70">
+              {credentials.data.credentials.map((c) => {
+                const r = testResultFor(c);
+                const name = `${providerName(c.provider)}${c.label ? ` · ${c.label}` : ""}`;
+                return (
+                  <li
+                    key={c.id}
+                    className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm font-medium">{name}</p>
+                        {c.isDefault && <Badge>默认</Badge>}
+                      </div>
+                      <p className="mt-0.5 text-xs text-muted-foreground">
+                        Key 尾号 {c.keyLast4} · 模型 {c.defaultModel || "未指定"} · 思考{" "}
+                        {c.thinkingLevel || "默认"}
+                        {c.baseUrl ? ` · ${c.baseUrl}` : ""}
                       </p>
-                    ) : null;
-                  })()}
-                </div>
-                <div className="flex gap-2 text-xs">
-                  <button
-                    onClick={() => testConnection.mutate(c.id)}
-                    disabled={testing[c.id]}
-                    className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50 disabled:opacity-50"
-                  >
-                    {testing[c.id] ? "测试中…" : "测试连接"}
-                  </button>
-                  {!c.isDefault && (
-                    <button
-                      onClick={() => setDefault.mutate(c.id)}
-                      className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50"
-                    >
-                      设为默认
-                    </button>
-                  )}
-                  <button
-                    onClick={() => remove.mutate(c.id)}
-                    className="rounded border border-slate-300 px-2 py-1 text-red-600 hover:bg-red-50"
-                  >
-                    删除
-                  </button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <h2 className="font-medium">添加 Key</h2>
-        <form onSubmit={onSubmit} className="grid gap-4 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-2">
-          <label className="block">
-            <span className="text-slate-600">模型供应商</span>
-            <select
-              value={provider}
-              onChange={(e) => {
-                setProvider(e.target.value);
-                const next = providers.data?.providers.find((p) => p.id === e.target.value);
-                setDefaultModel(next?.suggestedModels[0] ?? "");
-              }}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-            >
-              {providers.data?.providers.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="block">
-            <span className="text-slate-600">备注名称（可选）</span>
-            <input
-              value={label}
-              maxLength={40}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder="例如：团队账号"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-            />
-          </label>
-
-          {provider === "custom" && (
-            <>
-              <label className="block">
-                <span className="text-slate-600">Base URL</span>
-                <input
-                  required
-                  value={baseUrl}
-                  onChange={(e) => setBaseUrl(e.target.value)}
-                  placeholder="https://api.example.com/v1"
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-                />
-              </label>
-              <label className="block">
-                <span className="text-slate-600">协议类型</span>
-                <select
-                  value={apiKind}
-                  onChange={(e) => setApiKind(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-                >
-                  {Object.entries(API_KIND_LABELS).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </>
+                      {r && (
+                        <p
+                          className={`mt-1 flex items-start gap-1 text-xs ${
+                            r.ok ? "text-foreground" : "text-destructive"
+                          }`}
+                        >
+                          {r.ok ? (
+                            <CircleCheck className="mt-px size-3.5 shrink-0 text-success" />
+                          ) : (
+                            <CircleX className="mt-px size-3.5 shrink-0" />
+                          )}
+                          <span className="break-all">{r.text}</span>
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => testConnection.mutate(c.id)}
+                        disabled={testing[c.id]}
+                      >
+                        {testing[c.id] && <Loader2 className="animate-spin" />}
+                        {testing[c.id] ? "测试中…" : "测试连接"}
+                      </Button>
+                      {!c.isDefault && (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          onClick={() => setDefault.mutate(c.id)}
+                          disabled={setDefault.isPending}
+                        >
+                          设为默认
+                        </Button>
+                      )}
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={remove.isPending}
+                            className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <Trash2 />
+                            删除
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent>
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>删除模型 Key</AlertDialogTitle>
+                            <AlertDialogDescription>
+                              确定删除「{name}」？删除后，使用这个 Key 的后续生成任务将无法运行。
+                            </AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>取消</AlertDialogCancel>
+                            <AlertDialogAction
+                              variant="destructive"
+                              onClick={() => remove.mutate(c.id)}
+                            >
+                              删除
+                            </AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
+        </CardContent>
+      </Card>
 
-          <label className="block">
-            <span className="text-slate-600">API Key</span>
-            <input
-              required
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder={preset?.keyHint || "粘贴你的 API Key"}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-            />
-          </label>
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">添加 Key</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="provider">模型供应商</Label>
+              <Select
+                value={provider}
+                onValueChange={(value) => {
+                  setProvider(value);
+                  const next = providers.data?.providers.find((p) => p.id === value);
+                  setDefaultModel(next?.suggestedModels[0] ?? "");
+                }}
+              >
+                <SelectTrigger
+                  id="provider"
+                  className="w-full"
+                  disabled={providers.isLoading}
+                >
+                  <SelectValue placeholder="选择供应商" />
+                </SelectTrigger>
+                <SelectContent>
+                  {providers.data?.providers.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>
+                      {p.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
 
-          <label className="block">
-            <span className="text-slate-600">默认模型</span>
-            <input
-              required
-              list="model-suggestions"
-              value={defaultModel}
-              onChange={(e) => setDefaultModel(e.target.value)}
-              placeholder="例如：claude-sonnet-4-5"
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-            />
-            <datalist id="model-suggestions">
-              {preset?.suggestedModels.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-          </label>
+            <div className="space-y-1.5">
+              <Label htmlFor="label">备注名称（可选）</Label>
+              <Input
+                id="label"
+                value={label}
+                maxLength={40}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder="例如：团队账号"
+              />
+            </div>
 
-          <label className="block">
-            <span className="text-slate-600">思考强度（可选）</span>
-            <select
-              value={thinkingLevel}
-              onChange={(e) => setThinkingLevel(e.target.value)}
-              className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-            >
-              <option value="">跟随模型默认</option>
-              {THINKING_LEVELS.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </label>
+            {provider === "custom" && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="baseUrl">Base URL</Label>
+                  <Input
+                    id="baseUrl"
+                    required
+                    value={baseUrl}
+                    onChange={(e) => setBaseUrl(e.target.value)}
+                    placeholder="https://api.example.com/v1"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="apiKind">协议类型</Label>
+                  <Select value={apiKind} onValueChange={setApiKind}>
+                    <SelectTrigger id="apiKind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(API_KIND_LABELS).map(([k, v]) => (
+                        <SelectItem key={k} value={k}>
+                          {v}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </>
+            )}
 
-          <label className="flex items-center gap-2 self-end pb-2">
-            <input type="checkbox" checked={makeDefault} onChange={(e) => setMakeDefault(e.target.checked)} />
-            <span className="text-slate-600">设为默认 Key</span>
-          </label>
+            <div className="space-y-1.5">
+              <Label htmlFor="apiKey">API Key</Label>
+              <Input
+                id="apiKey"
+                required
+                type="password"
+                autoComplete="off"
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder={preset?.keyHint || "粘贴你的 API Key"}
+              />
+            </div>
 
-          <div className="flex items-center gap-3 sm:col-span-2">
-            <button
-              type="submit"
-              disabled={create.isPending}
-              className="rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            >
-              {create.isPending ? "保存中…" : "保存 Key"}
-            </button>
-            {create.isError && <p className="text-red-600">{errorMessage(create.error)}</p>}
-          </div>
-        </form>
-      </section>
+            <div className="space-y-1.5">
+              <Label htmlFor="defaultModel">默认模型</Label>
+              <Input
+                id="defaultModel"
+                required
+                list="model-suggestions"
+                value={defaultModel}
+                onChange={(e) => setDefaultModel(e.target.value)}
+                placeholder="例如：claude-sonnet-4-5"
+              />
+              <datalist id="model-suggestions">
+                {preset?.suggestedModels.map((m) => (
+                  <option key={m} value={m} />
+                ))}
+              </datalist>
+            </div>
+
+            <div className="space-y-1.5">
+              <Label htmlFor="thinkingLevel">思考强度（可选）</Label>
+              <Select
+                value={thinkingLevel || THINKING_DEFAULT}
+                onValueChange={(value) =>
+                  setThinkingLevel(value === THINKING_DEFAULT ? "" : value)
+                }
+              >
+                <SelectTrigger id="thinkingLevel" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={THINKING_DEFAULT}>跟随模型默认</SelectItem>
+                  {THINKING_LEVELS.map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {t}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2 self-end pb-2">
+              <Checkbox
+                id="makeDefault"
+                checked={makeDefault}
+                onCheckedChange={(checked) => setMakeDefault(checked === true)}
+              />
+              <Label htmlFor="makeDefault" className="font-normal text-muted-foreground">
+                设为默认 Key
+              </Label>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+              <Button type="submit" disabled={create.isPending}>
+                {create.isPending ? "保存中…" : "保存 Key"}
+              </Button>
+              {create.isError && (
+                <p role="alert" className="text-sm text-destructive">
+                  {errorMessage(create.error)}
+                </p>
+              )}
+            </div>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }

@@ -1,8 +1,46 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CircleCheck, Copy, Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { useAuth } from "../lib/auth-context";
-import { apiFetch, errorMessage } from "../lib/api";
-import type { AdminUsage, AdminUser, Invite } from "../lib/types";
+import { toast } from "sonner";
+import { ErrorState, TableEmptyRow } from "@/components/empty-state";
+import { PageHeader } from "@/components/page-header";
+import { ReasonTip } from "@/components/reason-tip";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import { Skeleton } from "@/components/ui/skeleton";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableRowsSkeleton,
+} from "@/components/ui/table";
+import { apiFetch, errorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { inviteState } from "@/lib/status";
+import type { AdminUsage, AdminUser, Invite } from "@/lib/types";
 
 const fmtNum = (n: number) => n.toLocaleString("en-US");
 const fmtUsd = (n: number) => `$${n.toFixed(4)}`;
@@ -11,13 +49,6 @@ const fmtDuration = (ms: number | null) => {
   if (ms == null) return "—";
   return ms >= 60000 ? `${(ms / 60000).toFixed(1)} 分钟` : `${(ms / 1000).toFixed(1)} 秒`;
 };
-
-function inviteState(invite: Invite): { text: string; className: string } {
-  if (invite.usedAt) return { text: "已使用", className: "text-slate-400" };
-  if (invite.revokedAt) return { text: "已撤销", className: "text-red-500" };
-  if (new Date(invite.expiresAt) <= new Date()) return { text: "已过期", className: "text-amber-600" };
-  return { text: "有效", className: "text-emerald-600" };
-}
 
 export default function Admin() {
   const { user } = useAuth();
@@ -65,13 +96,19 @@ export default function Admin() {
   });
 
   const revoke = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/admin/invites/${id}/revoke`, { method: "POST", json: {} }),
+    mutationFn: (id: string) =>
+      apiFetch(`/api/admin/invites/${id}/revoke`, { method: "POST", json: {} }),
     onSuccess: refresh,
   });
 
   const updateUser = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: { role?: "member" | "admin"; status?: "active" | "disabled" } }) =>
-      apiFetch<{ user: AdminUser }>(`/api/admin/users/${id}`, { method: "PATCH", json: patch }),
+    mutationFn: ({
+      id,
+      patch,
+    }: {
+      id: string;
+      patch: { role?: "member" | "admin"; status?: "active" | "disabled" };
+    }) => apiFetch<{ user: AdminUser }>(`/api/admin/users/${id}`, { method: "PATCH", json: patch }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ["admin-users"] }),
   });
 
@@ -80,307 +117,535 @@ export default function Admin() {
     create.mutate();
   };
 
+  const copyUrl = (url: string) => {
+    if (!navigator.clipboard) {
+      toast.error("复制失败，请手动复制链接");
+      return;
+    }
+    navigator.clipboard
+      .writeText(url)
+      .then(() => toast.success("已复制邀请链接"))
+      .catch(() => toast.error("复制失败，请手动复制链接"));
+  };
+
   if (user.role !== "admin") {
-    return <p className="text-sm text-red-600">需要管理员权限</p>;
+    return (
+      <Card>
+        <ErrorState title="需要管理员权限" message="当前账号不是管理员，无法访问此页面。" />
+      </Card>
+    );
   }
 
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="text-2xl font-semibold">管理</h1>
-        <p className="mt-1 text-sm text-slate-500">发放邀请链接、管理成员、查看用量统计</p>
-      </div>
+    <div className="space-y-5">
+      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计" />
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">创建邀请</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <form
+            onSubmit={onSubmit}
+            className="grid gap-3 sm:grid-cols-[1.2fr_1.2fr_auto_auto]"
+          >
+            <Input
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="限定邮箱（可选）"
+              aria-label="限定邮箱（可选）"
+            />
+            <Input
+              value={note}
+              maxLength={120}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="备注（可选），例如：销售部小王"
+              aria-label="备注（可选）"
+            />
+            <Select
+              value={String(expiresInDays)}
+              onValueChange={(value) => setExpiresInDays(Number(value))}
+            >
+              <SelectTrigger className="w-full sm:w-[132px]" aria-label="有效期">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {[1, 3, 7, 14, 30].map((d) => (
+                  <SelectItem key={d} value={String(d)}>
+                    {d} 天内有效
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Button type="submit" disabled={create.isPending}>
+              <Plus />
+              {create.isPending ? "生成中…" : "生成邀请链接"}
+            </Button>
+            {create.isError && (
+              <p role="alert" className="text-sm text-destructive sm:col-span-4">
+                {errorMessage(create.error)}
+              </p>
+            )}
+          </form>
+
+          {lastUrl && (
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
+              <span className="flex shrink-0 items-center gap-1.5 font-medium">
+                <CircleCheck className="size-4 text-success" />
+                新邀请链接：
+              </span>
+              <code className="min-w-0 flex-1 truncate font-mono text-xs">{lastUrl}</code>
+              <Button type="button" variant="outline" size="xs" onClick={() => copyUrl(lastUrl)}>
+                <Copy />
+                复制
+              </Button>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">邀请记录</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {invites.isLoading && (
+            <Table>
+              <TableBody>
+                <TableRowsSkeleton cols={5} rows={3} />
+              </TableBody>
+            </Table>
+          )}
+          {invites.isError && (
+            <ErrorState
+              className="py-8"
+              message={errorMessage(invites.error)}
+              onRetry={() => void invites.refetch()}
+            />
+          )}
+          {invites.data && (
+            <Table className="min-w-[680px]">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>备注 / 邮箱</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>过期时间</TableHead>
+                  <TableHead>链接</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {invites.data.invites.length === 0 ? (
+                  <TableEmptyRow
+                    cols={5}
+                    title="还没有邀请记录"
+                    description="生成邀请链接后会显示在这里"
+                  />
+                ) : (
+                  invites.data.invites.map((inv) => {
+                    const st = inviteState(inv);
+                    return (
+                      <TableRow key={inv.id}>
+                        <TableCell className="py-2.5">
+                          <p className="text-sm">{inv.note || "—"}</p>
+                          {inv.email && (
+                            <p className="text-xs text-muted-foreground">{inv.email}</p>
+                          )}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={st.variant}>{st.label}</Badge>
+                        </TableCell>
+                        <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                          {new Date(inv.expiresAt).toLocaleString("zh-CN")}
+                        </TableCell>
+                        <TableCell
+                          className="max-w-[220px] truncate font-mono text-xs text-muted-foreground"
+                          title={inv.registerUrl}
+                        >
+                          {inv.registerUrl}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          {st.key === "active" && (
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={revoke.isPending}
+                                  className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                                >
+                                  撤销
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>撤销邀请链接</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    撤销后该链接将立即失效
+                                    {inv.note ? `（${inv.note}）` : ""}，且无法恢复。
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>取消</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    variant="destructive"
+                                    onClick={() => revoke.mutate(inv.id)}
+                                  >
+                                    撤销
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          )}
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          )}
+          {revoke.isError && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {errorMessage(revoke.error)}
+            </p>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">成员</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {users.isLoading && (
+            <Table>
+              <TableBody>
+                <TableRowsSkeleton cols={6} rows={3} />
+              </TableBody>
+            </Table>
+          )}
+          {users.isError && (
+            <ErrorState
+              className="py-8"
+              message={errorMessage(users.error)}
+              onRetry={() => void users.refetch()}
+            />
+          )}
+          {users.data && (
+            <Table className="min-w-[620px]">
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead>姓名</TableHead>
+                  <TableHead>邮箱</TableHead>
+                  <TableHead>角色</TableHead>
+                  <TableHead>状态</TableHead>
+                  <TableHead>注册时间</TableHead>
+                  <TableHead className="text-right">操作</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {users.data.users.length === 0 ? (
+                  <TableEmptyRow cols={6} title="暂无成员" />
+                ) : (
+                  users.data.users.map((u) => {
+                    const isSelf = u.id === user.id;
+                    const isActive = u.status === "active";
+                    const selfReason = isSelf ? "不能修改自己的角色或状态" : undefined;
+                    return (
+                      <TableRow key={u.id}>
+                        <TableCell className="py-2.5 text-sm">{u.name}</TableCell>
+                        <TableCell className="text-sm text-muted-foreground">{u.email}</TableCell>
+                        <TableCell>
+                          <Badge variant={u.role === "admin" ? "info" : "secondary"}>
+                            {u.role === "admin" ? "管理员" : "成员"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={isActive ? "success" : "secondary"}>
+                            {isActive ? "正常" : "已禁用"}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-xs whitespace-nowrap text-muted-foreground">
+                          {new Date(u.createdAt).toLocaleString("zh-CN")}
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-1">
+                            <ReasonTip reason={selfReason}>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="xs"
+                                disabled={isSelf || updateUser.isPending}
+                                onClick={() =>
+                                  updateUser.mutate({
+                                    id: u.id,
+                                    patch: { role: u.role === "admin" ? "member" : "admin" },
+                                  })
+                                }
+                              >
+                                {u.role === "admin" ? "设为成员" : "设为管理员"}
+                              </Button>
+                            </ReasonTip>
+                            {isActive && !isSelf ? (
+                              <AlertDialog>
+                                <AlertDialogTrigger asChild>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="xs"
+                                    disabled={updateUser.isPending}
+                                    className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  >
+                                    禁用
+                                  </Button>
+                                </AlertDialogTrigger>
+                                <AlertDialogContent>
+                                  <AlertDialogHeader>
+                                    <AlertDialogTitle>禁用成员</AlertDialogTitle>
+                                    <AlertDialogDescription>
+                                      禁用后 {u.name}（{u.email}）将无法登录平台，之后可以随时重新启用。
+                                    </AlertDialogDescription>
+                                  </AlertDialogHeader>
+                                  <AlertDialogFooter>
+                                    <AlertDialogCancel>取消</AlertDialogCancel>
+                                    <AlertDialogAction
+                                      variant="destructive"
+                                      onClick={() =>
+                                        updateUser.mutate({ id: u.id, patch: { status: "disabled" } })
+                                      }
+                                    >
+                                      禁用
+                                    </AlertDialogAction>
+                                  </AlertDialogFooter>
+                                </AlertDialogContent>
+                              </AlertDialog>
+                            ) : (
+                              <ReasonTip reason={selfReason}>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="xs"
+                                  disabled={isSelf || updateUser.isPending}
+                                  className={isActive ? "text-muted-foreground" : undefined}
+                                  onClick={() =>
+                                    updateUser.mutate({ id: u.id, patch: { status: "active" } })
+                                  }
+                                >
+                                  {isActive ? "禁用" : "启用"}
+                                </Button>
+                              </ReasonTip>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })
+                )}
+              </TableBody>
+            </Table>
+          )}
+          {updateUser.isError && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {errorMessage(updateUser.error)}
+            </p>
+          )}
+          <p className="mt-3 text-xs text-muted-foreground">不能修改自己的角色或禁用自己</p>
+        </CardContent>
+      </Card>
 
       <section className="space-y-3">
-        <h2 className="font-medium">创建邀请</h2>
-        <form onSubmit={onSubmit} className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 text-sm sm:grid-cols-[1.2fr_1.2fr_auto_auto]">
-          <input
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="限定邮箱（可选）"
-            className="rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-          />
-          <input
-            value={note}
-            maxLength={120}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="备注（可选），例如：销售部小王"
-            className="rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
-          />
-          <select
-            value={expiresInDays}
-            onChange={(e) => setExpiresInDays(Number(e.target.value))}
-            className="rounded-md border border-slate-300 px-3 py-2 outline-none focus:border-slate-500"
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-semibold">用量统计</h2>
+          <Select
+            value={String(usageDays)}
+            onValueChange={(value) => setUsageDays(Number(value))}
           >
-            {[1, 3, 7, 14, 30].map((d) => (
-              <option key={d} value={d}>
-                {d} 天内有效
-              </option>
-            ))}
-          </select>
-          <button
-            type="submit"
-            disabled={create.isPending}
-            className="rounded-md bg-slate-900 px-4 py-2 font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-          >
-            {create.isPending ? "生成中…" : "生成邀请链接"}
-          </button>
-          {create.isError && <p className="text-red-600 sm:col-span-4">{errorMessage(create.error)}</p>}
-        </form>
-        {lastUrl && (
-          <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm">
-            <span className="shrink-0 text-emerald-700">新邀请链接：</span>
-            <code className="min-w-0 flex-1 truncate">{lastUrl}</code>
-            <button
-              onClick={() => void navigator.clipboard.writeText(lastUrl)}
-              className="shrink-0 rounded border border-emerald-300 px-2 py-1 text-emerald-700 hover:bg-emerald-100"
-            >
-              复制
-            </button>
+            <SelectTrigger size="sm" className="w-[120px]" aria-label="统计周期">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {[7, 30, 90, 365].map((d) => (
+                <SelectItem key={d} value={String(d)}>
+                  近 {d} 天
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+
+        {usage.isLoading && (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-28 rounded-xl" />
+              ))}
+            </div>
+            <Skeleton className="h-64 rounded-xl" />
           </div>
         )}
-      </section>
+        {usage.isError && (
+          <Card>
+            <ErrorState
+              message={errorMessage(usage.error)}
+              onRetry={() => void usage.refetch()}
+            />
+          </Card>
+        )}
+        {usage.data &&
+          (() => {
+            const { summary: s, byUser, byDay } = usage.data;
+            const activeDays = byDay.filter((d) => d.runs > 0);
+            const maxCost = Math.max(...activeDays.map((d) => d.costUsd), 0);
+            const maxRuns = Math.max(...activeDays.map((d) => d.runs), 1);
+            return (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                  <Card className="gap-0 py-4">
+                    <CardContent>
+                      <p className="text-xs text-muted-foreground">运行次数</p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums">{s.runs}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        成功 {s.succeeded} · 失败 {s.failed} · 取消 {s.canceled} · 超时{" "}
+                        {s.timedOut}
+                        {s.active > 0 ? ` · 进行中 ${s.active}` : ""}
+                      </p>
+                    </CardContent>
+                  </Card>
+                  <Card className="gap-0 py-4">
+                    <CardContent>
+                      <p className="text-xs text-muted-foreground">成功率（已结束运行）</p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums">
+                        {fmtRate(s.successRate)}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        平均耗时 {fmtDuration(s.avgDurationMs)}
+                      </p>
+                    </CardContent>
+                  </Card>
+                  <Card className="gap-0 py-4">
+                    <CardContent>
+                      <p className="text-xs text-muted-foreground">Token 总量</p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums">
+                        {fmtNum(s.totalTokens)}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        输入 {fmtNum(s.inputTokens)} · 输出 {fmtNum(s.outputTokens)} · 缓存读{" "}
+                        {fmtNum(s.cacheReadTokens)} · 缓存写 {fmtNum(s.cacheWriteTokens)}
+                      </p>
+                    </CardContent>
+                  </Card>
+                  <Card className="gap-0 py-4">
+                    <CardContent>
+                      <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
+                      <p className="mt-1 text-2xl font-semibold tabular-nums">
+                        {fmtUsd(s.costUsd)}
+                      </p>
+                      <p className="mt-1 text-xs text-muted-foreground">
+                        按模型定价估算，实际以供应商账单为准
+                      </p>
+                    </CardContent>
+                  </Card>
+                </div>
 
-      <section className="space-y-3">
-        <h2 className="font-medium">邀请记录</h2>
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 text-sm">
-          <table className="w-full min-w-[640px] text-left">
-            <thead className="text-xs text-slate-500">
-              <tr>
-                <th className="pb-2 font-normal">备注 / 邮箱</th>
-                <th className="pb-2 font-normal">状态</th>
-                <th className="pb-2 font-normal">过期时间</th>
-                <th className="pb-2 font-normal">链接</th>
-                <th className="pb-2 font-normal"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {invites.data?.invites.map((inv) => {
-                const st = inviteState(inv);
-                const active = st.text === "有效";
-                return (
-                  <tr key={inv.id} className="border-t border-slate-100">
-                    <td className="py-2">
-                      <p>{inv.note || "—"}</p>
-                      {inv.email && <p className="text-xs text-slate-400">{inv.email}</p>}
-                    </td>
-                    <td className={`py-2 text-xs ${st.className}`}>{st.text}</td>
-                    <td className="py-2 text-xs text-slate-500">{new Date(inv.expiresAt).toLocaleString("zh-CN")}</td>
-                    <td className="max-w-[220px] truncate py-2 text-xs text-slate-500">{inv.registerUrl}</td>
-                    <td className="py-2 text-right">
-                      {active && (
-                        <button
-                          onClick={() => revoke.mutate(inv.id)}
-                          className="rounded border border-slate-300 px-2 py-1 text-xs text-red-600 hover:bg-red-50"
-                        >
-                          撤销
-                        </button>
+                <Card>
+                  <CardContent className="space-y-6">
+                    <div>
+                      <h3 className="mb-2 text-sm font-medium">按成员</h3>
+                      {byUser.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">该时间段内暂无运行记录</p>
+                      ) : (
+                        <Table className="min-w-[820px]">
+                          <TableHeader>
+                            <TableRow className="hover:bg-transparent">
+                              <TableHead>成员</TableHead>
+                              <TableHead className="text-right">运行</TableHead>
+                              <TableHead className="text-right">成功</TableHead>
+                              <TableHead className="text-right">失败</TableHead>
+                              <TableHead className="text-right">取消</TableHead>
+                              <TableHead className="text-right">成功率</TableHead>
+                              <TableHead className="text-right">输入 Token</TableHead>
+                              <TableHead className="text-right">输出 Token</TableHead>
+                              <TableHead className="text-right">费用</TableHead>
+                              <TableHead className="text-right">最近运行</TableHead>
+                            </TableRow>
+                          </TableHeader>
+                          <TableBody>
+                            {byUser.map((u) => (
+                              <TableRow key={u.userId}>
+                                <TableCell className="py-2.5">
+                                  <p className="text-sm">{u.name || "—"}</p>
+                                  <p className="text-xs text-muted-foreground">{u.email}</p>
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums">{u.runs}</TableCell>
+                                <TableCell className="text-right tabular-nums">{u.succeeded}</TableCell>
+                                <TableCell className="text-right tabular-nums">{u.failed}</TableCell>
+                                <TableCell className="text-right tabular-nums">{u.canceled}</TableCell>
+                                <TableCell className="text-right tabular-nums">
+                                  {fmtRate(u.successRate)}
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums">
+                                  {fmtNum(u.inputTokens)}
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums">
+                                  {fmtNum(u.outputTokens)}
+                                </TableCell>
+                                <TableCell className="text-right tabular-nums">
+                                  {fmtUsd(u.costUsd)}
+                                </TableCell>
+                                <TableCell className="text-right text-xs whitespace-nowrap text-muted-foreground">
+                                  {u.lastRunAt
+                                    ? new Date(u.lastRunAt).toLocaleString("zh-CN")
+                                    : "—"}
+                                </TableCell>
+                              </TableRow>
+                            ))}
+                          </TableBody>
+                        </Table>
                       )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </section>
+                    </div>
 
-      <section className="space-y-3">
-        <h2 className="font-medium">成员</h2>
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 text-sm">
-          <table className="w-full min-w-[480px] text-left">
-            <thead className="text-xs text-slate-500">
-              <tr>
-                <th className="pb-2 font-normal">姓名</th>
-                <th className="pb-2 font-normal">邮箱</th>
-                <th className="pb-2 font-normal">角色</th>
-                <th className="pb-2 font-normal">状态</th>
-                <th className="pb-2 font-normal">注册时间</th>
-                <th className="pb-2 text-right font-normal">操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {users.data?.users.map((u) => {
-                const isSelf = u.id === user.id;
-                return (
-                  <tr key={u.id} className="border-t border-slate-100">
-                    <td className="py-2">{u.name}</td>
-                    <td className="py-2 text-slate-500">{u.email}</td>
-                    <td className="py-2 text-xs">{u.role === "admin" ? "管理员" : "成员"}</td>
-                    <td className="py-2 text-xs">{u.status === "active" ? "正常" : "已禁用"}</td>
-                    <td className="py-2 text-xs text-slate-500">{new Date(u.createdAt).toLocaleString("zh-CN")}</td>
-                    <td className="py-2">
-                      <div className="flex justify-end gap-2 text-xs">
-                        <button
-                          disabled={isSelf || updateUser.isPending}
-                          onClick={() =>
-                            updateUser.mutate({
-                              id: u.id,
-                              patch: { role: u.role === "admin" ? "member" : "admin" },
-                            })
-                          }
-                          className="rounded border border-slate-300 px-2 py-1 hover:bg-slate-50 disabled:opacity-40"
-                        >
-                          {u.role === "admin" ? "设为成员" : "设为管理员"}
-                        </button>
-                        <button
-                          disabled={isSelf || updateUser.isPending}
-                          onClick={() =>
-                            updateUser.mutate({
-                              id: u.id,
-                              patch: { status: u.status === "active" ? "disabled" : "active" },
-                            })
-                          }
-                          className={`rounded border border-slate-300 px-2 py-1 disabled:opacity-40 ${
-                            u.status === "active" ? "text-red-600 hover:bg-red-50" : "hover:bg-slate-50"
-                          }`}
-                        >
-                          {u.status === "active" ? "禁用" : "启用"}
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {updateUser.isError && (
-            <p className="mt-2 text-xs text-red-600">{errorMessage(updateUser.error)}</p>
-          )}
-          <p className="mt-3 text-xs text-slate-400">不能禁用自己的账号</p>
-        </div>
-      </section>
-
-      <section className="space-y-3">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="font-medium">用量统计</h2>
-          <select
-            value={usageDays}
-            onChange={(e) => setUsageDays(Number(e.target.value))}
-            className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs outline-none focus:border-slate-500"
-          >
-            {[7, 30, 90, 365].map((d) => (
-              <option key={d} value={d}>
-                近 {d} 天
-              </option>
-            ))}
-          </select>
-        </div>
-        {usage.isLoading && <p className="text-sm text-slate-500">加载中…</p>}
-        {usage.isError && <p className="text-sm text-red-600">{errorMessage(usage.error)}</p>}
-        {usage.data && (() => {
-          const { summary: s, byUser, byDay } = usage.data;
-          const activeDays = byDay.filter((d) => d.runs > 0);
-          const maxCost = Math.max(...activeDays.map((d) => d.costUsd), 0);
-          const maxRuns = Math.max(...activeDays.map((d) => d.runs), 1);
-          return (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                  <p className="text-xs text-slate-500">运行次数</p>
-                  <p className="mt-1 text-2xl font-semibold">{s.runs}</p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    成功 {s.succeeded} · 失败 {s.failed} · 取消 {s.canceled} · 超时 {s.timedOut}
-                    {s.active > 0 ? ` · 进行中 ${s.active}` : ""}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                  <p className="text-xs text-slate-500">成功率（已结束运行）</p>
-                  <p className="mt-1 text-2xl font-semibold">{fmtRate(s.successRate)}</p>
-                  <p className="mt-1 text-xs text-slate-400">平均耗时 {fmtDuration(s.avgDurationMs)}</p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                  <p className="text-xs text-slate-500">Token 总量</p>
-                  <p className="mt-1 text-2xl font-semibold">{fmtNum(s.totalTokens)}</p>
-                  <p className="mt-1 text-xs text-slate-400">
-                    输入 {fmtNum(s.inputTokens)} · 输出 {fmtNum(s.outputTokens)} · 缓存读{" "}
-                    {fmtNum(s.cacheReadTokens)} · 缓存写 {fmtNum(s.cacheWriteTokens)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                  <p className="text-xs text-slate-500">估算费用（BYOK）</p>
-                  <p className="mt-1 text-2xl font-semibold">{fmtUsd(s.costUsd)}</p>
-                  <p className="mt-1 text-xs text-slate-400">按模型定价估算，实际以供应商账单为准</p>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                <h3 className="mb-2 text-xs font-medium text-slate-500">按成员</h3>
-                {byUser.length === 0 ? (
-                  <p className="text-sm text-slate-500">该时间段内暂无运行记录</p>
-                ) : (
-                  <table className="w-full min-w-[760px] text-left">
-                    <thead className="text-xs text-slate-500">
-                      <tr>
-                        <th className="pb-2 font-normal">成员</th>
-                        <th className="pb-2 text-right font-normal">运行</th>
-                        <th className="pb-2 text-right font-normal">成功</th>
-                        <th className="pb-2 text-right font-normal">失败</th>
-                        <th className="pb-2 text-right font-normal">取消</th>
-                        <th className="pb-2 text-right font-normal">成功率</th>
-                        <th className="pb-2 text-right font-normal">输入 Token</th>
-                        <th className="pb-2 text-right font-normal">输出 Token</th>
-                        <th className="pb-2 text-right font-normal">费用</th>
-                        <th className="pb-2 text-right font-normal">最近运行</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {byUser.map((u) => (
-                        <tr key={u.userId} className="border-t border-slate-100">
-                          <td className="py-2">
-                            <p>{u.name || "—"}</p>
-                            <p className="text-xs text-slate-400">{u.email}</p>
-                          </td>
-                          <td className="py-2 text-right">{u.runs}</td>
-                          <td className="py-2 text-right">{u.succeeded}</td>
-                          <td className="py-2 text-right">{u.failed}</td>
-                          <td className="py-2 text-right">{u.canceled}</td>
-                          <td className="py-2 text-right">{fmtRate(u.successRate)}</td>
-                          <td className="py-2 text-right">{fmtNum(u.inputTokens)}</td>
-                          <td className="py-2 text-right">{fmtNum(u.outputTokens)}</td>
-                          <td className="py-2 text-right">{fmtUsd(u.costUsd)}</td>
-                          <td className="py-2 text-right text-xs text-slate-500">
-                            {u.lastRunAt ? new Date(u.lastRunAt).toLocaleString("zh-CN") : "—"}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm">
-                <h3 className="mb-2 text-xs font-medium text-slate-500">
-                  按日期（北京时间，仅有运行记录的日期）
-                </h3>
-                {activeDays.length === 0 ? (
-                  <p className="text-sm text-slate-500">该时间段内暂无运行记录</p>
-                ) : (
-                  <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
-                    {[...activeDays].reverse().map((d) => {
-                      const width = maxCost > 0 ? (d.costUsd / maxCost) * 100 : (d.runs / maxRuns) * 100;
-                      return (
-                        <li key={d.date} className="grid grid-cols-[56px_1fr_auto] items-center gap-3 text-xs">
-                          <span className="text-slate-500">{d.date.slice(5)}</span>
-                          <span className="h-2 overflow-hidden rounded bg-slate-100">
-                            <span
-                              className="block h-full rounded bg-slate-800"
-                              style={{ width: `${Math.max(width, 2)}%` }}
-                            />
-                          </span>
-                          <span className="text-right text-slate-500">
-                            {d.runs} 次 · {fmtUsd(d.costUsd)}
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            </>
-          );
-        })()}
+                    <div>
+                      <h3 className="mb-2 text-sm font-medium">
+                        按日期（北京时间，仅有运行记录的日期）
+                      </h3>
+                      {activeDays.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">该时间段内暂无运行记录</p>
+                      ) : (
+                        <ul className="max-h-72 space-y-1.5 overflow-y-auto pr-1">
+                          {[...activeDays].reverse().map((d) => {
+                            const width =
+                              maxCost > 0
+                                ? (d.costUsd / maxCost) * 100
+                                : (d.runs / maxRuns) * 100;
+                            return (
+                              <li
+                                key={d.date}
+                                className="grid grid-cols-[56px_1fr_auto] items-center gap-3 text-xs tabular-nums"
+                              >
+                                <span className="text-muted-foreground">{d.date.slice(5)}</span>
+                                <span className="h-2 overflow-hidden rounded bg-muted">
+                                  <span
+                                    className="block h-full rounded bg-primary"
+                                    style={{ width: `${Math.max(width, 2)}%` }}
+                                  />
+                                </span>
+                                <span className="text-right text-muted-foreground">
+                                  {d.runs} 次 · {fmtUsd(d.costUsd)}
+                                </span>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              </>
+            );
+          })()}
       </section>
     </div>
   );
