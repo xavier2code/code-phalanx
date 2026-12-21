@@ -29,10 +29,10 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 任务队列 | 不用 Redis/MQ，直接 `runs` 表 + `FOR UPDATE SKIP LOCKED`，部分唯一索引保证每项目同时只有一个活跃运行 |
 | Pi 沙箱 | Pi 没有内置沙箱，整个 `pi --mode rpc` 跑在一次性容器里（只读根、cap-drop ALL、no-new-privileges、内存/CPU/pids 限额，uid 1000） |
 | 凭据安全 | `api_key_enc` 用 AES-256-GCM 加密存库；只在 worker 内存与当次运行的临时 agent 目录出现，`finally` 中立即删除 |
-| 进度展示 | worker 把 Pi 原始事件归一化成面向非技术用户的事件流（阶段、工具动作、文字增量），API 用 SSE 回放，支持 `Last-Event-ID` |
+| 进度展示 | worker 把 Pi 原始事件归一化成面向非技术用户的事件流（阶段、工具动作、文字增量、上下文压缩），API 用 SSE 回放，支持 `Last-Event-ID`；pi 自动压缩摘要调用的 usage 也计入本次运行用量与预算闸 |
 | 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
 | 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
-| 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续 |
+| 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续；上下文过长时 pi 自动压缩历史，`compaction` 事件在运行过程展示（摘要原文不写入事件） |
 | 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
 | 发布前三道检查 | `agent_settled{aborted:false}` ≠ 成功：最后一条 assistant `stopReason=error` → `failed/agent_error`；没有任何响应 → `no_response`；`site/` 内容指纹（排除 node_modules/dist）未变 → `no_changes`。防止把未改动的模板占位页当成成功版本发布 |
@@ -69,7 +69,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │       └── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
 │   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + 模板依赖；分层，支持镜像源 build-arg
-│   ├── resources/                    # APPEND_SYSTEM.md、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）+ dlp-rules.ts（DLP 规则唯一来源，worker/api 共用）
+│   ├── resources/                    # APPEND_SYSTEM.md、design-language.md（默认视觉语言）、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）+ dlp-rules.ts（DLP 规则唯一来源，worker/api 共用）
 │   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
 └── docs/
     ├── database.md                  # 表、状态机、存储布局、运行生命周期、API 一览
@@ -161,8 +161,8 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 | `pnpm --filter @phalanx/db generate` | 改完 `schema.ts` 后用 drizzle-kit 生成新迁移 |
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
 | `docker compose up -d --build api worker` | 更新 API / worker |
-| `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
-| `pnpm --filter @phalanx/worker test:unit` | 单一来源断言：加固 flag（TS 与 Python 对 `deploy/hardening.json` 的拼装逐字节一致、只有 pi 允许出网）与 DLP 规则（8 条各自命中/替换、不误伤、severity 过滤） |
+| `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、阈值自动压缩（`compaction` 事件与摘要 usage 累计）、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
+| `pnpm --filter @phalanx/worker test:unit` | 纯函数与单一来源断言：加固 flag（TS 与 Python 对 `deploy/hardening.json` 的拼装逐字节一致、只有 pi 允许出网）、DLP 规则（8 条各自命中/替换、不误伤、severity 过滤）、启动清理孤儿盘点（`housekeeping`）、`RunRecorder` 文本合并、站点门禁（`site-gate`）、事件归一化（`compaction` 事件与摘要 usage 累计） |
 | `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown |
 | `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
 
@@ -172,8 +172,8 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 
 - 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI。
 - API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回；测试时解密后按协议发一次 `ping` 最小请求并回写 `last_test_*`）、材料上传与删除（multipart 流式落盘、校验类型/大小/数量、算 sha256 后以 `pending` 入队；删除时清理原件与转换结果）、生成任务入队/取消/查询、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载、邀请管理、用户列表与用户禁用/启用、改角色（禁止禁用或降级自己，禁用时清除其会话）、用量统计（按 `?days=` 聚合 tokens / 费用 / 成功率，按用户与北京时间日期分组）。
-- Worker：材料转换（markitdown 一次性容器）、队列抢占、工作区准备与模板播种、临时 agent 目录生成（内置供应商 `auth.json`、自定义 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site`）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计、超时/取消/预算三种中止、独立构建校验、版本发布与源码打包。
-- 前端：登录/注册/项目列表/项目详情（材料上传、删除与勾选、发起生成、SSE 实时进度、版本切换、预览与源码下载）/设置（供应商预设、Key 管理、测试连接）/管理（邀请与成员管理：禁用/启用、改角色；用量统计：总览卡片、按成员、按日期）。
+- Worker：材料转换（markitdown 一次性容器）、队列抢占、工作区准备与模板播种、临时 agent 目录生成（内置供应商 `auth.json`、自定义 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site`）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（含上下文压缩事件与摘要调用的 usage）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包。
+- 前端：登录/注册（`AuthShell` 品牌区背景图，浅色/暗色主题）/项目列表（搜索、进行中/已归档筛选、创建）/项目详情（材料批量上传、删除与勾选、提示词草稿恢复、发起生成、RunStream 实时过程与历史回放：分步进度、工具动作、Markdown 文本、上下文压缩提示、断线重连与轮询兜底；版本切换、预览与源码下载；编辑名称/目标、归档与恢复）/设置（供应商预设、Key 管理、测试连接）/管理（邀请与成员管理：禁用/启用、改角色；用量统计：总览卡片、按成员、按日期）。
 - 运行镜像：Dockerfile、系统提示词、build-site 技能、预装依赖的站点模板。
 
-**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`，`pnpm-lock.yaml` 已提交；worker 的 RPC 链路（守卫、事件归一化、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟；整套栈在 43.136.46.101 健康运行（启动顺序竞态、web 构建失败、`useradd` UID 冲突、官方源构建过慢等首部署问题均已修复并联调通过）；真实 worker 流水线已在真栈上跑通（材料经 markitdown 转换、run 落 `agent_error` 而非发布空模板），测试数据已清空。`app.xavier2book.site` 与 `preview.xavier2book.site` 的 A 记录已生效，Caddy 已向 Let's Encrypt 签发证书，`https://app.xavier2book.site/api/health` 返回 200。**待办**：真实模型的 happy path 待首次 UI 使用；出站网络白名单；api / worker 镜像约 1.2GB（全量 devDependencies）。
+**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`，`pnpm-lock.yaml` 已提交；worker 的 RPC 链路（守卫、事件归一化、阈值自动压缩与摘要 usage 累计、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟；整套栈在 43.136.46.101 健康运行（启动顺序竞态、web 构建失败、`useradd` UID 冲突、官方源构建过慢等首部署问题均已修复并联调通过）；真实 worker 流水线已在真栈上跑通（材料经 markitdown 转换、run 落 `agent_error` 而非发布空模板），测试数据已清空。`app.xavier2book.site` 与 `preview.xavier2book.site` 的 A 记录已生效，Caddy 已向 Let's Encrypt 签发证书，`https://app.xavier2book.site/api/health` 返回 200。前端已迭代到登录页品牌区背景图、运行过程 Markdown 渲染与上下文压缩提示，线上 HEAD `89cb981`。**待办**：真实模型的 happy path 待首次 UI 使用；出站网络白名单；api / worker 镜像约 1.2GB（全量 devDependencies）；会话占用展示与手动压缩 / 重置会话入口（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入）；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
