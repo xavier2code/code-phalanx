@@ -108,7 +108,7 @@ stateDiagram-v2
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
 - **超时**：worker 本地定时器到点发 `abort`；预算超限同样 `abort` 后落 `failed/budget_exceeded`。三道闸任一触发即停：费用 `costUsd > RUN_MAX_COST_USD`、总 token（输入+输出+缓存读+缓存写）`> RUN_MAX_TOKENS`、轮次 `> RUN_MAX_TURNS`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token 与轮次闸是必需的。错误信息会写明是哪一道闸。
-- **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
+- **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有 DB 行的 `previews/<pid>/<vid>/`、`storage/versions/<pid>/<vid>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
 抢任务 SQL（`apps/worker/src/claim.ts`）：
 

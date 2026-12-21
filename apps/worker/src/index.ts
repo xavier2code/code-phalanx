@@ -45,10 +45,12 @@ async function main(): Promise<void> {
     console.error("[worker] fatal: startup cleanup kept failing");
     process.exit(1);
   }
+  const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${env.WORKER_CONCURRENCY}` +
       ` staleRuns=${cleaned.staleRuns} staleMaterials=${cleaned.staleMaterials}` +
-      ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}`,
+      ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
+      (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );
 
   const shutdown = (signal: string) => {

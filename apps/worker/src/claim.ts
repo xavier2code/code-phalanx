@@ -3,6 +3,7 @@ import { access, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
+import { cleanupOrphanArtifacts } from "./housekeeping";
 import { workspacesDir } from "./paths";
 import type { RunRow } from "./workspace";
 
@@ -13,6 +14,8 @@ export interface RestartCleanup {
   staleMaterials: number;
   agentDirs: number;
   containers: number;
+  /** 孤儿产物（没有 DB 行的文件）删除数，按类型 */
+  artifacts: Record<string, number>;
 }
 
 /**
@@ -20,13 +23,15 @@ export interface RestartCleanup {
  * - runs / materials 的中间态 → 标失败（单 worker 部署，启动时不可能有本进程的在途任务）
  * - 残留的 .pi-run/agent 目录 → 删除（里面有解密后的模型 Key，不能留盘）
  * - 残留的 phalanx-run-* 容器 → 强删（pi 容器不随 worker 退出）
+ * - 没有 DB 行的产物（previews / versions / 材料 md / uploads / workspaces）→ 删除（housekeeping.ts）
  */
 export async function cleanupAfterRestart(): Promise<RestartCleanup> {
   const staleRuns = await resetStaleRuns();
   const staleMaterials = await resetStaleMaterials();
   const agentDirs = await removeStaleAgentDirs();
   const containers = await removeStaleContainers();
-  return { staleRuns, staleMaterials, agentDirs, containers };
+  const artifacts = await cleanupOrphanArtifacts();
+  return { staleRuns, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
 }
 
 export async function resetStaleRuns(): Promise<number> {
