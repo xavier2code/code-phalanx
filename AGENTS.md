@@ -25,6 +25,8 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 集成测试不联网、不调真实模型：`apps/worker/test/fixtures/fake-provider.ts` 用 `registerProvider + streamSimple` 按脚本返回带工具调用的消息。新增 worker 行为时，先在这里加场景再改代码。
 
+**CI 已自动化这三件事**（`.github/workflows/ci.yml`，push / PR 触发，零 secrets）：typecheck + web 打包、worker RPC 集成测试、runner 镜像构建 + 加固容器冒烟。改 `runner/` 或守卫扩展后不必手动找 Docker 验证，看 CI 即可；但 `docker compose` 栈本身的联调仍要在服务器上做。
+
 ## 不可违反的规则
 
 这些都是联调中真实踩过的，每条都有对应的提交。
