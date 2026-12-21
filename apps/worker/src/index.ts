@@ -1,4 +1,4 @@
-import { claimNextRun, cleanupAfterRestart } from "./claim";
+import { claimNextRun, cleanupAfterRestart, type RestartCleanup } from "./claim";
 import { convertOnePendingMaterial } from "./convert";
 import { pool } from "./db";
 import { env } from "./env";
@@ -29,7 +29,22 @@ async function tick(): Promise<boolean> {
 }
 
 async function main(): Promise<void> {
-  const cleaned = await cleanupAfterRestart();
+  // 启动清理依赖 api 先跑完迁移；compose 已让 worker 等 api 健康，这里再兜一层重试，
+  // 避免任何短暂不可用（迁移未完成 / 数据库重启）直接退出靠 restart 拉起
+  let cleaned: RestartCleanup | null = null;
+  for (let attempt = 1; attempt <= 10; attempt++) {
+    try {
+      cleaned = await cleanupAfterRestart();
+      break;
+    } catch (err) {
+      console.error(`[worker] startup cleanup failed (attempt ${attempt}/10):`, (err as Error).message);
+      await sleep(3000);
+    }
+  }
+  if (!cleaned) {
+    console.error("[worker] fatal: startup cleanup kept failing");
+    process.exit(1);
+  }
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${env.WORKER_CONCURRENCY}` +
       ` staleRuns=${cleaned.staleRuns} staleMaterials=${cleaned.staleMaterials}` +

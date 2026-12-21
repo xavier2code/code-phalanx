@@ -29,6 +29,11 @@ services:
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
     mem_limit: 768m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 
   api:
     build:
@@ -38,8 +43,17 @@ services:
     env_file: [.env]
     volumes:
       - ./data:/srv/code-phalanx/data
-    depends_on: [postgres]
+    depends_on:
+      postgres:
+        condition: service_healthy
     mem_limit: 384m
+    # CMD 是先迁移再监听：健康检查通过 = 迁移已完成，worker 据此启动
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 24
+      start_period: 20s
 
   worker:
     build:
@@ -53,5 +67,10 @@ services:
       - ./data:/srv/code-phalanx/data
       # worker 需要拉起一次性 runner 容器；Docker socket 只挂给它
       - /var/run/docker.sock:/var/run/docker.sock
-    depends_on: [postgres]
+    # 必须等 api 跑完迁移，否则启动清理查 runs 表会失败（实测首启競态）
+    depends_on:
+      postgres:
+        condition: service_healthy
+      api:
+        condition: service_healthy
     mem_limit: 512m
