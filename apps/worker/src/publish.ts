@@ -6,9 +6,28 @@ import { promisify } from "node:util";
 import { pool } from "./db";
 import { previewsDir, siteDir, storageDir } from "./paths";
 import { runOneShot } from "./sandbox";
+import { assertSiteGate } from "./site-gate";
 import type { RunRow } from "./workspace";
 
 const execFileAsync = promisify(execFile);
+
+/** 独立构建失败：可回灌给 agent 修复后再试 */
+export class SiteBuildError extends Error {
+  readonly code = "build_failed";
+  readonly retryable = true;
+  readonly diagnostic: string;
+
+  constructor(diagnostic: string) {
+    super(`独立构建失败：${diagnostic.slice(-500)}`);
+    this.name = "SiteBuildError";
+    this.diagnostic = diagnostic;
+  }
+}
+
+export function isRetryablePublishError(err: unknown): err is SiteBuildError | { code: string; diagnostic: string } {
+  const code = (err as { code?: string } | null)?.code;
+  return code === "build_failed" || code === "gate_failed";
+}
 
 async function dirStats(dir: string): Promise<{ files: number; bytes: number }> {
   let files = 0;
@@ -35,14 +54,22 @@ export async function publishVersion(
   const site = siteDir(projectId);
 
   // 独立重建校验：不信任容器里 agent 自报的构建结果
-  await runOneShot({
-    projectId,
-    containerWorkdir: "/workspace/site",
-    command: ["sh", "-lc", "npm run build"],
-    user: "1000:1000",
-    memoryMb: 1024,
-    timeoutMs: 3 * 60 * 1000,
-  });
+  try {
+    await runOneShot({
+      projectId,
+      containerWorkdir: "/workspace/site",
+      command: ["sh", "-lc", "npm run build"],
+      user: "1000:1000",
+      memoryMb: 1024,
+      timeoutMs: 3 * 60 * 1000,
+    });
+  } catch (err) {
+    const e = err as { stderr?: string; message?: string };
+    throw new SiteBuildError((e.stderr || e.message || "npm run build failed").slice(-4000));
+  }
+
+  // B2：构建后的质量门禁（无外链/网络请求、无路径路由、中文、有交互、模板契约）
+  await assertSiteGate(projectId);
 
   const versionId = randomUUID();
 

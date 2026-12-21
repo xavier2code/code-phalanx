@@ -9,6 +9,8 @@ const ADVICE: Record<string, string> = {
   pi_exited: "生成进程异常退出。请重试；若反复出现，请联系管理员查看 worker 日志。",
   budget_exceeded: "本次生成超出费用 / token / 轮次上限。请减少材料数量、把任务拆小，或联系管理员提高上限。",
   timeout: "生成超时。请减少材料、缩小需求范围后重试。",
+  build_failed: "独立构建未通过。平台已尝试让模型自动修复；若仍失败，请重试或简化页面需求。",
+  gate_failed: "页面未通过发布验收（外链、路由、中文或交互要求）。平台已尝试自动修复；若仍失败，请调整提示词后重试。",
   credential_missing: "模型 Key 已被删除。请到「设置」重新配置并设为默认，然后重试。",
   prompt_rejected: "提示词未被接受。请调整提示词后重试。",
   worker_restarted: "服务重启导致本次生成中断。请重新发起生成。",

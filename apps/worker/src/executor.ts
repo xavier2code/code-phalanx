@@ -4,7 +4,7 @@ import { env } from "./env";
 import { pool } from "./db";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
-import { publishVersion } from "./publish";
+import { publishVersion, isRetryablePublishError } from "./publish";
 import { PiRpc } from "./rpc";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import {
@@ -175,9 +175,21 @@ export async function executeRun(run: RunRow): Promise<void> {
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
 
-    const settled = new Promise<{ aborted: boolean }>((resolve) => {
-      normalizer.onSettled = resolve;
-    });
+    const waitForSettled = (): Promise<{ aborted: boolean }> => {
+      const settled = new Promise<{ aborted: boolean }>((resolve) => {
+        normalizer.onSettled = resolve;
+      });
+      // pi 早退时 settled 永不 resolve：与 rpc.closed 竞速，快速落 failed
+      return Promise.race([
+        settled,
+        rpc.closed.then(async () => {
+          const exitDetail = await waitExitDetail(procChild);
+          throw Object.assign(new Error(`Pi 进程在完成前退出${exitDetail ? `（${exitDetail}）` : ""}`), {
+            code: "pi_exited",
+          });
+        }),
+      ]);
+    };
 
     let abortReason: "timeout" | "budget_exceeded" | "canceled" | null = null;
     const requestAbort = () => {
@@ -232,53 +244,41 @@ export async function executeRun(run: RunRow): Promise<void> {
       });
     }
 
-    // pi 早退（启动失败 / 容器被杀）时 settled 永不 resolve：与 rpc.closed 竞速，
-    // 快速落 failed 而不是等满 RUN_TIMEOUT_SEC
-    const outcome = await Promise.race([
-      settled,
-      rpc.closed.then(async () => {
-        const exitDetail = await waitExitDetail(procChild);
-        throw Object.assign(new Error(`Pi 进程在完成前退出${exitDetail ? `（${exitDetail}）` : ""}`), {
-          code: "pi_exited",
-        });
-      }),
-    ]);
-    clearTimers();
+    const outcome = await waitForSettled();
     await persistUsage(run.id, normalizer.usage);
 
-    if (abortReason === "timeout") {
-      await finalizeRun(run.id, "timed_out", {
-        errorCode: "timeout",
-        errorMessage: `运行超过 ${env.RUN_TIMEOUT_SEC} 秒上限`,
-      });
-      await recorder.append("status", { status: "timed_out" });
-      return;
-    }
-    if (abortReason === "budget_exceeded") {
-      const detail = budgetDetail || `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`;
-      await finalizeRun(run.id, "failed", {
-        errorCode: "budget_exceeded",
-        errorMessage: detail,
-      });
-      await recorder.append("error", { code: "budget_exceeded", message: `${detail}，已停止` });
-      await recorder.append("status", { status: "failed" });
-      return;
-    }
-    if (abortReason === "canceled") {
-      await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
-      await recorder.append("status", { status: "canceled" });
-      return;
-    }
-    if (outcome.aborted) {
-      await finalizeRun(run.id, "failed", { errorCode: "aborted", errorMessage: "生成被中止" });
-      await recorder.append("error", { code: "aborted", message: "生成被中止" });
-      await recorder.append("status", { status: "failed" });
-      return;
-    }
+    const finalizeAbortedOutcome = async (o: { aborted: boolean }): Promise<boolean> => {
+      if (abortReason === "timeout") {
+        await finalizeRun(run.id, "timed_out", {
+          errorCode: "timeout",
+          errorMessage: `运行超过 ${env.RUN_TIMEOUT_SEC} 秒上限`,
+        });
+        await recorder.append("status", { status: "timed_out" });
+        return true;
+      }
+      if (abortReason === "budget_exceeded") {
+        const detail = budgetDetail || `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`;
+        await finalizeRun(run.id, "failed", { errorCode: "budget_exceeded", errorMessage: detail });
+        await recorder.append("error", { code: "budget_exceeded", message: `${detail}，已停止` });
+        await recorder.append("status", { status: "failed" });
+        return true;
+      }
+      if (abortReason === "canceled") {
+        await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
+        await recorder.append("status", { status: "canceled" });
+        return true;
+      }
+      if (o.aborted) {
+        await finalizeRun(run.id, "failed", { errorCode: "aborted", errorMessage: "生成被中止" });
+        await recorder.append("error", { code: "aborted", message: "生成被中止" });
+        await recorder.append("status", { status: "failed" });
+        return true;
+      }
+      return false;
+    };
 
-    // 发布前三道检查：agent_settled{aborted:false} ≠ 成功。
-    // 否则模型调用失败 / 没干活时，会把未改动的模板占位页当成「成功版本」发布出去。
-    if (normalizer.lastStopReason === "error") {
+    const failIfAgentError = async (): Promise<boolean> => {
+      if (normalizer.lastStopReason !== "error") return false;
       const detail = (normalizer.lastErrorMessage ?? "模型调用失败").slice(0, 1000);
       await finalizeRun(run.id, "failed", { errorCode: "agent_error", errorMessage: detail });
       await recorder.append("error", {
@@ -286,8 +286,14 @@ export async function executeRun(run: RunRow): Promise<void> {
         message: `模型调用失败，未生成任何内容：${detail.slice(0, 300)}`,
       });
       await recorder.append("status", { status: "failed" });
-      return;
-    }
+      return true;
+    };
+
+    if (await finalizeAbortedOutcome(outcome)) return;
+
+    // 发布前三道检查：agent_settled{aborted:false} ≠ 成功。
+    // 否则模型调用失败 / 没干活时，会把未改动的模板占位页当成「成功版本」发布出去。
+    if (await failIfAgentError()) return;
     if (normalizer.lastStopReason === null) {
       await finalizeRun(run.id, "failed", {
         errorCode: "no_response",
@@ -310,19 +316,47 @@ export async function executeRun(run: RunRow): Promise<void> {
       return;
     }
 
-    await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
-      run.id,
-    ]);
-    await recorder.append("status", { status: "publishing" });
-    await recorder.append("stage", { stage: "publish", label: "整理产物与版本" });
+    // B2：独立构建 / 门禁失败时，把结构化诊断 followUp 回灌同一会话，最多两轮修复
+    for (let publishAttempt = 1; publishAttempt <= 3; publishAttempt++) {
+      await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
+        run.id,
+      ]);
+      await recorder.append("status", { status: "publishing" });
+      await recorder.append("stage", { stage: "publish", label: "整理产物与版本" });
 
-    const published = await publishVersion(run);
-    await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
-    await recorder.append("status", {
-      status: "succeeded",
-      versionId: published.versionId,
-      versionNo: published.versionNo,
-    });
+      try {
+        const published = await publishVersion(run);
+        await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
+        await recorder.append("status", {
+          status: "succeeded",
+          versionId: published.versionId,
+          versionNo: published.versionNo,
+        });
+        return;
+      } catch (err) {
+        if (!isRetryablePublishError(err) || publishAttempt === 3) throw err;
+
+        // 修复期间回到 running，允许用户取消；超时 / 预算 / 取消计时器全程有效
+        await pool.query("UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1", [
+          run.id,
+        ]);
+        await recorder.append("status", { status: "running" });
+        await recorder.append("stage", {
+          stage: "verify",
+          label: `构建或验收未通过，回灌修复（第 ${publishAttempt} 轮）`,
+        });
+        const diagnostic = (err as { diagnostic?: string }).diagnostic ?? String(err);
+        const follow = await rpc.followUp(
+          `独立构建或发布验收未通过。请根据下面的诊断修复，保持现有设计与其它功能不变，然后在 /workspace/site 执行 npm run build 确认成功：\n${diagnostic.slice(0, 3500)}`,
+        );
+        if (!follow.success) throw err;
+
+        const retryOutcome = await waitForSettled();
+        await persistUsage(run.id, normalizer.usage);
+        if (await finalizeAbortedOutcome(retryOutcome)) return;
+        if (await failIfAgentError()) return;
+      }
+    }
   } catch (err) {
     clearTimers();
     const e = (err ?? {}) as Error & { code?: string; stderr?: string };
