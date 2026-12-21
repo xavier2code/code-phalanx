@@ -35,6 +35,52 @@ export async function apiFetch<T>(
   return data as T;
 }
 
+/** 单文件上传（multipart 字段名 file）。用 XHR 而非 fetch 以拿到上传进度百分比。 */
+export function apiUpload<T>(
+  path: string,
+  file: File,
+  opts?: { onProgress?: (percent: number) => void },
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", path);
+    xhr.withCredentials = true;
+    xhr.upload.onprogress = (e) => {
+      if (!e.lengthComputable || e.total === 0) return;
+      // 服务端开始解析前停在 99%，onload 成功后才到 100
+      opts?.onProgress?.(Math.min(99, Math.round((e.loaded / e.total) * 100)));
+    };
+    xhr.onload = () => {
+      let data: unknown = null;
+      if (xhr.responseText) {
+        try {
+          data = JSON.parse(xhr.responseText);
+        } catch {
+          data = null;
+        }
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        opts?.onProgress?.(100);
+        resolve(data as T);
+        return;
+      }
+      const err = (data ?? {}) as { error?: string; message?: string };
+      reject(
+        new ApiError(
+          xhr.status,
+          err.error ?? "request_failed",
+          err.message ?? `上传失败 (${xhr.status})`,
+        ),
+      );
+    };
+    xhr.onerror = () => reject(new ApiError(0, "network_error", "网络异常，上传失败，请重试"));
+    xhr.onabort = () => reject(new ApiError(0, "aborted", "上传已取消"));
+    const form = new FormData();
+    form.append("file", file);
+    xhr.send(form);
+  });
+}
+
 export function errorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
   return String(err);

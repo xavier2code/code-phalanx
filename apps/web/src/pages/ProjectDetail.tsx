@@ -1,18 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { previewPath } from "@phalanx/shared";
+import { isTerminalRunStatus, LIMITS, previewPath } from "@phalanx/shared";
 import {
+  Archive,
+  ArchiveRestore,
   Download,
   ExternalLink,
   Loader2,
+  Pencil,
   Square,
   Trash2,
   TriangleAlert,
+  X,
 } from "lucide-react";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
+import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/empty-state";
+import { MaterialUploader } from "@/components/material-uploader";
 import { PageHeader } from "@/components/page-header";
+import { ProjectEditDialog } from "@/components/project-edit-dialog";
 import { ReasonTip } from "@/components/reason-tip";
+import { RunStream } from "@/components/run-stream";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,124 +36,56 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Card,
+  CardAction,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { StepProgress } from "@/components/ui/step-progress";
 import { Textarea } from "@/components/ui/textarea";
+import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
-import {
-  RUN_STEPS,
-  materialStatusMeta,
-  runProgress,
-  runStatusMeta,
-  runStatusStep,
-} from "@/lib/status";
+import { materialStatusMeta, runStatusMeta } from "@/lib/status";
 import type { Material, Project, Run, Version } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const PREVIEW_BASE = (
   import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
 ).replace(/\/$/, "");
 
-const TERMINAL: string[] = ["succeeded", "failed", "canceled", "timed_out"];
+interface ComposeDraft {
+  prompt: string;
+  materialIds: string[];
+}
 
-function RunStream({ runId, onDone }: { runId: string; onDone: (status: string) => void }) {
-  const [text, setText] = useState("");
-  const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
-  const [activity, setActivity] = useState<string[]>([]);
-  const [status, setStatus] = useState("");
-  const [reachedStep, setReachedStep] = useState(0);
-  const [error, setError] = useState<{ code?: string; message: string } | null>(null);
-  const onDoneRef = useRef(onDone);
-  onDoneRef.current = onDone;
+const draftKeyFor = (projectId: string) => `phalanx:project-draft:${projectId}`;
+const DRAFT_TOAST_ID = "project-draft-restored";
 
-  useEffect(() => {
-    setText("");
-    setStage(null);
-    setActivity([]);
-    setStatus("");
-    setReachedStep(0);
-    setError(null);
-
-    const es = new EventSource(`/api/runs/${runId}/events`);
-    const parse = (e: Event): Record<string, any> => JSON.parse((e as MessageEvent).data);
-
-    es.addEventListener("status", (e) => {
-      const d = parse(e);
-      if (!d.status) return;
-      setStatus(d.status);
-      const step = runStatusStep(d.status);
-      if (step !== null) setReachedStep((prev) => Math.max(prev, step));
-    });
-    es.addEventListener("stage", (e) => {
-      const d = parse(e);
-      setStage({ stage: d.stage, label: d.label });
-    });
-    es.addEventListener("text_delta", (e) => {
-      const d = parse(e);
-      if (typeof d.delta === "string") setText((t) => (t + d.delta).slice(-20000));
-    });
-    es.addEventListener("tool_activity", (e) => {
-      const d = parse(e);
-      if (d.state === "start") setActivity((a) => [...a.slice(-5), d.label]);
-    });
-    es.addEventListener("error", (e) => {
-      const data = (e as MessageEvent).data;
-      if (typeof data === "string" && data) {
-        const d = JSON.parse(data);
-        setError({ code: d.code, message: d.message ?? "生成失败" });
-      }
-    });
-    es.addEventListener("done", (e) => {
-      const d = parse(e);
-      es.close();
-      onDoneRef.current(d.status);
-    });
-    es.onerror = () => {
-      if (es.readyState === EventSource.CLOSED) onDoneRef.current("disconnected");
+function readDraft(projectId: string): ComposeDraft | null {
+  try {
+    const raw = localStorage.getItem(draftKeyFor(projectId));
+    if (!raw) return null;
+    const d = JSON.parse(raw) as Partial<ComposeDraft>;
+    return {
+      prompt: typeof d.prompt === "string" ? d.prompt : "",
+      materialIds: Array.isArray(d.materialIds)
+        ? d.materialIds.filter((m): m is string => typeof m === "string")
+        : [],
     };
-    return () => es.close();
-  }, [runId]);
+  } catch {
+    return null;
+  }
+}
 
-  const effectiveStatus = status || "queued";
-  const st = runStatusMeta(effectiveStatus);
-  const progress = runProgress(effectiveStatus, reachedStep);
-
-  return (
-    <Card className="py-4">
-      <CardContent className="space-y-4">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <Badge variant={st.variant}>{st.label}</Badge>
-          {stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
-        </div>
-        <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
-        {activity.length > 0 && (
-          <ul className="space-y-1 text-xs text-muted-foreground">
-            {activity.map((label, i) => (
-              <li key={i}>· {label}</li>
-            ))}
-          </ul>
-        )}
-        {text && (
-          <pre className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3 text-xs leading-relaxed whitespace-pre-wrap text-foreground">
-            {text}
-          </pre>
-        )}
-        {error && (
-          <div className="space-y-1">
-            <p className="text-sm text-destructive">{error.message}</p>
-            <p className="text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  );
+function clearDraft(projectId: string) {
+  try {
+    localStorage.removeItem(draftKeyFor(projectId));
+  } catch {
+    // 存储不可用（隐私模式 / 配额）时静默放弃草稿
+  }
 }
 
 function ListSkeleton({ rows = 2 }: { rows?: number }) {
@@ -186,7 +126,7 @@ export default function ProjectDetail() {
     enabled: !!id,
     refetchInterval: (q) => {
       const list = q.state.data?.runs ?? [];
-      return list.some((r) => !TERMINAL.includes(r.status)) ? 4000 : false;
+      return list.some((r) => !isTerminalRunStatus(r.status)) ? 4000 : false;
     },
   });
   const versions = useQuery({
@@ -197,20 +137,120 @@ export default function ProjectDetail() {
 
   const [prompt, setPrompt] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [trackedRunId, setTrackedRunId] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  // 正在查看过程的运行写进 URL（?run=id），刷新或分享链接可直接回到同一回放
+  const [viewingRunParam, setViewingRunParam] = useUrlState("run");
+  const viewingRunId = viewingRunParam || null;
+  const autoOpenedRef = useRef<string | null>(null);
+  const lastProjectIdRef = useRef<string | null>(null);
+  const runPanelRef = useRef<HTMLDivElement>(null);
 
-  const liveRun = runs.data?.runs.find((r) => !TERMINAL.includes(r.status));
+  // 切换项目：重置本地状态并恢复该项目未提交的草稿（每个项目只恢复一次）
+  useEffect(() => {
+    if (!id || lastProjectIdRef.current === id) return;
+    const switching = lastProjectIdRef.current !== null;
+    lastProjectIdRef.current = id;
+    setPrompt("");
+    setSelected(new Set());
+    if (switching) {
+      setEditOpen(false);
+      autoOpenedRef.current = null;
+      setViewingRunParam("");
+      toast.dismiss(DRAFT_TOAST_ID);
+    }
+    const draft = readDraft(id);
+    if (!draft) return;
+    if (!draft.prompt.trim() && draft.materialIds.length === 0) {
+      clearDraft(id);
+      return;
+    }
+    if (draft.prompt) setPrompt(draft.prompt);
+    if (draft.materialIds.length > 0) setSelected(new Set(draft.materialIds));
+    toast.info("已恢复上次未提交的内容", {
+      id: DRAFT_TOAST_ID,
+      action: {
+        label: "丢弃",
+        onClick: () => {
+          clearDraft(id);
+          setPrompt("");
+          setSelected(new Set());
+        },
+      },
+    });
+  }, [id, setViewingRunParam]);
+
+  // 草稿防丢：提示词与勾选材料防抖 500ms 写入 localStorage；清空时删除
+  useEffect(() => {
+    if (!id || lastProjectIdRef.current !== id) return;
+    const timer = window.setTimeout(() => {
+      const key = draftKeyFor(id);
+      try {
+        if (!prompt.trim() && selected.size === 0) localStorage.removeItem(key);
+        else {
+          localStorage.setItem(
+            key,
+            JSON.stringify({ prompt, materialIds: [...selected] } satisfies ComposeDraft),
+          );
+        }
+      } catch {
+        // 存储不可用时放弃草稿，不打断输入
+      }
+    }, 500);
+    return () => window.clearTimeout(timer);
+  }, [id, prompt, selected]);
+
+  // 恢复的勾选可能指向已删除或尚未解析完成的材料：材料列表就绪后剔除无效项。
+  // 切换项目时 placeholderData 还是上一个项目的材料，必须等真实数据到了再剔除
+  useEffect(() => {
+    if (materials.isPlaceholderData) return;
+    const list = materials.data?.materials;
+    if (!list) return;
+    const valid = new Set(list.filter((m) => m.status === "ready").map((m) => m.id));
+    setSelected((prev) => {
+      let changed = false;
+      const next = new Set<string>();
+      for (const mid of prev) {
+        if (valid.has(mid)) next.add(mid);
+        else changed = true;
+      }
+      return changed ? next : prev;
+    });
+  }, [materials.data, materials.isPlaceholderData]);
+
+  const liveRun = runs.isPlaceholderData
+    ? undefined
+    : runs.data?.runs.find((r) => !isTerminalRunStatus(r.status));
+
+  // 进入页面或新任务开始后自动展开实时运行过程；URL 已指定回放时先不抢占
+  useEffect(() => {
+    if (liveRun && !viewingRunParam && autoOpenedRef.current !== liveRun.id) {
+      autoOpenedRef.current = liveRun.id;
+      setViewingRunParam(liveRun.id);
+    }
+  }, [liveRun, viewingRunParam, setViewingRunParam]);
 
   useEffect(() => {
-    if (!trackedRunId && liveRun) setTrackedRunId(liveRun.id);
-  }, [liveRun, trackedRunId]);
+    if (!viewingRunId) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    runPanelRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "nearest" });
+  }, [viewingRunId]);
 
-  const refreshAll = () => {
-    setTrackedRunId(null);
+  const viewedRun = viewingRunId
+    ? runs.data?.runs.find((r) => r.id === viewingRunId)
+    : undefined;
+
+  // URL 里的 ?run= 指向不存在的运行时去掉参数，避免空挂；placeholderData 阶段先不判断
+  useEffect(() => {
+    if (viewingRunParam && runs.data && !runs.isPlaceholderData && !viewedRun) {
+      setViewingRunParam("");
+    }
+  }, [viewingRunParam, runs.data, runs.isPlaceholderData, viewedRun, setViewingRunParam]);
+
+  const handleRunDone = useCallback(() => {
     void qc.invalidateQueries({ queryKey: ["runs", id] });
     void qc.invalidateQueries({ queryKey: ["versions", id] });
     void qc.invalidateQueries({ queryKey: ["project", id] });
-  };
+  }, [qc, id]);
 
   const startRun = useMutation({
     mutationFn: () =>
@@ -223,7 +263,16 @@ export default function ProjectDetail() {
       }),
     onSuccess: ({ run }) => {
       setPrompt("");
-      setTrackedRunId(run.id);
+      setSelected(new Set());
+      clearDraft(id);
+      toast.dismiss(DRAFT_TOAST_ID);
+      autoOpenedRef.current = run.id;
+      setViewingRunParam(run.id);
+      qc.setQueryData<{ runs: Run[] }>(["runs", id], (old) =>
+        old
+          ? { runs: [run, ...old.runs.filter((r) => r.id !== run.id)] }
+          : { runs: [run] },
+      );
       void qc.invalidateQueries({ queryKey: ["runs", id] });
     },
   });
@@ -246,19 +295,18 @@ export default function ProjectDetail() {
     },
   });
 
-  const upload = useMutation({
-    mutationFn: (file: File) => {
-      const form = new FormData();
-      form.append("file", file);
-      return apiFetch<{ material: Material }>(`/api/projects/${id}/materials`, {
-        method: "POST",
-        body: form,
-      });
+  const setArchived = useMutation({
+    mutationFn: (archived: boolean) =>
+      apiFetch<{ project: Project }>(`/api/projects/${id}`, {
+        method: "PATCH",
+        json: { status: archived ? "archived" : "active" },
+      }),
+    onSuccess: (data) => {
+      qc.setQueryData(["project", id], data);
+      void qc.invalidateQueries({ queryKey: ["projects"] });
+      toast.success(data.project.status === "archived" ? "项目已归档" : "项目已恢复");
     },
-    onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["materials", id] });
-      void qc.invalidateQueries({ queryKey: ["project", id] });
-    },
+    onError: (err) => toast.error(errorMessage(err)),
   });
 
   const removeMaterial = useMutation({
@@ -276,8 +324,11 @@ export default function ProjectDetail() {
     },
   });
 
+  const archived = project.data?.project.status === "archived";
+
   const onSubmitRun = (e: FormEvent) => {
     e.preventDefault();
+    if (archived) return;
     startRun.mutate();
   };
 
@@ -288,6 +339,10 @@ export default function ProjectDetail() {
       else next.add(mid);
       return next;
     });
+  };
+
+  const toggleRunPanel = (runId: string) => {
+    setViewingRunParam(viewingRunId === runId ? "" : runId);
   };
 
   if (project.isLoading) {
@@ -321,7 +376,68 @@ export default function ProjectDetail() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title={p.name} description={p.goal || undefined} />
+      <PageHeader
+        title={p.name}
+        description={
+          archived || p.goal ? (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {archived && <Badge variant="outline">已归档</Badge>}
+              {p.goal && <span>{p.goal}</span>}
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+              <Pencil />
+              编辑
+            </Button>
+            {archived ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setArchived.mutate(false)}
+                disabled={setArchived.isPending}
+              >
+                <ArchiveRestore />
+                恢复
+              </Button>
+            ) : (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={setArchived.isPending}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <Archive />
+                    归档
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>归档项目</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      归档后项目会移到「已归档」，不能再上传材料或生成新版本；历史版本、预览与源码下载不受影响，随时可以恢复。
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>取消</AlertDialogCancel>
+                    <AlertDialogAction onClick={() => setArchived.mutate(true)}>
+                      归档
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </>
+        }
+      />
+
+      {editOpen && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
 
       <section className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
@@ -398,6 +514,10 @@ export default function ProjectDetail() {
                         <ReasonTip reason="材料正在解析，完成后才能删除">
                           {deleteButton(true)}
                         </ReasonTip>
+                      ) : archived ? (
+                        <ReasonTip reason="项目已归档，恢复后才能删除材料">
+                          {deleteButton(true)}
+                        </ReasonTip>
                       ) : (
                         <AlertDialog>
                           <AlertDialogTrigger asChild>{deleteButton(busy)}</AlertDialogTrigger>
@@ -425,39 +545,13 @@ export default function ProjectDetail() {
                 })}
               </ul>
             )}
+            {removeMaterial.isError && (
+              <p role="alert" className="mt-2 text-xs text-destructive">
+                {errorMessage(removeMaterial.error)}
+              </p>
+            )}
 
-            <div className="mt-4 space-y-2 border-t border-border/70 pt-4">
-              <label className="block space-y-1.5 text-xs text-muted-foreground">
-                <span>上传材料（支持 .docx / .md / .pdf，单个不超过 20MB，最多 10 份）</span>
-                <Input
-                  type="file"
-                  accept=".docx,.md,.pdf"
-                  disabled={upload.isPending}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = "";
-                    if (f) upload.mutate(f);
-                  }}
-                  className="cursor-pointer text-xs file:mr-3 file:cursor-pointer file:rounded-md file:bg-secondary file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-secondary-foreground hover:file:bg-secondary/80"
-                />
-              </label>
-              {upload.isPending && (
-                <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                  <Loader2 className="size-3.5 animate-spin" />
-                  上传中…
-                </p>
-              )}
-              {upload.isError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {errorMessage(upload.error)}
-                </p>
-              )}
-              {removeMaterial.isError && (
-                <p role="alert" className="text-xs text-destructive">
-                  {errorMessage(removeMaterial.error)}
-                </p>
-              )}
-            </div>
+            <MaterialUploader key={id} projectId={id} disabled={archived} />
           </CardContent>
         </Card>
 
@@ -512,7 +606,7 @@ export default function ProjectDetail() {
           <form onSubmit={onSubmitRun} className="space-y-3">
             <Textarea
               required
-              maxLength={4000}
+              maxLength={LIMITS.maxPromptChars}
               rows={4}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
@@ -521,7 +615,13 @@ export default function ProjectDetail() {
               className="min-h-24"
             />
             <div className="flex flex-wrap items-center gap-3">
-              {liveRun ? (
+              {archived ? (
+                <ReasonTip reason="项目已归档，恢复后才能生成新版本">
+                  <Button type="submit" disabled>
+                    开始生成
+                  </Button>
+                </ReasonTip>
+              ) : liveRun ? (
                 <ReasonTip reason="当前已有运行中的任务，完成或取消后才能再次生成">
                   <Button type="submit" disabled>
                     <Loader2 className="animate-spin" />
@@ -540,30 +640,55 @@ export default function ProjectDetail() {
               )}
             </div>
           </form>
-
-          {trackedRunId && (
-            <div className="space-y-3">
-              <RunStream key={trackedRunId} runId={trackedRunId} onDone={refreshAll} />
-              <div className="flex flex-wrap items-center gap-3">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => cancelRun.mutate(trackedRunId)}
-                  disabled={cancelRun.isPending}
-                  className="text-muted-foreground hover:text-destructive"
-                >
-                  <Square className="size-3" />
-                  取消当前运行
-                </Button>
-                {cancelRun.isError && (
-                  <p className="text-xs text-destructive">{errorMessage(cancelRun.error)}</p>
-                )}
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
+
+      {viewedRun && (
+        <div ref={runPanelRef}>
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">运行过程</CardTitle>
+              <CardDescription className="line-clamp-2 min-w-0 break-words">
+                {viewedRun.prompt}
+              </CardDescription>
+              <CardAction>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label="关闭运行过程"
+                  onClick={() => setViewingRunParam("")}
+                >
+                  <X />
+                </Button>
+              </CardAction>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <RunStream key={viewedRun.id} run={viewedRun} onDone={handleRunDone} />
+              {!isTerminalRunStatus(viewedRun.status) && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => cancelRun.mutate(viewedRun.id)}
+                    disabled={cancelRun.isPending}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    <Square className="size-3" />
+                    取消当前运行
+                  </Button>
+                  {cancelRun.isError && (
+                    <p role="alert" className="text-xs text-destructive">
+                      {errorMessage(cancelRun.error)}
+                    </p>
+                  )}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
 
       <section className="grid items-start gap-4 lg:grid-cols-2">
         <Card>
@@ -616,17 +741,24 @@ export default function ProjectDetail() {
                           源码
                         </a>
                       </Button>
-                      {p.currentVersionId !== v.id && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="xs"
-                          disabled={activate.isPending}
-                          onClick={() => activate.mutate(v.id)}
-                        >
-                          设为当前
-                        </Button>
-                      )}
+                      {p.currentVersionId !== v.id &&
+                        (archived ? (
+                          <ReasonTip reason="项目已归档，恢复后才能切换当前版本">
+                            <Button type="button" variant="ghost" size="xs" disabled>
+                              设为当前
+                            </Button>
+                          </ReasonTip>
+                        ) : (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="xs"
+                            disabled={activate.isPending}
+                            onClick={() => activate.mutate(v.id)}
+                          >
+                            设为当前
+                          </Button>
+                        ))}
                     </div>
                   </li>
                 ))}
@@ -655,28 +787,51 @@ export default function ProjectDetail() {
                 description="每次生成都会在这里留下状态与费用记录"
               />
             ) : (
-              <ul className="space-y-4">
+              <ul className="-mx-2 space-y-1">
                 {runs.data?.runs.slice(0, 10).map((r) => {
                   const st = runStatusMeta(r.status);
+                  const activeRun = !isTerminalRunStatus(r.status);
+                  const isViewed = viewingRunId === r.id;
                   return (
                     <li
                       key={r.id}
-                      className="space-y-1 border-b border-border/70 pb-3 last:border-0 last:pb-0"
+                      className={cn(
+                        "space-y-1 rounded-lg px-2 py-2.5 transition-colors",
+                        isViewed ? "bg-accent/60" : "hover:bg-muted/50",
+                      )}
                     >
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                         <Badge variant={st.variant}>{st.label}</Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {new Date(r.createdAt).toLocaleString("zh-CN")}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className="text-xs text-muted-foreground tabular-nums">
+                            {new Date(r.createdAt).toLocaleString("zh-CN")}
+                          </span>
+                          <Button
+                            type="button"
+                            variant={isViewed ? "secondary" : "ghost"}
+                            size="xs"
+                            aria-expanded={isViewed}
+                            onClick={() => toggleRunPanel(r.id)}
+                          >
+                            {isViewed ? "收起过程" : activeRun ? "查看进度" : "查看过程"}
+                          </Button>
+                        </div>
                       </div>
-                      <p className="truncate text-xs text-muted-foreground">{r.prompt}</p>
+                      <p className="truncate text-xs text-muted-foreground" title={r.prompt}>
+                        {r.prompt}
+                      </p>
                       <p className="text-xs text-muted-foreground tabular-nums">
                         {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
                         {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
                       </p>
                       {r.errorMessage && (
                         <div className="space-y-0.5">
-                          <p className="text-xs text-destructive">{r.errorMessage}</p>
+                          <p
+                            className="line-clamp-2 text-xs break-words text-destructive"
+                            title={r.errorMessage}
+                          >
+                            {r.errorMessage}
+                          </p>
                           <p className="text-xs text-muted-foreground">
                             {runFailureAdvice(r.errorCode)}
                           </p>

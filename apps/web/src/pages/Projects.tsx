@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { SearchInput } from "@/components/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { Project } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 function ProjectCardSkeleton() {
   return (
@@ -23,10 +26,43 @@ function ProjectCardSkeleton() {
   );
 }
 
+function FilterTab({
+  active,
+  count,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  count: number;
+  onClick: () => void;
+  children: string;
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
+        active
+          ? "bg-card text-foreground shadow-xs"
+          : "text-muted-foreground hover:text-foreground",
+      )}
+    >
+      {children}
+      <span className="text-muted-foreground tabular-nums">{count}</span>
+    </button>
+  );
+}
+
 export default function Projects() {
   const qc = useQueryClient();
   const [name, setName] = useState("");
   const [goal, setGoal] = useState("");
+  const [query, setQuery] = useUrlState("q");
+  const [statusParam, setStatusParam] = useUrlState("status");
+  const [, setSearchParams] = useSearchParams();
+  const statusFilter = statusParam === "archived" ? "archived" : "active";
 
   const projects = useQuery({
     queryKey: ["projects"],
@@ -42,6 +78,17 @@ export default function Projects() {
     onSuccess: () => {
       setName("");
       setGoal("");
+      // 新建的项目一定是进行中：清掉筛选，确保创建后立刻可见。
+      // 两个 useUrlState 各调一次 setSearchParams 会基于同一旧快照互相覆盖，这里一次删掉
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.delete("q");
+          p.delete("status");
+          return p;
+        },
+        { replace: true },
+      );
       void qc.invalidateQueries({ queryKey: ["projects"] });
     },
   });
@@ -51,9 +98,33 @@ export default function Projects() {
     create.mutate();
   };
 
+  const allProjects = projects.data?.projects ?? [];
+  const activeProjects = allProjects.filter((p) => p.status !== "archived");
+  const archivedProjects = allProjects.filter((p) => p.status === "archived");
+  const scoped = statusFilter === "archived" ? archivedProjects : activeProjects;
+  const keyword = query.trim().toLowerCase();
+  const filtered = keyword
+    ? scoped.filter(
+        (p) =>
+          p.name.toLowerCase().includes(keyword) ||
+          (p.goal ?? "").toLowerCase().includes(keyword),
+      )
+    : scoped;
+  const scopeLabel = statusFilter === "archived" ? "已归档" : "进行中";
+
   return (
     <div className="space-y-5">
-      <PageHeader title="我的项目" description="每个项目对应一个可以持续迭代的产品演示" />
+      <PageHeader
+        title="我的项目"
+        description="每个项目对应一个可以持续迭代的产品演示"
+        actions={
+          <SearchInput
+            value={query}
+            onChange={setQuery}
+            placeholder="搜索项目名称或目标…"
+          />
+        }
+      />
 
       <Card className="py-4">
         <CardContent>
@@ -103,7 +174,7 @@ export default function Projects() {
         </Card>
       )}
 
-      {projects.data && projects.data.projects.length === 0 && (
+      {projects.data && allProjects.length === 0 && (
         <Card>
           <EmptyState
             title="还没有项目"
@@ -112,28 +183,96 @@ export default function Projects() {
         </Card>
       )}
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {projects.data?.projects.map((p) => (
-          <Link
-            key={p.id}
-            to={`/projects/${p.id}`}
-            className="group block rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      {projects.data && allProjects.length > 0 && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <div
+            role="group"
+            aria-label="按状态筛选"
+            className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
           >
-            <Card className="h-full gap-0 p-5 transition-shadow duration-200 group-hover:shadow-(--shadow-lift)">
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="min-w-0 truncate text-base font-semibold">{p.name}</h2>
-                {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
-              </div>
-              <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
-                {p.goal || "未填写目标"}
-              </p>
-              <p className="mt-3 text-xs text-muted-foreground">
-                更新于 {new Date(p.updatedAt).toLocaleString("zh-CN")}
-              </p>
-            </Card>
-          </Link>
-        ))}
-      </div>
+            <FilterTab
+              active={statusFilter === "active"}
+              count={activeProjects.length}
+              onClick={() => setStatusParam("")}
+            >
+              进行中
+            </FilterTab>
+            <FilterTab
+              active={statusFilter === "archived"}
+              count={archivedProjects.length}
+              onClick={() => setStatusParam("archived")}
+            >
+              已归档
+            </FilterTab>
+          </div>
+          {keyword && (
+            <span className="text-xs text-muted-foreground">
+              在「{scopeLabel}」中找到 {filtered.length} 个匹配项目
+            </span>
+          )}
+        </div>
+      )}
+
+      {projects.data && allProjects.length > 0 && filtered.length === 0 && (
+        <Card>
+          {keyword ? (
+            <EmptyState
+              title="没有匹配的项目"
+              description={`在「${scopeLabel}」里没有找到包含「${query.trim()}」的项目，可以换个关键词或切换状态查看`}
+              action={
+                <Button type="button" variant="outline" size="sm" onClick={() => setQuery("")}>
+                  清除搜索
+                </Button>
+              }
+            />
+          ) : statusFilter === "archived" ? (
+            <EmptyState
+              title="暂无已归档项目"
+              description="归档后的项目会出现在这里，可随时恢复"
+            />
+          ) : (
+            <EmptyState
+              title="没有进行中的项目"
+              description="已归档的项目可以在「已归档」里查看并恢复"
+              action={
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setStatusParam("archived")}
+                >
+                  查看已归档（{archivedProjects.length}）
+                </Button>
+              }
+            />
+          )}
+        </Card>
+      )}
+
+      {filtered.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((p) => (
+            <Link
+              key={p.id}
+              to={`/projects/${p.id}`}
+              className="group block rounded-xl focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <Card className="h-full gap-0 p-5 transition-shadow duration-200 group-hover:shadow-(--shadow-lift)">
+                <div className="flex items-start justify-between gap-2">
+                  <h2 className="min-w-0 truncate text-base font-semibold">{p.name}</h2>
+                  {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
+                </div>
+                <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
+                  {p.goal || "未填写目标"}
+                </p>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  更新于 {new Date(p.updatedAt).toLocaleString("zh-CN")}
+                </p>
+              </Card>
+            </Link>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

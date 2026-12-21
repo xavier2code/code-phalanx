@@ -1,0 +1,248 @@
+import { isTerminalRunStatus } from "@phalanx/shared";
+import { ArrowDown } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { StepProgress } from "@/components/ui/step-progress";
+import { apiFetch } from "@/lib/api";
+import { runFailureAdvice } from "@/lib/run-advice";
+import { RUN_STEPS, runProgress, runStatusMeta, runStatusStep } from "@/lib/status";
+import type { Run } from "@/lib/types";
+
+const TEXT_LIMIT = 20000;
+const ACTIVITY_LIMIT = 5;
+
+function formatElapsed(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return minutes > 0 ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
+}
+
+type ConnectionState = "connecting" | "open" | "reconnecting" | "polling";
+
+interface RunStreamProps {
+  run: Run;
+  /** 收到终态（done 事件或轮询到终态）时触发，用于刷新运行记录与版本列表 */
+  onDone: (status: string) => void;
+}
+
+/**
+ * 运行过程面板：连接 /api/runs/:id/events。
+ * - SSE 默认从 seq 0 重放，因此同一组件既能看实时运行，也能回放历史运行；
+ * - 断线自动重连（EventSource 带 Last-Event-ID），彻底不可用时降级为 2s 轮询状态；
+ * - 文本输出只在用户停留在底部时自动滚动，手动上滚后暂停并出现「回到底部」。
+ */
+export function RunStream({ run, onDone }: RunStreamProps) {
+  const [status, setStatus] = useState(run.status);
+  const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
+  const [activity, setActivity] = useState<string[]>([]);
+  const [text, setText] = useState("");
+  const [reachedStep, setReachedStep] = useState(() => runStatusStep(run.status) ?? 0);
+  const [error, setError] = useState<{ code?: string; message: string } | null>(() =>
+    isTerminalRunStatus(run.status) && run.errorMessage
+      ? { code: run.errorCode ?? undefined, message: run.errorMessage }
+      : null,
+  );
+  const [conn, setConn] = useState<ConnectionState>("connecting");
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
+  const finishedRef = useRef(false);
+
+  useEffect(() => {
+    const finish = (finalStatus: string) => {
+      if (finishedRef.current) return;
+      finishedRef.current = true;
+      onDoneRef.current(finalStatus);
+    };
+
+    setConn("connecting");
+    const es = new EventSource(`/api/runs/${run.id}/events`);
+    const parse = (e: Event): Record<string, any> => JSON.parse((e as MessageEvent).data);
+
+    es.addEventListener("status", (e) => {
+      const d = parse(e);
+      if (!d.status) return;
+      setStatus(d.status);
+      const step = runStatusStep(d.status);
+      if (step !== null) setReachedStep((prev) => Math.max(prev, step));
+    });
+    es.addEventListener("stage", (e) => {
+      const d = parse(e);
+      setStage({ stage: d.stage, label: d.label });
+    });
+    es.addEventListener("text_delta", (e) => {
+      const d = parse(e);
+      if (typeof d.delta === "string") setText((t) => (t + d.delta).slice(-TEXT_LIMIT));
+    });
+    es.addEventListener("tool_activity", (e) => {
+      const d = parse(e);
+      if (d.state === "start") {
+        setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
+      } else if (d.isError) {
+        setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
+      }
+    });
+    es.addEventListener("error", (e) => {
+      const data = (e as MessageEvent).data;
+      if (typeof data === "string" && data) {
+        const d = JSON.parse(data);
+        // 历史回放时数据库里的 errorMessage 更完整，保留它，只补错误码
+        setError((prev) => ({
+          code: d.code ?? prev?.code,
+          message: prev?.message || d.message || "生成失败",
+        }));
+      }
+    });
+    es.addEventListener("done", (e) => {
+      const d = parse(e);
+      setStatus(d.status);
+      es.close();
+      finish(d.status);
+    });
+    es.onopen = () => setConn("open");
+    es.onerror = () => {
+      // 自定义 event: error 帧到达时 readyState 仍是 OPEN，不当作连接故障
+      if (es.readyState === EventSource.OPEN) return;
+      setConn(es.readyState === EventSource.CLOSED ? "polling" : "reconnecting");
+    };
+    return () => es.close();
+  }, [run.id]);
+
+  const active = !isTerminalRunStatus(status);
+
+  // SSE 彻底不可用（readyState=CLOSED）时轮询 run 状态兜底
+  useEffect(() => {
+    if (conn !== "polling") return;
+    let stopped = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      try {
+        const { run: latest } = await apiFetch<{ run: Run }>(`/api/runs/${run.id}`);
+        if (stopped) return;
+        setStatus(latest.status);
+        const step = runStatusStep(latest.status);
+        if (step !== null) setReachedStep((prev) => Math.max(prev, step));
+        if (isTerminalRunStatus(latest.status)) {
+          if (!finishedRef.current) {
+            finishedRef.current = true;
+            onDoneRef.current(latest.status);
+          }
+          return;
+        }
+      } catch {
+        // 单次轮询失败不打断，下一轮继续
+      }
+      if (!stopped) timer = window.setTimeout(poll, 2000);
+    };
+    void poll();
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
+  }, [conn, run.id]);
+
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [active]);
+
+  const startedMs = new Date(run.startedAt ?? run.createdAt).getTime();
+  const elapsedMs = active
+    ? Math.max(0, now - startedMs)
+    : (run.durationMs ??
+      (run.finishedAt
+        ? Math.max(0, new Date(run.finishedAt).getTime() - startedMs)
+        : null));
+
+  const textRef = useRef<HTMLPreElement>(null);
+  const [stickToBottom, setStickToBottom] = useState(true);
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (el && stickToBottom) el.scrollTop = el.scrollHeight;
+  }, [text, stickToBottom]);
+
+  const handleTextScroll = () => {
+    const el = textRef.current;
+    if (!el) return;
+    setStickToBottom(el.scrollHeight - el.scrollTop - el.clientHeight <= 24);
+  };
+  const scrollToBottom = () => {
+    const el = textRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+    setStickToBottom(true);
+  };
+
+  const st = runStatusMeta(status);
+  const progress = runProgress(status, reachedStep);
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <Badge variant={st.variant}>{st.label}</Badge>
+        {active && stage && (
+          <span className="text-xs text-muted-foreground">{stage.label}</span>
+        )}
+        {elapsedMs !== null && (
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {active ? "已用时" : "用时"} {formatElapsed(elapsedMs)}
+          </span>
+        )}
+      </div>
+
+      {active && (conn === "reconnecting" || conn === "polling") && (
+        <Alert>
+          <AlertDescription>
+            {conn === "reconnecting"
+              ? "实时连接断开，正在重连…"
+              : "实时连接不可用，已切换为轮询更新"}
+          </AlertDescription>
+        </Alert>
+      )}
+
+      <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
+
+      {activity.length > 0 && (
+        <ul className="space-y-1 text-xs text-muted-foreground" aria-label="正在进行的操作">
+          {activity.map((label, i) => (
+            <li key={`${i}-${label}`}>· {label}</li>
+          ))}
+        </ul>
+      )}
+
+      {text && (
+        <div className="relative">
+          <pre
+            ref={textRef}
+            onScroll={handleTextScroll}
+            className="max-h-72 overflow-y-auto rounded-lg bg-muted p-3 text-xs leading-relaxed break-words whitespace-pre-wrap text-foreground"
+          >
+            {text}
+          </pre>
+          {!stickToBottom && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="xs"
+              onClick={scrollToBottom}
+              className="absolute right-2 bottom-2 shadow-xs"
+            >
+              <ArrowDown />
+              回到底部
+            </Button>
+          )}
+        </div>
+      )}
+
+      {error && (
+        <div className="space-y-1">
+          <p className="text-sm break-words text-destructive">{error.message}</p>
+          <p className="text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
+        </div>
+      )}
+    </div>
+  );
+}
