@@ -125,6 +125,18 @@ components:
   reason-tip:
     component: ReasonTip
     usage: "禁用按钮必须包一层说明原因，不允许无解释的 disabled"
+  dialog:
+    component: Dialog
+    usage: "非破坏性编辑（如编辑项目信息）用 Dialog；破坏性确认仍用 AlertDialog"
+  search-input:
+    component: SearchInput
+    usage: "列表页顶部搜索框；/ 聚焦、Esc 清空并失焦；值用 useUrlState 同步进 URL"
+  run-stream:
+    component: RunStream
+    usage: "运行过程面板：SSE 实时 / 历史回放、断线重连与轮询降级、用时、可暂停的自动滚动"
+  material-uploader:
+    component: MaterialUploader
+    usage: "材料上传区：点击 / 拖拽多选、逐个排队上传与进度、失败重试；归档项目只读"
   query-toast:
     component: Toaster (sonner)
     entry: "apps/web/src/lib/query-client.ts QueryCache.onError"
@@ -247,11 +259,13 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - 一律用 `Card` 组合（`CardHeader / CardTitle / CardContent`，标题旁操作走 `CardAction`）；区块标题 `CardTitle className="text-base"`。
 - 卡片内嵌套块用 `rounded-lg bg-muted` 或 `border-t border-border/70` 分隔，不再套 Card。
-- 列表行用 `divide-y divide-border/70`；指标小卡用 `<Card className="gap-0 py-4">`。
+- 列表行两种写法：可交互 / 可切换行用 `-mx-2 space-y-1` 容器 + 行 `rounded-lg px-2 py-2.5 hover:bg-muted/50`（当前查看的行 `bg-accent/60`）；纯静态分组用 `divide-y divide-border/70`。指标小卡用 `<Card className="gap-0 py-4">`。
 
 ### Inputs & Forms
 
 - 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
+- 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
+- 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
@@ -265,12 +279,17 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - 空态：`EmptyState`（表格内用 `TableEmptyRow`）；
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
 - 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
+- 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`。
+- 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
+- 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
+- 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
 - 时间展示用 `new Date(x).toLocaleString("zh-CN")`；元信息用 `text-xs text-muted-foreground`。
 
 ### Dialogs & Feedback
 
-- 删除材料、删除 Key、撤销邀请、禁用成员等破坏性操作一律 `AlertDialog`：标题说明动作，描述写清后果，确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
+- 删除材料、删除 Key、撤销邀请、禁用成员、归档项目等需确认的操作一律 `AlertDialog`：标题说明动作，描述写清后果，破坏性操作确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
+- 需要编辑少量字段（如项目名称 / 目标）用 `components/ui/dialog.tsx` 的 `Dialog`：由父组件在打开时条件挂载、关闭即卸载，表单初值直接取自当前对象，不写同步 `useEffect`；保存中禁止关闭，成功后 toast 并失效相关查询。
 - 需要解释的禁用态 / 风险徽标用 `ReasonTip`（hover / focus 均可见）。
 - 全局错误兜底：`ErrorBoundary` 根级包整个应用、页级包 `<Outlet />` 并以 pathname 为 `resetKey`；页面内部无需再包。
 
@@ -320,5 +339,6 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 ## Known Gaps
 
 - 尚未引入 DataTable / 命令面板 / 帮助系统 / 快捷键；表格与三态目前按页用 `Table*` + 组件组合。
-- 运行流（`RunStream`）当前只展示状态、阶段、工具活动与文本输出，思考过程与 token / 费用明细在后续「运行体验」步骤补。
+- 运行流（`RunStream`）当前只展示状态、阶段、工具活动、文本输出与用时，思考过程与 token / 费用明细在后续「运行体验」步骤补。
+- 项目归档后服务端仅做只读约束的界面层表达（生成 / 上传 / 物料删除 / 切换版本由前端禁用），无独立权限模型。
 - 色彩全部为 OKLCH；若外部工具不识别，以浏览器渲染结果为准。
