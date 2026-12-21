@@ -206,9 +206,21 @@ export async function executeRun(run: RunRow): Promise<void> {
         .catch(() => {});
     }, 2000);
 
+    let budgetDetail = "";
+    const budgetExceeded = (): string | null => {
+      const u = normalizer.usage;
+      const totalTokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
+      if (u.costUsd > env.RUN_MAX_COST_USD) return `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`;
+      if (totalTokens > env.RUN_MAX_TOKENS) return `单次运行 token 消耗超过 ${env.RUN_MAX_TOKENS} 上限`;
+      if (u.turnCount > env.RUN_MAX_TURNS) return `单次运行轮次超过 ${env.RUN_MAX_TURNS} 上限`;
+      return null;
+    };
     budgetTimer = setInterval(() => {
-      if (normalizer.usage.costUsd > env.RUN_MAX_COST_USD && !abortReason) {
+      if (abortReason) return;
+      const detail = budgetExceeded();
+      if (detail) {
         abortReason = "budget_exceeded";
+        budgetDetail = detail;
         requestAbort();
       }
     }, 3000);
@@ -243,11 +255,12 @@ export async function executeRun(run: RunRow): Promise<void> {
       return;
     }
     if (abortReason === "budget_exceeded") {
+      const detail = budgetDetail || `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`;
       await finalizeRun(run.id, "failed", {
         errorCode: "budget_exceeded",
-        errorMessage: `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`,
+        errorMessage: detail,
       });
-      await recorder.append("error", { code: "budget_exceeded", message: "费用超出上限，已停止" });
+      await recorder.append("error", { code: "budget_exceeded", message: `${detail}，已停止` });
       await recorder.append("status", { status: "failed" });
       return;
     }

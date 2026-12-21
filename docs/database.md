@@ -107,7 +107,7 @@ stateDiagram-v2
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
-- **超时**：worker 本地定时器到点发 `abort`；预算超限（`normalizer.usage.costUsd > RUN_MAX_COST_USD`）同样 `abort` 后落 `failed/budget_exceeded`。
+- **超时**：worker 本地定时器到点发 `abort`；预算超限同样 `abort` 后落 `failed/budget_exceeded`。三道闸任一触发即停：费用 `costUsd > RUN_MAX_COST_USD`、总 token（输入+输出+缓存读+缓存写）`> RUN_MAX_TOKENS`、轮次 `> RUN_MAX_TURNS`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token 与轮次闸是必需的。错误信息会写明是哪一道闸。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
 抢任务 SQL（`apps/worker/src/claim.ts`）：
@@ -170,8 +170,8 @@ data/
 | `GET /api/projects/:id/materials` | 已实现 | 材料列表 |
 | `POST /api/projects/:id/materials` | 已实现 | multipart 单文件（字段名 `file`）：校验扩展名（docx/md/pdf）、20MB 大小、每项目 10 份上限 → 流式落盘并同步算 sha256 到 `storage/uploads/<pid>/<mid>/original.<ext>` → 插入 `materials(status=pending)` 入队，worker 轮询转换 |
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
-| `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队 |
-| `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | — |
+| `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
+| `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |

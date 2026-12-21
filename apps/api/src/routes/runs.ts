@@ -47,10 +47,18 @@ export async function runRoutes(app: FastifyInstance) {
       .from(materials)
       .where(and(eq(materials.projectId, project.id), eq(materials.status, "ready")));
     const readyIds = new Set(ready.map((r) => r.id));
-    const materialIds =
-      body.materialIds && body.materialIds.length > 0
-        ? body.materialIds.filter((id) => readyIds.has(id))
-        : [...readyIds];
+    // 显式勾选的材料必须全部就绪，不能静默丢掉——否则用户以为用上了，实际没读
+    if (body.materialIds && body.materialIds.length > 0) {
+      const notReady = body.materialIds.filter((id) => !readyIds.has(id));
+      if (notReady.length > 0) {
+        throw new HttpError(
+          409,
+          "materials_not_ready",
+          `所选材料中有 ${notReady.length} 份尚未转换完成或转换失败，请等待转换完成或取消勾选`,
+        );
+      }
+    }
+    const materialIds = body.materialIds && body.materialIds.length > 0 ? [...body.materialIds] : [...readyIds];
 
     const [active] = await db
       .select({ id: runs.id })
@@ -75,7 +83,15 @@ export async function runRoutes(app: FastifyInstance) {
         thinkingLevel: credential.thinkingLevel,
         credentialId: credential.id,
       })
-      .returning();
+      .returning()
+      .catch((err: unknown) => {
+        // 上面的活跃运行预检查有竞态窗口；部分唯一索引 runs_one_active_per_project 兜底，
+        // 这里把 23505 翻译成 409，而不是让 Fastify 默认抛 500
+        if ((err as { code?: string }).code === "23505") {
+          throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+        }
+        throw err;
+      });
     await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, project.id));
 
     reply.code(201);
@@ -115,6 +131,10 @@ export async function runRoutes(app: FastifyInstance) {
         .where(and(eq(runs.id, run.id), eq(runs.status, "queued")))
         .returning();
       return { run: updated };
+    }
+    if (run.status === "publishing") {
+      // publishing 阶段 worker 已停止轮询取消标记，收下请求只会被静默忽略
+      throw new HttpError(409, "run_publishing", "正在发布版本，无法取消");
     }
     if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) {
       const [updated] = await db

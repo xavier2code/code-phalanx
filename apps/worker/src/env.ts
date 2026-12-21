@@ -11,6 +11,9 @@ const schema = z.object({
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
   RUN_TIMEOUT_SEC: z.coerce.number().int().positive().default(900),
   RUN_MAX_COST_USD: z.coerce.number().nonnegative().default(5),
+  // 自定义端点的 cost 可能为 0，费用熔断对它无效；token 与轮次是独立于单价的硬闸
+  RUN_MAX_TOKENS: z.coerce.number().int().positive().default(3_000_000),
+  RUN_MAX_TURNS: z.coerce.number().int().positive().default(200),
   RUN_MEMORY_MB: z.coerce.number().int().positive().default(2560),
   RUN_CPUS: z.coerce.number().positive().default(1.5),
   WORKER_ID: z.string().optional(),

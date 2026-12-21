@@ -355,6 +355,9 @@ export default function ProjectDetail() {
             取消当前运行
           </button>
         )}
+        {cancelRun.isError && (
+          <p className="text-xs text-amber-700">{errorMessage(cancelRun.error)}</p>
+        )}
       </section>
 
       <section className="grid gap-6 lg:grid-cols-2">

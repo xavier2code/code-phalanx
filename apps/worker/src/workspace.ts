@@ -17,6 +17,7 @@ import { env } from "./env";
 import {
   agentDir,
   inputsDir,
+  runTmpDir,
   sessionsDir,
   siteDir,
   storageDir,
@@ -169,8 +170,24 @@ async function chownRecursive(target: string): Promise<void> {
   }
 }
 
+/**
+ * 只把 worker（root）本轮新建的目录交给 runner 用户：
+ * - 工作区根：只 chown 这一层，不递归
+ * - inputs/：syncInputs 每轮 rm 后重建
+ * - .pi-sessions/：pi（uid 1000）要在里面建会话子目录
+ * - .pi-run/：writeAgentDir 每轮重建，pi 要往 agent 目录写 models-store.json 等
+ * site/ 在 seedSite 时已整体交给 1000，之后由 agent 自己写；再递归它要遍历数万个
+ * node_modules 文件，每轮白花几十秒。
+ */
 export async function fixOwnership(projectId: string): Promise<void> {
-  await chownRecursive(workspaceDir(projectId));
+  await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
+  for (const dir of [inputsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
+    try {
+      await chownRecursive(dir);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+    }
+  }
 }
 
 const FINGERPRINT_IGNORE_DIRS = new Set(["node_modules", "dist", ".git", ".vite"]);
