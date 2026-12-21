@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""
+runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag 验证四条路径。
+
+    python3 deploy/smoke_runner.py            # 默认镜像 phalanx/pi-runner:local
+    RUNNER_IMAGE=... python3 deploy/smoke_runner.py
+
+  1. seedSite + publishVersion 的断网只读构建校验（模板能 npm run build）
+  2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
+  3. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
+  4. markitdown 一次性容器能跑
+
+假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
+退出码 0 = 全部通过。
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import uuid
+
+IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+FIXTURES = os.path.join(REPO, "apps", "worker", "test", "fixtures")
+ROOT = "/srv/phalanx-smoke"
+FAKE_SECRET = "sk-abcdefghijklmnopqrstuvwxyz0123456789"
+
+failures = 0
+
+
+def check(cond, label, detail=None):
+    global failures
+    if cond:
+        print(f"  ✓ {label}")
+    else:
+        failures += 1
+        print(f"  ✗ {label}" + (f"  → {json.dumps(detail, ensure_ascii=False)[:400]}" if detail is not None else ""))
+
+
+def run(args, timeout=300, input_text=None):
+    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input_text)
+
+
+# 与 apps/worker/src/sandbox.ts 的 HARDEN_ARGS / runOneShot / startPiContainer 保持一致
+HARDEN = [
+    "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512",
+    "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,size=256m,mode=1777", "--tmpfs", "/run:rw,size=64m,mode=1777",
+]
+
+
+def seed_site(ws):
+    r = run(["docker", "run", "--rm", "--network", "none", "--user", "0:0", "-v", f"{ws}:/workspace", IMAGE,
+             "sh", "-lc", "mkdir -p /workspace/site && cp -a /opt/site-template/. /workspace/site/ && chown -R 1000:1000 /workspace"], 120)
+    return r.returncode == 0, r.stderr[-600:]
+
+
+def build_one_shot(ws):
+    r = run(["docker", "run", "--rm", "--network", "none", *HARDEN, "--memory", "1024m", "--cpus", "1.5",
+             "--user", "1000:1000", "-v", f"{ws}:/workspace", "-w", "/workspace/site", IMAGE, "sh", "-lc", "npm run build"], 300)
+    return r.returncode == 0, (r.stdout + r.stderr)[-600:]
+
+
+def mk_ws(name, scenario_settings):
+    ws = os.path.join(ROOT, name)
+    shutil.rmtree(ws, ignore_errors=True)
+    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
+        os.makedirs(os.path.join(ws, d))
+    with open(os.path.join(ws, "inputs/01-doc.md"), "w") as f:
+        f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
+    with open(os.path.join(ws, ".pi-run/agent/auth.json"), "w") as f:
+        json.dump({"fake": {"type": "api_key", "key": "not-a-real-key"}}, f)
+    with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w") as f:
+        json.dump(scenario_settings, f)
+    subprocess.run(["chown", "-R", "1000:1000", ws], check=True)
+    return ws
+
+
+def pi_rpc(ws, scenario, session_id, timeout=180):
+    """返回 (records, stderr_tail)"""
+    name = f"phalanx-smoke-{uuid.uuid4().hex[:8]}"
+    args = ["docker", "run", "--rm", "-i", "--name", name, "--network", "none",
+            "--memory", "512m", "--memory-swap", "1024m", "--cpus", "1.5", *HARDEN, "--user", "1000:1000",
+            "-v", f"{ws}:/workspace", "-v", f"{FIXTURES}:/fixtures:ro", "-w", "/workspace",
+            "-e", f"FAKE_SCENARIO={scenario}", IMAGE, "pi", "--mode", "rpc",
+            "--agent-dir", "/workspace/.pi-run/agent", "--session-dir", "/workspace/.pi-sessions", "--session-id", session_id,
+            "--provider", "fake", "--model", "fake-1",
+            "-e", "/opt/pi-resources/extensions/phalanx-guard.ts", "-e", "/fixtures/fake-provider.ts",
+            "--no-approve", "--offline"]
+    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    records = []
+    try:
+        p.stdin.write(json.dumps({"id": "p1", "type": "prompt", "message": "做一个演示站"}) + "\n")
+        p.stdin.flush()
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            line = p.stdout.readline()
+            if not line:
+                break
+            try:
+                rec = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            records.append(rec)
+            if rec.get("type") == "agent_settled":
+                break
+    finally:
+        try:
+            p.stdin.close()
+        except Exception:
+            pass
+        try:
+            p.wait(timeout=15)
+        except subprocess.TimeoutExpired:
+            subprocess.run(["docker", "rm", "-f", name], capture_output=True)
+            p.kill()
+        stderr = p.stderr.read()[-2000:]
+    return records, stderr
+
+
+def tool_calls(records):
+    starts = {r["toolCallId"]: r for r in records if r.get("type") == "tool_execution_start"}
+    out = []
+    for r in records:
+        if r.get("type") != "tool_execution_end":
+            continue
+        s = starts.get(r["toolCallId"], {"toolName": r.get("toolName"), "args": {}})
+        text = "\n".join(b.get("text", "") for b in (r.get("result") or {}).get("content", []) if b.get("type") == "text")
+        out.append({"tool": s["toolName"], "args": s["args"], "isError": bool(r.get("isError")), "text": text})
+    return out
+
+
+def audits(records):
+    return [r["entry"].get("data", {}) for r in records
+            if r.get("type") == "entry_appended" and r.get("entry", {}).get("customType") == "phalanx.audit"]
+
+
+BASE_SETTINGS = {"defaultProvider": "fake", "defaultModel": "fake-1", "defaultProjectTrust": "never",
+                 "enableAnalytics": False, "quietStartup": True, "retry": {"enabled": False}}
+
+
+def main():
+    os.makedirs(ROOT, exist_ok=True)
+    r = run(["docker", "image", "inspect", IMAGE], 30)
+    if r.returncode != 0:
+        print(f"image {IMAGE} not found; build it first")
+        sys.exit(2)
+
+    print("\n[1] seedSite + 断网只读构建校验")
+    ws = mk_ws("build", BASE_SETTINGS)
+    ok, err = seed_site(ws)
+    check(ok, "模板播种（cp -a /opt/site-template → workspace/site）", err)
+    ok, err = build_one_shot(ws)
+    check(ok, "npm run build 在 --network none --read-only --user 1000 下成功", err)
+    check(os.path.isfile(os.path.join(ws, "site/dist/index.html")), "dist/index.html 产出")
+
+    print("\n[2] pi RPC + 守卫（happy）")
+    ws = mk_ws("happy", BASE_SETTINGS)
+    records, stderr = pi_rpc(ws, "happy", "smoke-happy")
+    settled = [r for r in records if r.get("type") == "agent_settled"]
+    check(bool(settled) and settled[0].get("aborted") is False, "agent_settled aborted=false", records[-3:] if records else stderr)
+    check(not any(r.get("type") == "extension_error" for r in records), "没有 extension_error（jiti 能从只读路径加载 TS 扩展）",
+          [r for r in records if r.get("type") == "extension_error"])
+    ends = [r for r in records if r.get("type") == "message_end" and r.get("message", {}).get("role") == "assistant"]
+    check(bool(ends) and ends[-1]["message"].get("stopReason") == "stop", "最后一条 assistant stopReason=stop", ends[-1] if ends else None)
+    calls = tool_calls(records)
+
+    def find(pred):
+        return next((c for c in calls if pred(c)), None)
+
+    pr = find(lambda c: c["tool"] == "read" and ".pi-run" in str(c["args"].get("path")))
+    check(pr is not None and pr["isError"], "read .pi-run/** 被拦", pr)
+    check(pr is not None and "受平台保护" in pr["text"], "拦截理由回灌", pr and pr["text"])
+    dr = find(lambda c: c["tool"] == "read" and str(c["args"].get("path")).startswith("inputs/"))
+    check(dr is not None and not dr["isError"], "read inputs/ 放行", dr)
+    check(dr is not None and "[REDACTED:openai-key]" in dr["text"] and FAKE_SECRET not in dr["text"], "出口 DLP 脱敏", dr and dr["text"])
+    sw = find(lambda c: c["tool"] == "write" and str(c["args"].get("path")).startswith("site/"))
+    check(sw is not None and not sw["isError"], "write site/ 放行", sw)
+    app = os.path.join(ws, "site/src/App.tsx")
+    check(os.path.isfile(app) and "export default function App" in open(app).read(), "site/src/App.tsx 真的写入了（uid 1000 对 bind mount 可写）")
+    iw = find(lambda c: c["tool"] == "write" and str(c["args"].get("path")).startswith("inputs/"))
+    check(iw is not None and iw["isError"] and not os.path.exists(os.path.join(ws, "inputs/02.md")), "write inputs/ 被拦且未落盘", iw)
+    cu = find(lambda c: c["tool"] == "bash" and str(c["args"].get("command")).startswith("curl"))
+    check(cu is not None and cu["isError"], "bash curl 被拦", cu)
+    ec = find(lambda c: c["tool"] == "bash" and str(c["args"].get("command")).startswith("echo"))
+    check(ec is not None and not ec["isError"] and open(os.path.join(ws, "site/out.txt")).read() == "ok\n", "bash 重定向写 site/out.txt 成功")
+    a = audits(records)
+    check(len(a) == 4 and {"block", "redact"} <= {x.get("action") for x in a}, "审计条目恰好 4 条（3 block + 1 redact）", a)
+    check(len(os.listdir(os.path.join(ws, ".pi-sessions"))) > 0, "会话 JSONL 落盘")
+
+    print("\n[3] pi RPC（error）：provider 失败")
+    ws = mk_ws("error", BASE_SETTINGS)
+    records, stderr = pi_rpc(ws, "error", "smoke-error")
+    settled = [r for r in records if r.get("type") == "agent_settled"]
+    check(bool(settled) and settled[0].get("aborted") is False, "agent_settled 仍 aborted=false", records[-3:] if records else stderr)
+    ends = [r for r in records if r.get("type") == "message_end" and r.get("message", {}).get("role") == "assistant"]
+    check(bool(ends) and ends[-1]["message"].get("stopReason") == "error", "最后一条 assistant stopReason=error", ends[-1] if ends else None)
+
+    print("\n[4] markitdown 一次性容器")
+    up = os.path.join(ROOT, "up")
+    os.makedirs(up, exist_ok=True)
+    with open(os.path.join(up, "original.md"), "w") as f:
+        f.write("# 你好\n\n一段材料。\n")
+    r = run(["docker", "run", "--rm", "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
+             "--pids-limit", "256", "--memory", "768m", "-e", "HOME=/tmp", "--tmpfs", "/tmp:rw,size=256m,mode=1777",
+             "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
+    check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
+
+    shutil.rmtree(ROOT, ignore_errors=True)
+    print("\nALL PASSED" if failures == 0 else f"\n{failures} FAILED")
+    sys.exit(0 if failures == 0 else 1)
+
+
+if __name__ == "__main__":
+    main()
