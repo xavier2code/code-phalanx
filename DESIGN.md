@@ -1,0 +1,306 @@
+---
+version: "1.0"
+name: Code Phalanx Design
+scope: apps/web (React 19 + Vite 7 + Tailwind v4 + Radix primitives)
+source-of-truth:
+  - apps/web/src/index.css            # 色板 / 圆角 / 阴影 / 动效 token 唯一定义点
+  - apps/web/src/lib/status.ts        # 状态 → 文案 + Badge variant 唯一映射
+  - apps/web/src/components/ui/       # 基础组件，页面不重复造控件
+description: "Code Phalanx 的产品演示生成平台界面：shadcn 风格底色，靛蓝主色承载品牌与主操作；卡片是无描边的静态浮雕；状态色由 lib/status.ts 统一映射；全站 token 化并同构支持暗色，禁止平行色板。"
+
+colors:
+  brand:
+    primary: var(--primary)                  # light oklch(0.52 0.19 260) / dark oklch(0.72 0.16 258)
+    primary-foreground: var(--primary-foreground)
+    secondary: var(--secondary)
+    secondary-foreground: var(--secondary-foreground)
+    accent: var(--accent)
+    accent-foreground: var(--accent-foreground)
+  surface:
+    background: var(--background)
+    card: var(--card)
+    popover: var(--popover)
+    muted: var(--muted)
+  text:
+    foreground: var(--foreground)
+    muted-foreground: var(--muted-foreground)
+    card-foreground: var(--card-foreground)
+  line:
+    border: var(--border)
+    input: var(--input)
+    ring: var(--ring)
+  semantic:
+    success: var(--success)
+    success-foreground: var(--success-foreground)
+    warning: var(--warning)
+    warning-foreground: var(--warning-foreground)
+    info: var(--info)
+    info-foreground: var(--info-foreground)
+    destructive: var(--destructive)
+    destructive-foreground: var(--destructive-foreground)
+  chart:
+    chart-1: var(--chart-1)
+    chart-2: var(--chart-2)
+    chart-3: var(--chart-3)
+    chart-4: var(--chart-4)
+    chart-5: var(--chart-5)
+
+typography:
+  font-family: "Inter Variable, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Source Han Sans SC', 'Noto Sans SC', sans-serif"
+  features: "kern, tnum, cv05"
+  page-title: "text-xl font-semibold"        # 仅经 PageHeader 渲染
+  card-title: "text-base"
+  body: "text-sm"
+  meta: "text-xs text-muted-foreground"
+  metric: "text-2xl font-semibold tabular-nums"
+
+rounded:
+  base: 0.875rem                             # --radius
+  card: "rounded-xl"
+  control: "rounded-md"                      # 按钮 / 输入框
+  badge: "rounded-full"
+
+spacing:
+  page-sections: space-y-5                   # 页面大区块
+  card-blocks: space-y-3                     # 卡片内子块
+  width-page: max-w-7xl                      # 全站页面统一宽度（App shell）
+
+shadows:
+  soft: var(--shadow-soft)                   # 浮雕卡片唯一默认阴影（零偏移全向）
+  lift: var(--shadow-lift)                   # 仅可点击卡片 hover 时使用
+
+motion:
+  fast: 120ms
+  base: 200ms
+  slow: 300ms
+  ease: var(--ease-spring)
+
+components:
+  page-header:
+    component: PageHeader
+    structure: "h1 左侧竖条 + description + actions 槽"
+  button-primary:
+    component: Button
+    variant: default
+    usage: "每页至多一个主操作"
+  button-secondary:
+    component: Button
+    variant: outline
+  button-inline:
+    component: Button
+    variant: ghost
+    size: xs
+  button-danger:
+    component: Button
+    variant: destructive
+    confirm: AlertDialog                     # 危险操作一律二次确认
+  badge:
+    component: Badge
+    usage: "唯一权威映射见 lib/status.ts 与下方「状态语义」表"
+  card:
+    component: Card
+    background: "{colors.surface.card}"
+    shadow: "{shadows.soft}"
+    border: none                             # 禁止给 Card 加 border
+    hover: none                              # 静态卡片不加 hover；可点击卡片可用 shadow-lift
+  input:
+    component: Input
+    focus: "border-ring + ring-[3px] ring-ring/40"
+    height: h-9
+  empty-state:
+    component: EmptyState
+    fields: "title + description? + steps? + action?"
+  error-state:
+    component: ErrorState
+    fields: "原因 + 重试按钮"
+  reason-tip:
+    component: ReasonTip
+    usage: "禁用按钮必须包一层说明原因，不允许无解释的 disabled"
+  query-toast:
+    component: Toaster (sonner)
+    entry: "apps/web/src/lib/query-client.ts QueryCache.onError"
+---
+
+# Code Phalanx DESIGN.md
+
+> 交给设计 / 编码代理的界面契约。`AGENTS.md` 管「怎么建项目」，本文件管「界面长什么样」。规则与源码冲突时，以 `apps/web/src/index.css` 和 `apps/web/src/lib/status.ts` 为准，并回来修正本文件。
+
+## Overview
+
+Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台：上传材料 → 写提示词 → Agent 在隔离容器生成 Vite + React 演示站 → 预览、迭代、下载源码。界面需要让非工程用户也能看懂当前进行到哪一步、为什么失败、下一步做什么。
+
+设计气质：安静、清晰、可扫描。靛蓝主色（hue 260）只用于主操作、当前标记、品牌图标与焦点环；层次来自留白、浮雕卡片与一致的语义色，而不是渐变或装饰。
+
+**Key Characteristics:**
+
+- 主操作每页至多一个：`Button` 默认 variant；次操作 `outline`，行内操作 `ghost`。
+- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 凸起。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
+- 状态色是**唯一权威映射**：同一状态全站同一 Badge variant，映射集中在 `apps/web/src/lib/status.ts`。
+- 文案全部简体中文，面向非技术用户：说「正在生成页面」而不是内部事件名；错误给出可读原因与建议。
+- 所有颜色走 CSS 变量，`next-themes` 暗色全覆盖；没有只做浅色的组件。
+
+## Colors
+
+### Brand & Accent
+
+- `--primary` 靛蓝：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图。
+- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover 与选中行底色。
+- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页左侧品牌区）。
+
+### Surface
+
+| Token | 用途 |
+| --- | --- |
+| `--background` | 页面底 |
+| `--card` | 卡片 / 弹层底（浮雕主体） |
+| `--popover` | 下拉、Tooltip、toast |
+| `--muted` | 弱化区块底（代码块、进度条轨道） |
+
+### Text
+
+- `--foreground` 主文本；`--muted-foreground` 辅助 / 元信息。
+- 成功结果不要用绿色小字（对比度不足）：用 `text-foreground` + `text-success` 图标（如 Settings 测试结果）；失败 / 错误文案用 `text-destructive`。
+
+### Semantic
+
+| 语义 | Badge variant | 用途 |
+| --- | --- | --- |
+| 成功 / 完成 / 有效 / 正常 | `success` | succeeded、ready、有效邀请、正常账号 |
+| 警告 / 风险 / 已脱敏 | `warning` | 过期邀请、DLP 脱敏提示 |
+| 进行中 / 信息 | `info` | queued 前置阶段、running、publishing、converting、管理员角色 |
+| 失败 / 拒绝 | `destructive` | failed、timed_out、aborted、解析失败、已撤销 |
+| 中性 / 结束 | `secondary` | settled、已使用、成员角色、已禁用 |
+| 弱化 / 取消 / 归档 | `outline` | canceled、已归档 |
+| 当前 / 默认标记 | `default` | 当前版本、默认 Key |
+
+规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。
+
+### 状态语义权威表（`apps/web/src/lib/status.ts`）
+
+- 运行（`runStatusMeta`）：`queued` secondary 排队中；`preparing` info 准备中；`running` info 生成中；`publishing` info 正在发布；`succeeded` success 已完成；`failed` destructive 失败；`canceled` outline 已取消；`timed_out` destructive 超时；`aborted` destructive 已中止；`settled` secondary 生成结束。
+- 材料（`materialStatusMeta`）：`pending` / `converting` info 解析中；`ready` success 已解析；`failed` destructive 解析失败。
+- 邀请（`inviteState`）：`active` success 有效；`used` secondary 已使用；`expired` warning 已过期；`revoked` destructive 已撤销。
+- 成员：角色 `admin` info 管理员 / `member` secondary 成员；状态 `active` success 正常 / `disabled` secondary 已禁用。
+
+## Typography
+
+- 字体：`Inter Variable`（`@fontsource-variable/inter`，英文与数字）+ 中文回落苹方 / 思源黑体；全局等宽数字 `tnum`，表格、指标、时间一律 `tabular-nums`。
+- 页面标题 `text-xl font-semibold` 仅经 `PageHeader`；卡片标题 `CardTitle className="text-base"`；正文 `text-sm`；辅助 `text-xs text-muted-foreground`；指标数字 `text-2xl font-semibold tabular-nums`。
+- 不引入第四档字号；层级靠字重与颜色，不靠加字号或 `letter-spacing`。
+
+## Layout
+
+```tsx
+<div className="space-y-5">
+  <PageHeader title="…" description="…" actions={…} />
+  {/* 内容 */}
+</div>
+```
+
+- 页面外壳（顶栏 + `max-w-7xl` + 页边距）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽。
+- 页面纵向节奏：大区块 `space-y-5`，卡片内部子块 `space-y-3`。
+- 双栏内容用 `grid items-start gap-4 lg:grid-cols-2`（如 ProjectDetail 的材料 / 当前版本、版本历史 / 运行记录）。
+- 间距只用 Tailwind 刻度，不写任意值。
+
+## Elevation & Depth
+
+- **浮雕卡片**：`Card` 无描边，`--shadow-soft` 为四边均匀零偏移阴影；默认不挂 hover。
+- `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡），且必须同时给可见的 `focus-visible` 环。
+- 新组件一律 `shadow-(--shadow-soft)`；**禁止自写 shadow 值、禁止给 Card 加 border**。
+- 浮层（Select / AlertDialog / Tooltip / toast）用 `--popover` + 默认阴影。
+
+## Shapes
+
+| Token | 用途 |
+| --- | --- |
+| `--radius`（0.875rem） | 卡片 / 弹层（`rounded-xl`） |
+| `--radius-md` | 按钮、输入框、Select |
+| `rounded-full` | Badge、进度条、头像位 |
+
+## Components
+
+### Buttons
+
+- 主操作：`<Button>`（每个页面 / 表单至多一个，如保存 Key、新建项目、开始生成）。
+- 次操作：`variant="outline" size="xs|sm"`（测试连接、打开预览、复制）。
+- 行内操作：`variant="ghost" size="xs"`；危险行内操作加 `text-muted-foreground hover:bg-destructive/10 hover:text-destructive`（或 `text-destructive`），并且必须走 `AlertDialog` 确认。
+- 表单内非提交按钮必须写 `type="button"`。
+- 禁用态若原因不明显，必须用 `<ReasonTip reason="…">` 包住。
+
+### Cards & Containers
+
+- 一律用 `Card` 组合（`CardHeader / CardTitle / CardContent`，标题旁操作走 `CardAction`）；区块标题 `CardTitle className="text-base"`。
+- 卡片内嵌套块用 `rounded-lg bg-muted` 或 `border-t border-border/70` 分隔，不再套 Card。
+- 列表行用 `divide-y divide-border/70`；指标小卡用 `<Card className="gap-0 py-4">`。
+
+### Inputs & Forms
+
+- 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
+- 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
+- 勾选用 Radix `Checkbox` + `Label htmlFor`。
+- 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
+- 表单网格：`grid gap-4 sm:grid-cols-2`；紧凑内联筛选 `grid gap-3 sm:grid-cols-[1fr_2fr_auto]`。
+
+### Data Display & States
+
+- 表格用 `components/ui/table` 的 `Table*` 组合，外层已带 `table-scroll-shadow` 横向滚动提示；表体内容用 `min-w-[…]` 保证窄屏不挤压；数字列 `text-right tabular-nums`。
+- 三态写法统一：
+  - loading：卡片 / 列表用 `Skeleton`，表格用 `TableRowsSkeleton`；
+  - 空态：`EmptyState`（表格内用 `TableEmptyRow`）；
+  - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
+- toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
+- 时间展示用 `new Date(x).toLocaleString("zh-CN")`；元信息用 `text-xs text-muted-foreground`。
+
+### Dialogs & Feedback
+
+- 删除材料、删除 Key、撤销邀请、禁用成员等破坏性操作一律 `AlertDialog`：标题说明动作，描述写清后果，确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
+- 需要解释的禁用态 / 风险徽标用 `ReasonTip`（hover / focus 均可见）。
+- 全局错误兜底：`ErrorBoundary` 根级包整个应用、页级包 `<Outlet />` 并以 pathname 为 `resetKey`；页面内部无需再包。
+
+### Theme
+
+- `ThemeProvider`（`next-themes`，`attribute="class"`，`storageKey="phalanx-theme"`）在 `main.tsx`；`index.html` 内联脚本按同一 key 预置 `.dark` 防闪烁，改 key 必须两处同改。
+- 切换入口是顶栏 `ThemeToggle`（内部调用 `runThemeTransition` 加 `.theme-transition` 过渡），页面不要自建切换按钮。
+
+### Auth Pages
+
+- 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 图标前缀 `Input className="pl-8"`。
+
+## Do's and Don'ts
+
+### Do
+
+- 新页面先套 `PageHeader` + `Card` + 三态（Skeleton / EmptyState / ErrorState）骨架，再填内容。
+- 状态一律用 `lib/status.ts` 的函数；新增状态先改它。
+- 数字用 `tabular-nums`；元信息用 `text-xs text-muted-foreground`。
+- 颜色、阴影、圆角、动效只用既有 token；需要新 token 先改 `apps/web/src/index.css`。
+- 新增交互后同时检查暗色模式与窄屏（`sm`/`lg` 断点）。
+
+### Don't
+
+- 新增平行色板或自造 hex、`text-slate-*`、`bg-white`、`text-gray-*` 等不映射暗色的类。
+- 给 `Card` 加 border 或自写 shadow；默认给静态卡片挂 hover 浮动。
+- 同一状态在不同页面用不同 Badge variant。
+- 用 `window.confirm` / `window.alert`；破坏性操作必须 `AlertDialog`。
+- 用 `disabled` 按钮却不说明原因。
+- 随意加字号档位或加 `letter-spacing` 造层级。
+
+## Dark Mode & Accessibility
+
+- 所有颜色走 CSS 变量（`.dark` 下同色相提亮）；语义色直接用 Badge variant 或 `text-success / text-warning / text-destructive`。
+- `focus-visible` 环不得移除；可点击的非按钮容器（如项目卡链接）必须自己补 `focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none`。
+- 尊重 `prefers-reduced-motion`：全局规则已把动画压为瞬时，勿另写绕过。
+- 纯图标按钮必须有 `aria-label`；表单控件无可见标签时必须有 `aria-label`。
+
+## Iteration Guide
+
+1. 改视觉规则 → 先改本文件，再改 `apps/web/src/index.css`（`:root` / `.dark` / `@theme inline`）。
+2. 加组件 → 放 `apps/web/src/components/ui/`，基于 `radix-ui` + `cva` + `cn`，不要在页面里手写重复控件。
+3. 加页面 → `PageHeader` + 三态 + 暗色 / 窄屏走查。
+4. 加状态 → 先补 `lib/status.ts` 与本文件「状态语义权威表」，再落业务代码。
+
+## Known Gaps
+
+- 尚未引入 DataTable / 命令面板 / 帮助系统 / 快捷键；表格与三态目前按页用 `Table*` + 组件组合。
+- 运行流（`RunStream`）当前只展示状态、阶段、工具活动与文本输出，思考过程与 token / 费用明细在后续「运行体验」步骤补。
+- 色彩全部为 OKLCH；若外部工具不识别，以浏览器渲染结果为准。
