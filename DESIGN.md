@@ -73,7 +73,9 @@ motion:
   fast: 120ms
   base: 200ms
   slow: 300ms
+  roll: 500ms                                  # 滚动换字
   ease: var(--ease-spring)
+  ease-editorial: var(--ease-editorial)         # expo-out：滚动换字 / 进度光带
 
 components:
   page-header:
@@ -83,6 +85,10 @@ components:
     component: Button
     variant: default
     usage: "每页至多一个主操作"
+  button-rolling:
+    component: Button
+    prop: rolling
+    usage: "每页主操作（普通 button）悬停时文案上下滚动换字；asChild 链接与危险操作不用"
   button-secondary:
     component: Button
     variant: outline
@@ -97,6 +103,9 @@ components:
   badge:
     component: Badge
     usage: "唯一权威映射见 lib/status.ts 与下方「状态语义」表"
+  step-progress:
+    component: StepProgress
+    usage: "01/02/03 编号 + 细线轨的分步进度条；运行进度映射见 lib/status.ts 的 runProgress()"
   card:
     component: Card
     background: "{colors.surface.card}"
@@ -178,6 +187,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 ### 状态语义权威表（`apps/web/src/lib/status.ts`）
 
 - 运行（`runStatusMeta`）：`queued` secondary 排队中；`preparing` info 准备中；`running` info 生成中；`publishing` info 正在发布；`succeeded` success 已完成；`failed` destructive 失败；`canceled` outline 已取消；`timed_out` destructive 超时；`aborted` destructive 已中止；`settled` secondary 生成结束。
+- 运行进度（`RUN_STEPS` / `runProgress` / `runStatusStep`）：`preparing` 停在第 1 步「准备」；`running` / `settled` 在第 2 步「生成」；`publishing` 在第 3 步「发布」；`succeeded` 三步全亮；`failed` / `timed_out` 在已到达的最远步骤标红；`canceled` 停在已到达步骤且不标红。
 - 材料（`materialStatusMeta`）：`pending` / `converting` info 解析中；`ready` success 已解析；`failed` destructive 解析失败。
 - 邀请（`inviteState`）：`active` success 有效；`used` secondary 已使用；`expired` warning 已过期；`revoked` destructive 已撤销。
 - 成员：角色 `admin` info 管理员 / `member` secondary 成员；状态 `active` success 正常 / `disabled` secondary 已禁用。
@@ -217,11 +227,17 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 | `--radius-md` | 按钮、输入框、Select |
 | `rounded-full` | Badge、进度条、头像位 |
 
+## Motion
+
+- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）。
+- 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。
+- 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
+
 ## Components
 
 ### Buttons
 
-- 主操作：`<Button>`（每个页面 / 表单至多一个，如保存 Key、新建项目、开始生成）。
+- 主操作：`<Button>`（每个页面 / 表单至多一个，如保存 Key、新建项目、开始生成）；加 `rolling` 后 hover 时文案上下滚动换字（仅普通 button，`asChild` 链接忽略）。
 - 次操作：`variant="outline" size="xs|sm"`（测试连接、打开预览、复制）。
 - 行内操作：`variant="ghost" size="xs"`；危险行内操作加 `text-muted-foreground hover:bg-destructive/10 hover:text-destructive`（或 `text-destructive`），并且必须走 `AlertDialog` 确认。
 - 表单内非提交按钮必须写 `type="button"`。
@@ -248,6 +264,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - loading：卡片 / 列表用 `Skeleton`，表格用 `TableRowsSkeleton`；
   - 空态：`EmptyState`（表格内用 `TableEmptyRow`）；
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
+- 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
 - 时间展示用 `new Date(x).toLocaleString("zh-CN")`；元信息用 `text-xs text-muted-foreground`。
 
@@ -289,7 +306,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - 所有颜色走 CSS 变量（`.dark` 下同色相提亮）；语义色直接用 Badge variant 或 `text-success / text-warning / text-destructive`。
 - `focus-visible` 环不得移除；可点击的非按钮容器（如项目卡链接）必须自己补 `focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none`。
-- 尊重 `prefers-reduced-motion`：全局规则已把动画压为瞬时，勿另写绕过。
+- 滚动换字的第二层文案必须 `aria-hidden="true"`（读屏只读一份）；进度条当前步骤用 `aria-current="step"`。
+- 尊重 `prefers-reduced-motion`：全局规则已把动画压为瞬时，勿另写绕过；依赖位移表达含义的动效（滚动换字、进度光带）还需用 `motion-safe:` 或 `motion-reduce:` 提供静态形态。
 - 纯图标按钮必须有 `aria-label`；表单控件无可见标签时必须有 `aria-label`。
 
 ## Iteration Guide
