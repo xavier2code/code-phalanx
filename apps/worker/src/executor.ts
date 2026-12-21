@@ -1,0 +1,262 @@
+import type { ChildProcessWithoutNullStreams } from "node:child_process";
+import { rm } from "node:fs/promises";
+import { env } from "./env";
+import { pool } from "./db";
+import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
+import { agentDir } from "./paths";
+import { publishVersion } from "./publish";
+import { PiRpc } from "./rpc";
+import { rmContainerForce, startPiContainer } from "./sandbox";
+import {
+  fixOwnership,
+  prepareProjectWorkspace,
+  syncInputs,
+  writeAgentDir,
+  type CredentialRow,
+  type MaterialForRun,
+  type RunRow,
+} from "./workspace";
+
+async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
+  const { rows } = await pool.query<{ id: string; filename: string; md_key: string }>(
+    `SELECT id, filename, md_key FROM materials
+      WHERE project_id = $1 AND status = 'ready' AND md_key IS NOT NULL AND id = ANY($2::uuid[])
+      ORDER BY created_at`,
+    [run.projectId, run.materialIds],
+  );
+  return rows.map((r) => ({ id: r.id, filename: r.filename, mdKey: r.md_key }));
+}
+
+async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
+  await pool.query(
+    `UPDATE runs
+        SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
+            cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
+      WHERE id = $1`,
+    [
+      runId,
+      usage.inputTokens,
+      usage.outputTokens,
+      usage.cacheReadTokens,
+      usage.cacheWriteTokens,
+      usage.costUsd.toFixed(6),
+      usage.turnCount,
+      usage.toolCallCount,
+    ],
+  );
+}
+
+async function finalizeRun(
+  runId: string,
+  status: "succeeded" | "failed" | "canceled" | "timed_out",
+  opts: { errorCode?: string; errorMessage?: string; versionId?: string } = {},
+): Promise<void> {
+  await pool.query(
+    `UPDATE runs
+        SET status = $2, error_code = $3, error_message = $4,
+            version_id = COALESCE($5, version_id), finished_at = now(), updated_at = now(),
+            duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
+      WHERE id = $1`,
+    [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null, opts.versionId ?? null],
+  );
+}
+
+export async function executeRun(run: RunRow): Promise<void> {
+  const recorder = new RunRecorder(pool, run.id);
+  await recorder.init();
+  const containerName = `phalanx-run-${run.id}`;
+
+  let child: ChildProcessWithoutNullStreams | null = null;
+  let stderrTail = "";
+  let timeoutTimer: NodeJS.Timeout | undefined;
+  let cancelTimer: NodeJS.Timeout | undefined;
+  let budgetTimer: NodeJS.Timeout | undefined;
+  const clearTimers = () => {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (cancelTimer) clearInterval(cancelTimer);
+    if (budgetTimer) clearInterval(budgetTimer);
+  };
+
+  try {
+    await recorder.append("status", { status: "preparing" });
+    await recorder.append("stage", { stage: "analyze", label: "准备材料与工作区" });
+
+    if (!run.credentialId) {
+      throw Object.assign(new Error("模型 Key 已被删除，请重新配置后重试"), {
+        code: "credential_missing",
+      });
+    }
+    const credRes = await pool.query<CredentialRow>(
+      `SELECT id, provider, base_url AS "baseUrl", api_kind AS "apiKind", api_key_enc AS "apiKeyEnc"
+         FROM provider_credentials WHERE id = $1`,
+      [run.credentialId],
+    );
+    const credential = credRes.rows[0];
+    if (!credential) {
+      throw Object.assign(new Error("模型 Key 已被删除，请重新配置后重试"), {
+        code: "credential_missing",
+      });
+    }
+
+    await prepareProjectWorkspace(run.projectId);
+    const mats = await loadReadyMaterials(run);
+    await syncInputs(run.projectId, mats);
+    await writeAgentDir(run, credential);
+    await fixOwnership(run.projectId);
+
+    await pool.query(
+      "UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1",
+      [run.id, containerName],
+    );
+    await recorder.append("status", { status: "running" });
+
+    const piArgs = [
+      "--mode",
+      "rpc",
+      "--agent-dir",
+      "/workspace/.pi-run/agent",
+      "--session-dir",
+      "/workspace/.pi-sessions",
+      "--session-id",
+      run.agentSessionId,
+      "--provider",
+      run.provider,
+      "--model",
+      run.model,
+      ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
+      "--no-approve",
+    ];
+    const proc = startPiContainer({
+      containerName,
+      projectId: run.projectId,
+      piArgs,
+    });
+    child = proc.child;
+
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4000);
+    });
+
+    const rpc = new PiRpc(child.stdin, child.stdout);
+    const normalizer = new PiEventNormalizer(recorder);
+    rpc.onRecord((record) => {
+      void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
+    });
+
+    const settled = new Promise<{ aborted: boolean }>((resolve) => {
+      normalizer.onSettled = resolve;
+    });
+
+    let abortReason: "timeout" | "budget_exceeded" | "canceled" | null = null;
+    const requestAbort = () => {
+      void rpc.abort().catch(() => {});
+    };
+
+    timeoutTimer = setTimeout(() => {
+      if (!abortReason) {
+        abortReason = "timeout";
+        requestAbort();
+      }
+    }, env.RUN_TIMEOUT_SEC * 1000);
+
+    cancelTimer = setInterval(() => {
+      void pool
+        .query<{ cancel_requested_at: Date | null }>(
+          "SELECT cancel_requested_at FROM runs WHERE id = $1",
+          [run.id],
+        )
+        .then(({ rows }) => {
+          if (rows[0]?.cancel_requested_at && !abortReason) {
+            abortReason = "canceled";
+            requestAbort();
+          }
+        })
+        .catch(() => {});
+    }, 2000);
+
+    budgetTimer = setInterval(() => {
+      if (normalizer.usage.costUsd > env.RUN_MAX_COST_USD && !abortReason) {
+        abortReason = "budget_exceeded";
+        requestAbort();
+      }
+    }, 3000);
+
+    const accepted = await rpc.prompt(run.prompt);
+    if (!accepted.success) {
+      throw Object.assign(new Error(accepted.error ?? "Pi 拒绝了本次提示词"), {
+        code: "prompt_rejected",
+      });
+    }
+
+    const outcome = await settled;
+    clearTimers();
+    await persistUsage(run.id, normalizer.usage);
+
+    if (abortReason === "timeout") {
+      await finalizeRun(run.id, "timed_out", {
+        errorCode: "timeout",
+        errorMessage: `运行超过 ${env.RUN_TIMEOUT_SEC} 秒上限`,
+      });
+      await recorder.append("status", { status: "timed_out" });
+      return;
+    }
+    if (abortReason === "budget_exceeded") {
+      await finalizeRun(run.id, "failed", {
+        errorCode: "budget_exceeded",
+        errorMessage: `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`,
+      });
+      await recorder.append("error", { code: "budget_exceeded", message: "费用超出上限，已停止" });
+      await recorder.append("status", { status: "failed" });
+      return;
+    }
+    if (abortReason === "canceled") {
+      await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
+      await recorder.append("status", { status: "canceled" });
+      return;
+    }
+    if (outcome.aborted) {
+      await finalizeRun(run.id, "failed", { errorCode: "aborted", errorMessage: "生成被中止" });
+      await recorder.append("error", { code: "aborted", message: "生成被中止" });
+      await recorder.append("status", { status: "failed" });
+      return;
+    }
+
+    await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
+      run.id,
+    ]);
+    await recorder.append("status", { status: "publishing" });
+    await recorder.append("stage", { stage: "publish", label: "整理产物与版本" });
+
+    const published = await publishVersion(run);
+    await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
+    await recorder.append("status", {
+      status: "succeeded",
+      versionId: published.versionId,
+      versionNo: published.versionNo,
+    });
+  } catch (err) {
+    clearTimers();
+    const e = (err ?? {}) as Error & { code?: string; stderr?: string };
+    const code = e.code && !/^E[A-Z]+$/.test(e.code) ? e.code : "internal";
+    const rawDetail = e.stderr || e.message || String(err);
+    const detail = (stderrTail ? `${rawDetail}\n--- stderr ---\n${stderrTail}` : rawDetail).slice(0, 1500);
+    try {
+      await finalizeRun(run.id, "failed", { errorCode: code, errorMessage: detail });
+      await recorder.append("error", { code, message: (e.message || "生成失败").slice(0, 500) });
+      await recorder.append("status", { status: "failed" });
+    } catch (finalizeErr) {
+      console.error("[worker] finalize failed:", finalizeErr);
+    }
+    console.error(`[worker] run ${run.id} failed:`, err);
+  } finally {
+    clearTimers();
+    await rmContainerForce(containerName);
+    try {
+      child?.kill("SIGTERM");
+    } catch {
+      // 进程可能已退出
+    }
+    // agent 目录里有解密后的 Key，运行结束立即清除
+    await rm(agentDir(run.projectId), { recursive: true, force: true });
+  }
+}

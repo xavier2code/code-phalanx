@@ -1,0 +1,199 @@
+# 数据库设计
+
+PostgreSQL 16，所有表都在一个库 `phalanx` 的 `public` schema 下。DDL 见 [`packages/db/migrations/0000_init.sql`](../packages/db/migrations/0000_init.sql)，Drizzle 镜像见 [`packages/db/src/schema.ts`](../packages/db/src/schema.ts)。
+
+## 设计原则
+
+- **认证四表（users / sessions / accounts / verifications）** 按 better-auth 核心 schema 手写为 snake_case，drizzle adapter 开 `usePlural: true` 直接映射。
+- **主键**：`users.id` 是 text（better-auth 生成）；其余业务表 id 为 `uuid`（`gen_random_uuid()`）。
+- **不用枚举类型**：状态列用 `text + CHECK`，迁移和后续扩展成本更低。
+- **不用数据库触发器**：`updated_at` 由应用层写入；`finished_at / duration_ms` 在运行结束时一次算好。
+- **凭据加密**：`provider_credentials.api_key_enc` 为 `bytea`，AES-256-GCM，布局 `iv(12) || authTag(16) || ciphertext`，密钥来自环境变量 `CREDENTIALS_ENC_KEY`（64 位 hex）。
+- **快照**：`runs` 上冗余 `provider / model / thinking_level / credential_id`，用户之后改 Key 或换默认模型不影响历史运行。
+- **并发控制靠约束而不是锁代码**：`FOR UPDATE SKIP LOCKED` 抢任务，配合部分唯一索引兜底。
+
+## ER 图
+
+```mermaid
+erDiagram
+    users ||--o{ sessions : has
+    users ||--o{ accounts : has
+    users ||--o{ invites : "created_by / used_by"
+    users ||--o{ provider_credentials : owns
+    users ||--o{ projects : owns
+    users ||--o{ materials : uploaded_by
+    users ||--o{ runs : triggers
+    users ||--o{ versions : created_by
+
+    projects ||--o{ materials : contains
+    projects ||--o{ runs : contains
+    projects ||--o{ versions : contains
+    projects }o--o| versions : current_version
+    runs ||--o{ run_events : emits
+    runs }o--o| versions : produces
+    runs }o--o| provider_credentials : uses
+```
+
+## 表说明
+
+### 认证（better-auth）
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `users` | `id` PK、`email` UNIQUE、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` 与 `status` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。 |
+| `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。 |
+| `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
+| `verifications` | `identifier`、`value`、`expires_at` | better-auth 预留（邮箱验证等），MVP 未启用。 |
+
+### 邀请
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `invites` | `code` UNIQUE、`email`（可选限定）、`note`、`expires_at`、`used_by` / `used_at`、`revoked_at`、`created_by`（可空，便于 CLI 生成首个管理员邀请） | 邀请链接 = `APP_BASE_URL + /register?invite=<code>`。注册接口校验：未撤销、未使用、未过期、如绑定邮箱需匹配；注册成功后写 `used_by/used_at`。 |
+
+### 模型凭据（BYOK）
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `provider_credentials` | `user_id`、`provider`（anthropic / openai / google / deepseek / openrouter / custom）、`base_url`、`api_kind`、`api_key_enc`、`key_last4`、`default_model`、`thinking_level`、`is_default`、`last_test_*` | CHECK：`provider = 'custom'` 时 `base_url` 必填。部分唯一索引 `provider_credentials_one_default ON (user_id) WHERE is_default` 保证每人最多一个默认 Key。API 永远不回传 `api_key_enc`，列表只给 `key_last4`。 |
+
+### 项目与材料
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。 |
+| `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → 写 `materials/<project_id>/<id>.md` 并置 `ready`。 |
+
+### 运行、版本、事件
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `runs` | `project_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`、`provider`、`model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、`version_id`（ON DELETE SET NULL）、`worker_id`、`locked_at`、`container_id`、`cancel_requested_at`、`started_at`、`finished_at`、`duration_ms`、`error_code`、`error_message`、`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`、`cost_usd numeric(12,6)`、`turn_count`、`tool_call_count` | 队列与状态全在这一张表；见下方状态机与索引。 |
+| `versions` | `project_id`、`run_id`、`version_no`（`UNIQUE(project_id, version_no)`）、`prompt`、`preview_key`（=`<project_id>/<version_id>/`）、`source_key`、`file_count`、`total_bytes`、`created_by` | 每次成功运行产生一个版本；`file_count/total_bytes` 是 `dist/` 的统计。 |
+| `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`tool_activity`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。 |
+
+关键索引 / 约束（`runs`）：
+
+```sql
+-- 一个项目同时只允许一个未结束的运行（应用层预检查 + 此索引兜底并发）
+CREATE UNIQUE INDEX runs_one_active_per_project ON runs(project_id)
+  WHERE status IN ('queued', 'preparing', 'running', 'publishing');
+
+-- worker 抢任务
+CREATE INDEX runs_claim_idx ON runs(status, created_at) WHERE status = 'queued';
+```
+
+## 运行状态机
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued : POST /projects/:id/runs
+    queued --> canceled : 取消（未开始）
+    queued --> preparing : worker 抢占
+    preparing --> running : 工作区/agent 目录就绪，容器启动
+    preparing --> failed : credential_missing / 环境错误
+    preparing --> failed : worker_restarted
+    running --> publishing : agent_settled 且未中止
+    running --> failed : aborted / budget_exceeded / 运行错误
+    running --> timed_out : 超过 RUN_TIMEOUT_SEC
+    running --> canceled : cancel_requested_at
+    publishing --> succeeded : 构建校验通过并入库版本
+    publishing --> failed : 构建校验失败 / 发布错误
+    succeeded --> [*]
+    failed --> [*]
+    canceled --> [*]
+    timed_out --> [*]
+```
+
+- 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
+- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
+- **超时**：worker 本地定时器到点发 `abort`；预算超限（`normalizer.usage.costUsd > RUN_MAX_COST_USD`）同样 `abort` 后落 `failed/budget_exceeded`。
+- **worker 重启**：单 worker 部署，启动时把遗留的非终态运行统一标 `failed/worker_restarted`（多 worker 时需改为按 `worker_id` 清理并加租约心跳）。
+
+抢任务 SQL（`apps/worker/src/claim.ts`）：
+
+```sql
+UPDATE runs
+   SET status = 'preparing', worker_id = $1, locked_at = now(), started_at = now(), updated_at = now()
+ WHERE id = (
+   SELECT id FROM runs WHERE status = 'queued' ORDER BY created_at
+   FOR UPDATE SKIP LOCKED LIMIT 1
+ ) AND status = 'queued'
+RETURNING ...;
+```
+
+## 数据目录布局
+
+容器内外同路径约定：`DATA_DIR=/srv/code-phalanx/data`（宿主机 `./data` 挂进去）。
+
+```text
+data/
+├── postgres/                          # Postgres 数据卷
+├── caddy/                             # Caddy 证书与状态
+├── web/                               # 前端构建产物（apps/web/dist 拷进来）
+├── previews/                          # Caddy 只读挂载为 /srv/previews
+│   └── <project_id>/<version_id>/...  # 每次发布的 dist/ 全量拷贝
+├── storage/                           # API 与 worker 共享（API 读写原件，worker 读写其余）
+│   ├── uploads/<project_id>/<material_id>/original.<ext>   # 用户上传原件
+│   ├── materials/<project_id>/<material_id>.md             # markitdown 转换结果
+│   └── versions/<project_id>/<version_id>/source.zip       # 源码包（不含 node_modules/dist）
+└── workspaces/<project_id>/           # worker 独占的构建工作区
+    ├── site/                          # Vite 模板 + agent 生成代码（含预装 node_modules）
+    ├── inputs/                        # 本次运行选中的材料 Markdown 副本 01-xxx.md
+    ├── .pi-sessions/                  # Pi 会话 JSONL（跨运行保留，实现持续迭代）
+    └── .pi-run/agent/                 # 每次运行临时 agent 目录（含解密后的 Key），finally 中整个删除
+```
+
+## 运行生命周期（`apps/worker/src/executor.ts`）
+
+1. 写事件 `status: preparing`、`stage: analyze`；读 `provider_credentials`（已被删则 `credential_missing`）。
+2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site/SKILL.md`）→ `chown 1000:1000`。
+3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... --no-approve`。
+4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`，累计 tokens / cost / turns / tool calls。
+5. 等 `agent_settled`；把用量写回 `runs`；按中止原因落终态或进入 `publishing`。
+6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。
+7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
+
+## API 一览
+
+所有业务接口前缀 `/api`；除 `/api/health`、`/api/auth/*`、`/api/register`、`/api/settings/providers` 外均需登录会话（cookie）。
+
+| 方法 & 路径 | 状态 | 说明 |
+|---|---|---|
+| `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管 |
+| `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
+| `GET /api/health` | 已实现 | 存活探针 |
+| `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 归档通过 `PATCH status=archived` |
+| `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
+| `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
+| `POST /api/settings/credentials/:id/test` | 已实现 | 解密 Key 后按协议类型（anthropic-messages / openai-responses / openai-completions / google-generative-ai）发一次 `ping` 最小请求（20s 超时，401/403/404/429/5xx 归一为中文提示），结果写回 `last_test_status / last_test_error / last_tested_at` 并返回 `{ ok, error, latencyMs, model }`；模型取 `defaultModel`，没有则退到预设推荐模型 |
+| `GET /api/projects/:id/materials` | 已实现 | 材料列表 |
+| `POST /api/projects/:id/materials` | 已实现 | multipart 单文件（字段名 `file`）：校验扩展名（docx/md/pdf）、20MB 大小、每项目 10 份上限 → 流式落盘并同步算 sha256 到 `storage/uploads/<pid>/<mid>/original.<ext>` → 插入 `materials(status=pending)` 入队，worker 轮询转换 |
+| `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
+| `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队 |
+| `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | — |
+| `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
+| `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
+| `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
+| `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
+| `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
+| `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率=`succeeded/(succeeded+failed+canceled+timed_out)`、输入/输出/缓存读/缓存写与总 Token、费用合计、平均耗时）、`byUser`（按用户聚合，含姓名邮箱，按费用降序）、`byDay`（按天聚合，补齐区间内无运行的日期为 0） |
+
+事件类型（`run_events.kind`，定义在 `@phalanx/shared`）：
+
+| kind | payload | 前端用途 |
+|---|---|---|
+| `status` | `{ status }` | 状态标签（preparing / running / publishing / succeeded / failed / canceled / timed_out / settled / aborted） |
+| `stage` | `{ stage, label }` | 阶段进度（analyze / code / verify / publish） |
+| `text_delta` | `{ delta }` | 流式文字说明 |
+| `tool_activity` | `{ tool, label, state, isError? }` | 工具动作的人话描述 |
+| `error` | `{ code, message }` | 失败原因 |
+| `usage` | `{ inputTokens, ... }` | 预留（当前用量在 `runs` 表，结束时写入） |
+
+## 待定与后续演进
+
+- 多 worker：`resetStaleRuns` 改为按 `worker_id` 清理 + 租约心跳（`locked_at` 超时回收）。
+- `text_delta` 批量写：高频时按 100ms 合并 INSERT（`RunRecorder.append` 里留了位置）。
+- SSE 轮询换 Postgres `LISTEN/NOTIFY`。
+- 容器出站网络限制（当前 Pi 容器可访问外网以调用模型 API，自定义端点需要；后续改为只放行模型域名）。
+- 用量统计目前每次查询实时聚合 `runs`（按 `created_at` 过滤），数据量变大后可加 `(created_at)` 索引或按日归档到汇总表。

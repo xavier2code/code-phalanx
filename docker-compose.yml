@@ -1,0 +1,57 @@
+name: code-phalanx
+
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./data/caddy:/data
+      - ./data/web:/srv/web:ro
+      - ./data/previews:/srv/previews:ro
+    mem_limit: 128m
+
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    env_file: [.env]
+    command:
+      - postgres
+      - -c
+      - shared_buffers=256MB
+      - -c
+      - max_connections=50
+      - -c
+      - work_mem=8MB
+    volumes:
+      - ./data/postgres:/var/lib/postgresql/data
+    mem_limit: 768m
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.api
+    restart: unless-stopped
+    env_file: [.env]
+    volumes:
+      - ./data:/srv/code-phalanx/data
+    depends_on: [postgres]
+    mem_limit: 384m
+
+  worker:
+    build:
+      context: .
+      dockerfile: deploy/Dockerfile.worker
+    restart: unless-stopped
+    env_file: [.env]
+    environment:
+      - HOST_DATA_DIR=/srv/code-phalanx/data
+    volumes:
+      - ./data:/srv/code-phalanx/data
+      # worker 需要拉起一次性 runner 容器；Docker socket 只挂给它
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on: [postgres]
+    mem_limit: 512m

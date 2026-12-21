@@ -1,0 +1,179 @@
+import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import {
+  ACTIVE_RUN_STATUSES,
+  LIMITS,
+  isTerminalRunStatus,
+} from "@phalanx/shared";
+import { materials, projects, providerCredentials, runEvents, runs } from "@phalanx/db/schema";
+import { requireUser } from "../auth";
+import { db } from "../db";
+import { loadVisibleProject, loadVisibleRun } from "../lib/access";
+import { HttpError } from "../lib/errors";
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const createBody = z.object({
+  prompt: z.string().trim().min(1).max(LIMITS.maxPromptChars),
+  materialIds: z.array(z.uuid()).max(LIMITS.maxMaterialsPerProject).optional(),
+});
+
+async function loadDefaultCredential(userId: string) {
+  const [cred] = await db
+    .select()
+    .from(providerCredentials)
+    .where(and(eq(providerCredentials.userId, userId), eq(providerCredentials.isDefault, true)));
+  return cred ?? null;
+}
+
+export async function runRoutes(app: FastifyInstance) {
+  app.post("/projects/:id/runs", async (req, reply) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    const project = await loadVisibleProject(user, projectId);
+    const body = createBody.parse(req.body);
+
+    const credential = await loadDefaultCredential(user.id);
+    if (!credential) {
+      throw new HttpError(400, "no_model_key", "请先在「设置」里配置模型 Key 并设为默认");
+    }
+    if (!credential.defaultModel) {
+      throw new HttpError(400, "no_default_model", "默认模型 Key 还没有指定模型");
+    }
+
+    const ready = await db
+      .select({ id: materials.id })
+      .from(materials)
+      .where(and(eq(materials.projectId, project.id), eq(materials.status, "ready")));
+    const readyIds = new Set(ready.map((r) => r.id));
+    const materialIds =
+      body.materialIds && body.materialIds.length > 0
+        ? body.materialIds.filter((id) => readyIds.has(id))
+        : [...readyIds];
+
+    const [active] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(
+        and(eq(runs.projectId, project.id), inArray(runs.status, [...ACTIVE_RUN_STATUSES])),
+      );
+    if (active) {
+      throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+    }
+
+    const [run] = await db
+      .insert(runs)
+      .values({
+        projectId: project.id,
+        userId: user.id,
+        prompt: body.prompt,
+        materialIds,
+        agentSessionId: project.agentSessionId,
+        provider: credential.provider,
+        model: credential.defaultModel,
+        thinkingLevel: credential.thinkingLevel,
+        credentialId: credential.id,
+      })
+      .returning();
+    await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, project.id));
+
+    reply.code(201);
+    return { run };
+  });
+
+  app.get("/projects/:id/runs", async (req) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    await loadVisibleProject(user, projectId);
+    const rows = await db
+      .select()
+      .from(runs)
+      .where(eq(runs.projectId, projectId))
+      .orderBy(desc(runs.createdAt))
+      .limit(50);
+    return { runs: rows };
+  });
+
+  app.get("/runs/:runId", async (req) => {
+    const user = await requireUser(req);
+    const runId = z.uuid().parse((req.params as { runId: string }).runId);
+    const run = await loadVisibleRun(user, runId);
+    return { run };
+  });
+
+  app.post("/runs/:runId/cancel", async (req) => {
+    const user = await requireUser(req);
+    const runId = z.uuid().parse((req.params as { runId: string }).runId);
+    const run = await loadVisibleRun(user, runId);
+    const now = new Date();
+
+    if (run.status === "queued") {
+      const [updated] = await db
+        .update(runs)
+        .set({ status: "canceled", finishedAt: now, updatedAt: now })
+        .where(and(eq(runs.id, run.id), eq(runs.status, "queued")))
+        .returning();
+      return { run: updated };
+    }
+    if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) {
+      const [updated] = await db
+        .update(runs)
+        .set({ cancelRequestedAt: now, updatedAt: now })
+        .where(eq(runs.id, run.id))
+        .returning();
+      return { run: updated };
+    }
+    throw new HttpError(409, "run_not_active", "运行已结束，无法取消");
+  });
+
+  // SSE：Last-Event-ID 或 ?after=seq 断点续传；MVP 用轮询，后续可换 LISTEN/NOTIFY
+  app.get("/runs/:runId/events", async (req, reply) => {
+    const user = await requireUser(req);
+    const runId = z.uuid().parse((req.params as { runId: string }).runId);
+    const run = await loadVisibleRun(user, runId);
+    const query = req.query as { after?: string };
+    let lastSeq = Number(query.after ?? req.headers["last-event-id"] ?? 0);
+    if (!Number.isFinite(lastSeq) || lastSeq < 0) lastSeq = 0;
+
+    reply.hijack();
+    const raw = reply.raw;
+    raw.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    const deadline = Date.now() + 20 * 60 * 1000;
+    try {
+      while (!raw.destroyed && Date.now() < deadline) {
+        const events = await db
+          .select()
+          .from(runEvents)
+          .where(and(eq(runEvents.runId, run.id), gt(runEvents.seq, lastSeq)))
+          .orderBy(asc(runEvents.seq))
+          .limit(200);
+        for (const ev of events) {
+          lastSeq = ev.seq;
+          raw.write(
+            `id: ${ev.seq}\nevent: ${ev.kind}\ndata: ${JSON.stringify({ seq: ev.seq, ...(ev.payload as object) })}\n\n`,
+          );
+        }
+        const [current] = await db
+          .select({ status: runs.status })
+          .from(runs)
+          .where(eq(runs.id, run.id));
+        if (current && isTerminalRunStatus(current.status) && events.length === 0) {
+          raw.write(`event: done\ndata: ${JSON.stringify({ status: current.status })}\n\n`);
+          break;
+        }
+        await sleep(400);
+      }
+    } catch (err) {
+      req.log.error({ err }, "sse error");
+    } finally {
+      raw.end();
+    }
+  });
+}

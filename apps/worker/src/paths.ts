@@ -1,0 +1,17 @@
+import path from "node:path";
+import { env } from "./env";
+
+export const dataDir = env.DATA_DIR;
+export const storageDir = path.join(dataDir, "storage");
+export const uploadsDir = path.join(storageDir, "uploads");
+export const materialsMdDir = path.join(storageDir, "materials");
+export const versionsDir = path.join(storageDir, "versions");
+export const previewsDir = path.join(dataDir, "previews");
+export const workspacesDir = path.join(dataDir, "workspaces");
+
+export const workspaceDir = (projectId: string) => path.join(workspacesDir, projectId);
+export const siteDir = (projectId: string) => path.join(workspaceDir(projectId), "site");
+export const inputsDir = (projectId: string) => path.join(workspaceDir(projectId), "inputs");
+export const sessionsDir = (projectId: string) => path.join(workspaceDir(projectId), ".pi-sessions");
+export const runTmpDir = (projectId: string) => path.join(workspaceDir(projectId), ".pi-run");
+export const agentDir = (projectId: string) => path.join(runTmpDir(projectId), "agent");

@@ -1,0 +1,39 @@
+# 平台：SPA + API
+app.xavier2code.site {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		root * /srv/web
+		try_files {path} /index.html
+		file_server
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		-Server
+	}
+}
+
+# 预览：只服务静态产物，与平台不同源；路径 /p/<projectId>/<versionId>/
+preview.xavier2code.site {
+	header {
+		X-Content-Type-Options nosniff
+		# 生成页面按契约是自包含的：禁止外联脚本/请求，进一步限制被注入后的外带
+		Content-Security-Policy "default-src 'self' data: blob:; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'"
+		Cache-Control "no-cache"
+		-Server
+	}
+
+	handle_path /p/* {
+		root * /srv/previews
+		try_files {path} {path}/index.html
+		file_server
+	}
+
+	respond "Not Found" 404
+}

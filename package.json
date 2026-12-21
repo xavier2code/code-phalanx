@@ -1,0 +1,16 @@
+{
+  "name": "code-phalanx",
+  "private": true,
+  "packageManager": "pnpm@10.18.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev:web": "pnpm --filter @phalanx/web dev",
+    "dev:api": "pnpm --filter @phalanx/api dev",
+    "dev:worker": "pnpm --filter @phalanx/worker dev",
+    "typecheck": "pnpm -r typecheck",
+    "db:migrate": "pnpm --filter @phalanx/db migrate",
+    "build:runner": "docker build -t phalanx/pi-runner:local runner"
+  }
+}
