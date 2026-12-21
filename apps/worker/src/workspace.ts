@@ -1,10 +1,13 @@
+import { createHash } from "node:crypto";
 import {
   access,
   chown,
   cp,
   lstat,
   mkdir,
+  readFile,
   readdir,
+  readlink,
   rm,
   writeFile,
 } from "node:fs/promises";
@@ -168,4 +171,37 @@ async function chownRecursive(target: string): Promise<void> {
 
 export async function fixOwnership(projectId: string): Promise<void> {
   await chownRecursive(workspaceDir(projectId));
+}
+
+const FINGERPRINT_IGNORE_DIRS = new Set(["node_modules", "dist", ".git", ".vite"]);
+
+/**
+ * 对 site/ 源码内容做 sha256 指纹（排除 node_modules、dist 等构建产物）。
+ * 运行前后对比：指纹一致说明没有任何文件被改动，
+ * 不论 agent 用的是 write/edit 还是 bash 重定向/sed。
+ */
+export async function fingerprintSite(projectId: string): Promise<string> {
+  const hash = createHash("sha256");
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      if (FINGERPRINT_IGNORE_DIRS.has(entry.name)) continue;
+      if (entry.name === ".DS_Store" || entry.name.endsWith(".tsbuildinfo")) continue;
+      const full = path.join(dir, entry.name);
+      const relPath = rel ? `${rel}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) {
+        hash.update(`D:${relPath}\n`);
+        await walk(full, relPath);
+      } else if (entry.isFile()) {
+        hash.update(`F:${relPath}\n`);
+        hash.update(await readFile(full));
+        hash.update("\n");
+      } else if (entry.isSymbolicLink()) {
+        hash.update(`L:${relPath}:${await readlink(full)}\n`);
+      }
+    }
+  };
+  await walk(siteDir(projectId), "");
+  return hash.digest("hex");
 }

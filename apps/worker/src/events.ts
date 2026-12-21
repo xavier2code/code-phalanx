@@ -95,8 +95,6 @@ export class PiEventNormalizer {
   lastStopReason: string | null = null;
   /** stopReason === "error" 时 pi 给出的 provider 错误文本 */
   lastErrorMessage: string | null = null;
-  /** 成功执行的 write / edit 次数（不含被拦截或失败的调用）；为 0 说明没有文件被改动 */
-  writeEditCount = 0;
 
   constructor(private recorder: RunRecorder) {}
 
@@ -125,9 +123,6 @@ export class PiEventNormalizer {
         break;
       }
       case "tool_execution_end": {
-        if (!record.isError && (record.toolName === "write" || record.toolName === "edit")) {
-          this.writeEditCount += 1;
-        }
         if (record.isError) {
           await this.recorder.append("tool_activity", {
             tool: String(record.toolName ?? "tool"),

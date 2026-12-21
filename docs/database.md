@@ -149,8 +149,8 @@ data/
 1. 写事件 `status: preparing`、`stage: analyze`；读 `provider_credentials`（已被删则 `credential_missing`）。
 2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site/SKILL.md`）→ `chown 1000:1000`。
 3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
-4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`，累计 tokens / cost / turns / tool calls，并记录最后一条 assistant 消息的 `stopReason` 与成功 `write/edit` 次数。
-5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时）；把用量写回 `runs`；按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；没有成功的 `write/edit` → `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
+4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`，累计 tokens / cost / turns / tool calls，并记录最后一条 assistant 消息的 `stopReason`。
+5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`；按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
 6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 

@@ -8,6 +8,7 @@ import { publishVersion } from "./publish";
 import { PiRpc } from "./rpc";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import {
+  fingerprintSite,
   fixOwnership,
   prepareProjectWorkspace,
   syncInputs,
@@ -19,6 +20,30 @@ import {
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
+
+/**
+ * stdout 关闭（rpc.closed）通常早于子进程 exit 事件，
+ * 短等一会儿拿退出码/信号，超时则降级为空串。
+ */
+function waitExitDetail(child: ChildProcessWithoutNullStreams, timeoutMs = 1000): Promise<string> {
+  const describe = (code: number | null, signal: NodeJS.Signals | null) =>
+    `pi exited code=${code ?? "?"} signal=${signal ?? "-"}`;
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(describe(child.exitCode, child.signalCode));
+  }
+  return new Promise((resolve) => {
+    let timer: NodeJS.Timeout;
+    const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+      clearTimeout(timer);
+      resolve(describe(code, signal));
+    };
+    child.once("exit", onExit);
+    timer = setTimeout(() => {
+      child.off("exit", onExit);
+      resolve("");
+    }, timeoutMs);
+  });
+}
 
 async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
   const { rows } = await pool.query<{ id: string; filename: string; md_key: string }>(
@@ -106,6 +131,7 @@ export async function executeRun(run: RunRow): Promise<void> {
     await syncInputs(run.projectId, mats);
     await writeAgentDir(run, credential);
     await fixOwnership(run.projectId);
+    const beforeFingerprint = await fingerprintSite(run.projectId);
 
     await pool.query(
       "UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1",
@@ -136,19 +162,14 @@ export async function executeRun(run: RunRow): Promise<void> {
       projectId: run.projectId,
       piArgs,
     });
-    child = proc.child;
+    const procChild = proc.child;
+    child = procChild;
 
-    // pi 提前退出时记下退出信息，供 rpc.closed 路径拼错误详情
-    let exitInfo = "";
-    child.on("exit", (code, signal) => {
-      exitInfo = `pi exited code=${code ?? "?"} signal=${signal ?? "-"}`;
-    });
-
-    child.stderr.on("data", (chunk: Buffer) => {
+    procChild.stderr.on("data", (chunk: Buffer) => {
       stderrTail = (stderrTail + chunk.toString("utf8")).slice(-4000);
     });
 
-    const rpc = new PiRpc(child.stdin, child.stdout);
+    const rpc = new PiRpc(procChild.stdin, procChild.stdout);
     const normalizer = new PiEventNormalizer(recorder);
     rpc.onRecord((record) => {
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
@@ -203,8 +224,9 @@ export async function executeRun(run: RunRow): Promise<void> {
     // 快速落 failed 而不是等满 RUN_TIMEOUT_SEC
     const outcome = await Promise.race([
       settled,
-      rpc.closed.then(() => {
-        throw Object.assign(new Error(`Pi 进程在完成前退出${exitInfo ? `（${exitInfo}）` : ""}`), {
+      rpc.closed.then(async () => {
+        const exitDetail = await waitExitDetail(procChild);
+        throw Object.assign(new Error(`Pi 进程在完成前退出${exitDetail ? `（${exitDetail}）` : ""}`), {
           code: "pi_exited",
         });
       }),
@@ -262,7 +284,7 @@ export async function executeRun(run: RunRow): Promise<void> {
       await recorder.append("status", { status: "failed" });
       return;
     }
-    if (normalizer.writeEditCount === 0) {
+    if ((await fingerprintSite(run.projectId)) === beforeFingerprint) {
       await finalizeRun(run.id, "failed", {
         errorCode: "no_changes",
         errorMessage: "模型没有修改任何文件",
