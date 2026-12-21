@@ -50,6 +50,20 @@ function RequireAuth() {
   );
 }
 
+function RequireAdmin() {
+  const { data, isLoading } = useSession();
+  if (isLoading) {
+    return (
+      <div className="grid min-h-svh place-items-center text-sm text-muted-foreground">
+        加载中…
+      </div>
+    );
+  }
+  // 菜单隐藏只是第一层；手动输入 /admin 时，普通用户也不进入管理页
+  if (data?.user.role !== "admin") return <Navigate to="/" replace />;
+  return <Outlet />;
+}
+
 function Layout() {
   const { data } = useSession();
   const qc = useQueryClient();
@@ -144,7 +158,9 @@ export default function App() {
         <Route path="/" element={<Projects />} />
         <Route path="/projects/:id" element={<ProjectDetail />} />
         <Route path="/settings" element={<Settings />} />
-        <Route path="/admin" element={<Admin />} />
+        <Route element={<RequireAdmin />}>
+          <Route path="/admin" element={<Admin />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
