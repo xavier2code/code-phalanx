@@ -5,10 +5,10 @@ import {
   CUSTOM_API_KINDS,
   PROVIDER_PRESETS,
   THINKING_LEVELS,
-  encryptSecret,
   getPreset,
 } from "@phalanx/shared";
-import { decryptSecret } from "@phalanx/shared/crypto";
+// crypto 依赖 node:crypto，只能走深路径；桶文件 @phalanx/shared 被浏览器端引用，必须保持浏览器安全
+import { decryptSecret, encryptSecret } from "@phalanx/shared/crypto";
 import { providerCredentials } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
