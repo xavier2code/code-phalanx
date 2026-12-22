@@ -10,6 +10,7 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
   2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
   3. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
   4. markitdown 一次性容器能跑
+  5. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -21,6 +22,7 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
 
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -83,7 +85,7 @@ def chown_to_runner(ws):
 def mk_ws(name, scenario_settings):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
-    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
+    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-run/restore", ".pi-sessions"]:
         os.makedirs(os.path.join(ws, d))
     with open(os.path.join(ws, "inputs/01-doc.md"), "w") as f:
         f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
@@ -223,6 +225,36 @@ def main():
     r = run(["docker", "run", "--rm", *hardened("markitdown"), "--memory", "768m",
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
     check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
+
+    print("\n[5] 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建")
+    # 与 apps/worker/src/restore.ts 的 runOneShot 调用保持一致（命令、user、memory、挂载）
+    r = run(["docker", "run", "--rm", "--network", "none", IMAGE, "sh", "-lc", "command -v unzip"], 60)
+    check(r.returncode == 0 and r.stdout.strip().endswith("unzip"), "runner 镜像自带 unzip", (r.stdout + r.stderr)[-200:])
+    ws = mk_ws("restore", BASE_SETTINGS)
+    ok, err = seed_site(ws)
+    check(ok, "模板播种", err)
+    # 先用模板构建一次，再用 zipfile 打一个 source.zip（与 publishVersion 同样的排除项），模拟一个历史版本
+    ok, err = build_one_shot(ws)
+    check(ok, "先构建一次以产出 dist", err)
+    restore_dir = os.path.join(ws, ".pi-run/restore")
+    os.makedirs(restore_dir, exist_ok=True)
+    site_abs = os.path.join(ws, "site")
+    with zipfile.ZipFile(os.path.join(restore_dir, "source.zip"), "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, dirnames, filenames in os.walk(site_abs):
+            dirnames[:] = [d for d in dirnames if d not in ("node_modules", "dist", ".vite")]
+            for fn in filenames:
+                full = os.path.join(dirpath, fn)
+                zf.write(full, os.path.relpath(full, site_abs))
+    check(True, "打包 source.zip（zipfile，与 publishVersion 同样的排除项）")
+    # 清空 site/src，确认解压真的把文件放回来了
+    shutil.rmtree(os.path.join(ws, "site/src"), ignore_errors=True)
+    r = run(["docker", "run", "--rm", *hardened("oneShot"), "--memory", "512m",
+             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-w", "/workspace/site", IMAGE,
+             "sh", "-lc", "unzip -oq /workspace/.pi-run/restore/source.zip -d /workspace/site"], 120)
+    check(r.returncode == 0, "unzip 在 --network none --read-only --user 1000 下成功", (r.stdout + r.stderr)[-300:])
+    check(os.path.isfile(os.path.join(ws, "site/src/App.tsx")), "source.zip 里的 src/App.tsx 解回来了")
+    ok, err = build_one_shot(ws)
+    check(ok, "解压后的源码能独立构建", err)
 
     shutil.rmtree(ROOT, ignore_errors=True)
     print("\nALL PASSED" if failures == 0 else f"\n{failures} FAILED")
