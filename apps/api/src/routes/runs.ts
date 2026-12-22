@@ -8,7 +8,7 @@ import {
 } from "@phalanx/shared";
 import { materials, projects, providerCredentials, runEvents, runs, users } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
-import { db } from "../db";
+import { db, pool } from "../db";
 import {
   loadEditableProject,
   loadEditableRun,
@@ -37,6 +37,69 @@ async function loadDefaultCredential(userId: string) {
 }
 
 export async function runRoutes(app: FastifyInstance) {
+  /**
+   * 跨项目的活跃任务：顶栏指示与完成通知用（任务由 worker 服务端执行，离开页面不会中断）。
+   * 可见性 = 项目 owner / 成员 / admin；isMine 标记自己发起的（只有自己的才发通知）。
+   * 必须注册在 `/runs/:runId` 之前：静态路由优先于参数路由，写在这里是为了不依赖路由器的优先级实现。
+   */
+  app.get("/runs/active", async (req) => {
+    const user = await requireUser(req);
+    const isAdmin = user.role === "admin";
+    const active = [...ACTIVE_RUN_STATUSES];
+    const { rows } = await pool.query<{
+      id: string;
+      project_id: string;
+      project_name: string;
+      status: string;
+      prompt: string;
+      created_at: Date;
+      started_at: Date | null;
+      user_id: string;
+      user_name: string | null;
+    }>(
+      `SELECT r.id, r.project_id, p.name AS project_name, r.status, r.prompt,
+              r.created_at, r.started_at, r.user_id, u.name AS user_name
+         FROM runs r
+         JOIN projects p ON p.id = r.project_id
+         LEFT JOIN users u ON u.id = r.user_id
+        WHERE r.status = ANY($1::text[])
+          AND ($2::boolean
+               OR p.owner_id = $3
+               OR EXISTS (SELECT 1 FROM project_members m
+                           WHERE m.project_id = p.id AND m.user_id = $3))
+        ORDER BY r.created_at`,
+      [active, isAdmin, user.id],
+    );
+    // 全局负载：用于告诉用户「现在是否需要排队」
+    const { rows: counts } = await pool.query<{ status: string; n: string }>(
+      `SELECT status, count(*)::text AS n FROM runs WHERE status = ANY($1::text[]) GROUP BY status`,
+      [active],
+    );
+    let running = 0;
+    let queued = 0;
+    for (const c of counts) {
+      const n = Number(c.n);
+      if (c.status === "queued") queued += n;
+      else running += n;
+    }
+    return {
+      running,
+      queued,
+      runs: rows.map((r) => ({
+        id: r.id,
+        projectId: r.project_id,
+        projectName: r.project_name,
+        status: r.status,
+        prompt: r.prompt,
+        createdAt: r.created_at,
+        startedAt: r.started_at,
+        userId: r.user_id,
+        userName: r.user_name,
+        isMine: r.user_id === user.id,
+      })),
+    };
+  });
+
   app.post("/projects/:id/runs", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);

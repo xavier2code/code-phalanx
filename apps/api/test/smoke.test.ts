@@ -195,3 +195,49 @@ test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async 
     assert.equal((r.json() as { error: string }).error, "forbidden");
   }
 });
+
+test("API smoke：/api/runs/active 只返回可见项目的活跃运行", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const queued = await insertRun(s, projectId, "排队中的运行", "queued");
+  await insertRun(s, projectId, "已结束的运行", "succeeded");
+
+  const res = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: s.cookie },
+  });
+  assert.equal(res.statusCode, 200, `active ${res.statusCode}: ${res.body}`);
+  const body = res.json() as {
+    running: number;
+    queued: number;
+    runs: Array<{ id: string; projectId: string; isMine: boolean; status: string }>;
+  };
+  const mine = body.runs.filter((r) => r.projectId === projectId);
+  assert.deepEqual(
+    mine.map((r) => r.id),
+    [queued],
+    "只应出现 queued 的那条；终态运行不进活跃列表",
+  );
+  assert.equal(mine[0]!.isMine, true);
+  assert.equal(mine[0]!.status, "queued");
+  assert.ok(body.queued >= 1 && body.running >= 0);
+
+  // 非成员（含另一个普通用户）看不到别人的活跃任务
+  const other = await newSession(app);
+  const otherRes = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: other.cookie },
+  });
+  assert.equal(otherRes.statusCode, 200, `other active ${otherRes.statusCode}: ${otherRes.body}`);
+  const otherBody = otherRes.json() as { runs: Array<{ projectId: string }> };
+  assert.ok(
+    !otherBody.runs.some((r) => r.projectId === projectId),
+    "非成员不应看到别人的活跃任务",
+  );
+
+  // 未登录不得访问
+  const anon = await app.inject({ method: "GET", url: "/api/runs/active" });
+  assert.equal(anon.statusCode, 401);
+});

@@ -176,6 +176,7 @@ data/
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
+| `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 项目 owner / 成员 / admin；每条带 `isMine`（只有自己发起的才发通知）与排队信息；另返回全局 `running` / `queued`（与 `concurrency`，见管理页并发设置）。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |

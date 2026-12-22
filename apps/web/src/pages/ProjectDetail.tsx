@@ -49,6 +49,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { requestNotifyPermission } from "@/lib/notify";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { materialStatusMeta, projectRoleMeta, runStatusMeta } from "@/lib/status";
 import type { Material, Project, ProjectAccessRole, Run, Version } from "@/lib/types";
@@ -361,6 +362,8 @@ export default function ProjectDetail() {
   const onSubmitRun = (e: FormEvent) => {
     e.preventDefault();
     if (archived || !canEdit) return;
+    // 必须在用户手势里申请通知权限；拒绝也没关系，结束时仍有站内 toast
+    requestNotifyPermission();
     startRun.mutate();
   };
 

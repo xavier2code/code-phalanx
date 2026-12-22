@@ -9,6 +9,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { ActiveRunsIndicator } from "@/components/active-runs";
 import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -111,6 +112,7 @@ function Layout() {
             )}
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <ActiveRunsIndicator />
             <div className="hidden min-w-0 text-right sm:block">
               <div className="truncate text-xs leading-tight font-medium">{user?.name}</div>
               <div className="truncate text-[11px] leading-tight text-muted-foreground">
