@@ -8,11 +8,12 @@
  * 就是这一层没有测试才穿过 CI 的。
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { LightMyRequestResponse } from "fastify";
 import { sql } from "drizzle-orm";
 import { runMigrations } from "@phalanx/db/migrate";
-import { projects, runs } from "@phalanx/db/schema";
+import { projects, runs, versions } from "@phalanx/db/schema";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 
@@ -301,4 +302,79 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
 
   // 还原：避免影响其它用例（本文件共享一个 app 与库）
   await db.execute(sql`delete from platform_settings where id = 1`);
+});
+
+test("API smoke：从历史版本恢复——建 restore run、不调模型、与生成互斥", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+
+  // 造一个历史版本（正常由 worker 发布；这里直接插行，只测 API 层与约束）
+  const [version] = await db
+    .insert(versions)
+    .values({
+      projectId,
+      versionNo: 1,
+      prompt: "第一版",
+      previewKey: `${projectId}/v1/`,
+      sourceKey: `versions/${projectId}/v1/source.zip`,
+      fileCount: 3,
+      totalBytes: 100,
+      createdBy: s.userId,
+    })
+    .returning({ id: versions.id });
+
+  // 1. 不存在的版本 → 404
+  const notFound = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${randomUUID()}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(notFound.statusCode, 404);
+
+  // 2. 正常发起 → 201，kind=restore，不绑凭据 / 模型
+  const res = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(res.statusCode, 201, `restore ${res.statusCode}: ${res.body}`);
+  const run = (res.json() as { run: { id: string; kind: string; provider: string | null; restoreFromVersionId: string | null } }).run;
+  assert.equal(run.kind, "restore");
+  assert.equal(run.provider, null);
+  assert.equal(run.restoreFromVersionId, version!.id);
+
+  // 3. 已有活跃任务 → 再发起 restore 409（与任何运行互斥）
+  //    （不用 POST /runs 验证：该用户没配模型 Key，会先被 no_model_key 400 拦住，验不到互斥）
+  const again = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(again.statusCode, 409, `again ${again.statusCode}: ${again.body}`);
+  assert.equal((again.json() as { error: string }).error, "active_run_exists");
+
+  // 4. 取消 restore（queued 直接取消）→ 状态 canceled，之后可再次发起
+  const cancel = await app.inject({
+    method: "POST",
+    url: `/api/runs/${run.id}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(cancel.statusCode, 200, `cancel ${cancel.statusCode}: ${cancel.body}`);
+  assert.equal((cancel.json() as { run: { status: string } }).run.status, "canceled");
+
+  // 5. 运行记录列表带 kind / restoreFromVersionId，前端据此隐藏「重试」
+  const list = await app.inject({
+    method: "GET",
+    url: `/api/projects/${projectId}/runs`,
+    headers: { cookie: s.cookie },
+  });
+  const listed = (list.json() as { runs: Array<{ id: string; kind: string; restoreFromVersionId: string | null }> }).runs
+    .find((r) => r.id === run.id);
+  assert.equal(listed?.kind, "restore");
+  assert.equal(listed?.restoreFromVersionId, version!.id);
 });

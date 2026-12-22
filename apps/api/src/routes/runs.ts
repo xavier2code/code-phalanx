@@ -6,7 +6,7 @@ import {
   LIMITS,
   isTerminalRunStatus,
 } from "@phalanx/shared";
-import { materials, projects, providerCredentials, runEvents, runs, users } from "@phalanx/db/schema";
+import { materials, projects, providerCredentials, runEvents, runs, users, versions } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db, pool } from "../db";
 import { readConcurrency } from "../lib/platform-settings";
@@ -27,6 +27,11 @@ const createBody = z.object({
   materialIds: z.array(z.uuid()).max(LIMITS.maxMaterialsPerProject).optional(),
   /** 本次生成使用的模型 Key；缺省仍为用户的默认 Key */
   credentialId: z.uuid().optional(),
+});
+
+const restoreBody = z.object({
+  /** 要重放回工作区的历史版本 */
+  versionId: z.uuid(),
 });
 
 async function loadDefaultCredential(userId: string) {
@@ -130,6 +135,17 @@ export async function runRoutes(app: FastifyInstance) {
     };
   });
 
+  /** 项目已有进行中的生成任务（含 restore）时 409；部分唯一索引兜底并发 */
+  async function assertNoActiveRun(projectId: string): Promise<void> {
+    const [active] = await db
+      .select({ id: runs.id, kind: runs.kind })
+      .from(runs)
+      .where(and(eq(runs.projectId, projectId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])));
+    if (active) {
+      throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+    }
+  }
+
   app.post("/projects/:id/runs", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
@@ -184,15 +200,7 @@ export async function runRoutes(app: FastifyInstance) {
     }
     const materialIds = body.materialIds && body.materialIds.length > 0 ? [...body.materialIds] : [...readyIds];
 
-    const [active] = await db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(eq(runs.projectId, project.id), inArray(runs.status, [...ACTIVE_RUN_STATUSES])),
-      );
-    if (active) {
-      throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
-    }
+    await assertNoActiveRun(project.id);
 
     const [run] = await db
       .insert(runs)
@@ -217,6 +225,56 @@ export async function runRoutes(app: FastifyInstance) {
         throw err;
       });
     await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, project.id));
+
+    reply.code(201);
+    return { run };
+  });
+
+  /**
+   * 从历史版本继续创作：把该版本的 source.zip 重放回工作区并发布为新版本（不调模型，不花 token）。
+   * 仍走 worker 队列而不是在 API 里直接改文件：API 不该碰工作区，且必须与生成任务互斥
+   * （runs_one_active_per_project 天然保证）。worker 会换新的 agent 会话，避免旧记忆与新代码不一致。
+   */
+  app.post("/projects/:id/versions/:versionId/restore", async (req, reply) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    const versionId = z.uuid().parse((req.params as { versionId: string }).versionId);
+    const project = await loadEditableProject(user, projectId);
+    restoreBody.parse({ versionId });
+
+    const [version] = await db
+      .select({ id: versions.id, projectId: versions.projectId, versionNo: versions.versionNo, sourceKey: versions.sourceKey })
+      .from(versions)
+      .where(eq(versions.id, versionId));
+    if (!version || version.projectId !== projectId) {
+      throw new HttpError(404, "version_not_found", "版本不存在");
+    }
+    if (!version.sourceKey) {
+      throw new HttpError(409, "version_source_missing", "该版本没有源码包，无法恢复");
+    }
+    await assertNoActiveRun(projectId);
+
+    // 提示词不来自用户，写成可读的说明；它会在版本列表与运行记录里展示
+    const prompt = `从 v${version.versionNo} 恢复为当前工作区`;
+    const [run] = await db
+      .insert(runs)
+      .values({
+        projectId,
+        userId: user.id,
+        prompt,
+        materialIds: [],
+        agentSessionId: project.agentSessionId,
+        kind: "restore",
+        restoreFromVersionId: versionId,
+      })
+      .returning()
+      .catch((err: unknown) => {
+        if ((err as { code?: string }).code === "23505") {
+          throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+        }
+        throw err;
+      });
+    await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
 
     reply.code(201);
     return { run };

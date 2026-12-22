@@ -35,11 +35,19 @@ export interface RunRow {
   prompt: string;
   materialIds: string[];
   agentSessionId: string;
-  provider: string;
-  model: string;
+  /** restore 运行不调模型，这三项为 null */
+  provider: string | null;
+  model: string | null;
   thinkingLevel: string | null;
   credentialId: string | null;
+  /** generate = 调模型生成；restore = 重放历史版本源码并重新发布 */
+  kind: "generate" | "restore";
+  /** restore 运行的来源版本 id */
+  restoreFromVersionId: string | null;
 }
+
+/** generate 运行：provider / model 由 API 写入，非空 */
+export type GenerateRunRow = RunRow & { provider: string; model: string };
 
 export interface CredentialRow {
   id: string;
@@ -94,7 +102,10 @@ export async function syncInputs(projectId: string, materials: MaterialForRun[])
   }
 }
 
-export async function writeAgentDir(run: RunRow, credential: CredentialRow): Promise<void> {
+export async function writeAgentDir(
+  run: GenerateRunRow,
+  credential: CredentialRow,
+): Promise<void> {
   const dir = agentDir(run.projectId);
   await rm(dir, { recursive: true, force: true });
   await mkdir(path.join(dir, "skills", "build-site"), { recursive: true });

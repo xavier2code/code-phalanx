@@ -110,7 +110,7 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
           FOR UPDATE SKIP LOCKED LIMIT 1
         ) AND status = 'queued'
         RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,
-                  provider, model, thinking_level, credential_id`,
+                  provider, model, thinking_level, credential_id, kind, restore_from_version_id`,
       [workerId],
     );
     await client.query("COMMIT");
@@ -127,6 +127,8 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
       model: row.model,
       thinkingLevel: row.thinking_level,
       credentialId: row.credential_id,
+      kind: row.kind ?? "generate",
+      restoreFromVersionId: row.restore_from_version_id ?? null,
     };
   } catch (err) {
     await client.query("ROLLBACK");

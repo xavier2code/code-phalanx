@@ -55,10 +55,12 @@ export interface Run {
   prompt: string;
   /** 本次运行勾选的材料；「重试 / 以此为基础再改」回填创作区用 */
   materialIds?: string[];
-  /** 非空 = 这是一次「从历史版本恢复」的运行（不调模型，只重放源码并重新发布） */
+  /** generate = 调模型生成（默认）；restore = 把历史版本源码放回工作区并重新发布，不调模型 */
+  kind?: "generate" | "restore";
+  /** 非空 = 这是一次「从历史版本恢复」的运行 */
   restoreFromVersionId?: string | null;
-  provider: string;
-  model: string;
+  provider: string | null;
+  model: string | null;
   errorCode: string | null;
   errorMessage: string | null;
   versionId: string | null;
@@ -85,6 +87,8 @@ export interface Version {
   sourceKey: string;
   fileCount: number;
   totalBytes: number;
+  /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'） */
+  restoredFromVersionId?: string | null;
   /** 生成者姓名（GET /api/projects/:id/versions 附带） */
   createdByName?: string | null;
   createdAt: string;

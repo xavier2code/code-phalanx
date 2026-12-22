@@ -223,12 +223,16 @@ export const runs = pgTable(
       .notNull()
       .default(sql`'{}'::uuid[]`),
     agentSessionId: uuid("agent_session_id").notNull(),
-    provider: text("provider").notNull(),
-    model: text("model").notNull(),
+    provider: text("provider"),
+    model: text("model"),
     thinkingLevel: text("thinking_level"),
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
       onDelete: "set null",
     }),
+    /** generate = 调模型生成；restore = 把历史版本的 source.zip 重放回工作区并重新发布（不调模型） */
+    kind: text("kind").notNull().default("generate"),
+    /** restore 运行的来源版本；generate 恒为 null。来源版本被删时 SET NULL（CHECK 不要求 restore 非空，否则删版本会失败；丢失由 worker 报 version_source_missing） */
+    restoreFromVersionId: uuid("restore_from_version_id"),
     versionId: uuid("version_id"),
     workerId: text("worker_id"),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
@@ -272,6 +276,8 @@ export const versions = pgTable(
     runId: uuid("run_id"),
     versionNo: integer("version_no").notNull(),
     prompt: text("prompt"),
+    /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'）。自引用外键建在 SQL 迁移里 */
+    restoredFromVersionId: uuid("restored_from_version_id"),
     previewKey: text("preview_key").notNull(),
     sourceKey: text("source_key").notNull(),
     fileCount: integer("file_count"),

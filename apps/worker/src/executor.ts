@@ -6,6 +6,7 @@ import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
 import { publishVersion, isRetryablePublishError } from "./publish";
 import { PiRpc } from "./rpc";
+import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import {
   fingerprintSite,
@@ -14,6 +15,7 @@ import {
   syncInputs,
   writeAgentDir,
   type CredentialRow,
+  type GenerateRunRow,
   type MaterialForRun,
   type RunRow,
 } from "./workspace";
@@ -89,7 +91,99 @@ async function finalizeRun(
   );
 }
 
+/**
+ * restore 运行：不调模型，不花 token。只做「重放历史版本源码 → 重新发布」。
+ * 事件流对用户仍然是「准备 → 恢复 → 发布 → 完成」四步，可取消（排队与构建阶段都会轮询取消标记）。
+ */
+async function executeRestore(run: RunRow): Promise<void> {
+  const recorder = new RunRecorder(pool, run.id);
+  await recorder.init();
+  try {
+    await recorder.append("status", { status: "preparing" });
+    await recorder.append("stage", { stage: "analyze", label: "准备恢复历史版本" });
+
+    const { rows } = await pool.query<{ version_no: number }>(
+      "SELECT version_no FROM versions WHERE id = $1",
+      [run.restoreFromVersionId],
+    );
+    const sourceVersionNo = rows[0]?.version_no;
+
+    await pool.query(
+      "UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1",
+      [run.id],
+    );
+    await recorder.append("status", { status: "running" });
+    await recorder.append("stage", {
+      stage: "code",
+      label: `正在把 v${sourceVersionNo ?? "?"} 的页面放回工作区`,
+    });
+
+    // 构建阶段也要能取消：发布前检查一次
+    const [cancelRow] = (
+      await pool.query<{ cancel_requested_at: Date | null }>(
+        "SELECT cancel_requested_at FROM runs WHERE id = $1",
+        [run.id],
+      )
+    ).rows;
+    if (cancelRow?.cancel_requested_at) {
+      await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
+      await recorder.append("status", { status: "canceled" });
+      return;
+    }
+
+    // 恢复（含独立构建 + 门禁 + 发布）。失败时 restore.ts 已把工作区还原
+    await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
+      run.id,
+    ]);
+    await recorder.append("status", { status: "publishing" });
+    await recorder.append("stage", { stage: "publish", label: "重新校验并发布" });
+
+    const published = await restoreSiteFromVersion(run);
+
+    await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
+    await recorder.append("status", {
+      status: "succeeded",
+      versionId: published.versionId,
+      versionNo: published.versionNo,
+    });
+  } catch (err) {
+    const e = (err ?? {}) as Error & { code?: string };
+    const code = e instanceof RestoreSourceMissingError ? e.code : (e.code && !/^E[A-Z]+$/.test(e.code) ? e.code : "internal");
+    try {
+      await finalizeRun(run.id, "failed", {
+        errorCode: code,
+        errorMessage: e.message || "恢复历史版本失败",
+      });
+      await recorder.append("error", { code, message: (e.message || "恢复历史版本失败").slice(0, 500) });
+      await recorder.append("status", { status: "failed" });
+    } catch (finalizeErr) {
+      console.error("[worker] restore finalize failed:", finalizeErr);
+    }
+    console.error(`[worker] restore run ${run.id} failed:`, err);
+  } finally {
+    // 不启动 pi 容器、不写 agent 目录，所以没有 Key 与容器需要清理
+  }
+}
+
 export async function executeRun(run: RunRow): Promise<void> {
+  if (run.kind === "restore") return executeRestore(run);
+  // generate 运行由 API 写入，provider / model 必然非空；这里只是把类型收窄给下面的 piArgs / writeAgentDir
+  const genRun: GenerateRunRow | null =
+    run.provider && run.model ? (run as GenerateRunRow) : null;
+  if (!genRun) {
+    const recorder = new RunRecorder(pool, run.id);
+    await recorder.init();
+    await finalizeRun(run.id, "failed", {
+      errorCode: "internal",
+      errorMessage: "运行缺少模型信息",
+    });
+    await recorder.append("status", { status: "failed" });
+    return;
+  }
+  await executeGenerate(genRun);
+}
+
+async function executeGenerate(run: GenerateRunRow): Promise<void> {
   const recorder = new RunRecorder(pool, run.id);
   await recorder.init();
   const containerName = `phalanx-run-${run.id}`;

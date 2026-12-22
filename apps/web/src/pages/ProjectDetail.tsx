@@ -315,6 +315,25 @@ export default function ProjectDetail() {
     },
   });
 
+  /** 从历史版本继续创作：把该版本源码放回工作区并发布为新版本（不调模型，走 worker 队列） */
+  const restoreVersion = useMutation({
+    mutationFn: (versionId: string) =>
+      apiFetch<{ run: Run }>(`/api/projects/${id}/versions/${versionId}/restore`, {
+        method: "POST",
+        json: {},
+      }),
+    onSuccess: ({ run }) => {
+      qc.setQueryData<{ runs: Run[] }>(["runs", id], (old) =>
+        old ? { runs: [run, ...old.runs.filter((r) => r.id !== run.id)] } : { runs: [run] },
+      );
+      autoOpenedRef.current = run.id;
+      setViewingRunParam(run.id);
+      toast.success("已加入队列：恢复完成后会发布为新版本");
+      void qc.invalidateQueries({ queryKey: ["runs", id] });
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+
   const setArchived = useMutation({
     mutationFn: (archived: boolean) =>
       apiFetch<{ project: Project }>(`/api/projects/${id}`, {
@@ -929,6 +948,15 @@ export default function ProjectDetail() {
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-medium tabular-nums">v{v.versionNo}</p>
                         {p.currentVersionId === v.id && <Badge>当前</Badge>}
+                        {v.restoredFromVersionId && (
+                          <ReasonTip reason="这一版是把更早的某个版本放回工作区后重新发布的，没有调用模型">
+                            <Badge variant="outline">恢复自 {
+                              allVersions.find((x) => x.id === v.restoredFromVersionId)
+                                ? `v${allVersions.find((x) => x.id === v.restoredFromVersionId)!.versionNo}`
+                                : "历史版本"
+                            }</Badge>
+                          </ReasonTip>
+                        )}
                       </div>
                       <p className="mt-0.5 truncate text-xs text-muted-foreground" title={v.prompt}>{v.prompt}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
@@ -960,6 +988,25 @@ export default function ProjectDetail() {
                         >
                           设为当前
                         </Button>
+                      )}
+                      {!archived && canEdit && (
+                        <ReasonTip
+                          reason={
+                            liveRun
+                              ? "当前已有运行中的任务，完成或取消后才能恢复历史版本"
+                              : "把这一版的源码放回工作区并发布为新版本，之后可以基于它继续修改；不会调用模型，不消耗额度。项目会换用新的对话，之前的迭代记忆不再带入"
+                          }
+                        >
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="xs"
+                            disabled={!!liveRun || restoreVersion.isPending}
+                            onClick={() => restoreVersion.mutate(v.id)}
+                          >
+                            从此版本继续
+                          </Button>
+                        </ReasonTip>
                       )}
                     </div>
                   </li>
@@ -1021,7 +1068,9 @@ export default function ProjectDetail() {
                     <p className="truncate text-xs text-muted-foreground" title={r.prompt}>{r.prompt}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
                       {r.userName ? `${r.userName} 发起 · ` : ""}
-                      {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
+                      {r.kind === "restore"
+                        ? "恢复历史版本 · 不消耗额度"
+                        : `${r.model} · 费用 ${Number(r.costUsd).toFixed(4)}`}
                       {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
                     </p>
                     {r.errorMessage && (
