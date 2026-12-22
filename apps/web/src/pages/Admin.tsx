@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CircleCheck } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState, TableEmptyRow } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -52,7 +52,9 @@ const fmtDuration = (ms: number | null) => {
   return ms >= 60000 ? `${(ms / 60000).toFixed(1)} 分钟` : `${(ms / 1000).toFixed(1)} 秒`;
 };
 
-export default function Admin() {
+type AdminSection = "team" | "monitor";
+
+export default function Admin({ section = "team" }: { section?: AdminSection }) {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [invitePage, setInvitePage] = useState(1);
@@ -65,6 +67,7 @@ export default function Admin() {
         invites: Invite[];
         pagination: { page: number; pageSize: number; total: number; totalPages: number };
       }>(`/api/admin/invites?page=${invitePage}&pageSize=20`),
+    enabled: section === "team",
   });
   const users = useQuery({
     queryKey: ["admin-users", memberPage],
@@ -73,6 +76,7 @@ export default function Admin() {
         users: AdminUser[];
         pagination: { page: number; pageSize: number; total: number; totalPages: number };
       }>(`/api/admin/users?page=${memberPage}&pageSize=20`),
+    enabled: section === "team",
   });
 
   const [email, setEmail] = useState("");
@@ -80,12 +84,17 @@ export default function Admin() {
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [usageDays, setUsageDays] = useState(30);
-  const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">("members");
+  const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">(
+    section === "monitor" ? "usage" : "members",
+  );
+  useEffect(() => {
+    setTab(section === "monitor" ? "usage" : "members");
+  }, [section]);
 
   const usage = useQuery({
     queryKey: ["admin-usage", usageDays],
     queryFn: () => apiFetch<AdminUsage>(`/api/admin/usage?days=${usageDays}`),
-    enabled: user.role === "admin",
+    enabled: user.role === "admin" && section === "monitor",
   });
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["admin-invites"] });
@@ -152,15 +161,21 @@ export default function Admin() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计与服务器资源" />
+      <PageHeader
+        title={section === "team" ? "成员与邀请" : "监控"}
+        description={section === "team"
+          ? "管理谁可以使用平台：成员角色、账号状态与邀请记录。"
+          : "查看全平台用量趋势和服务器 CPU、内存、磁盘与负载。"}
+      />
 
       <SegmentedTabs
-        ariaLabel="管理页面分区"
+        ariaLabel={section === "team" ? "成员与邀请分区" : "监控分区"}
         value={tab}
         onChange={setTab}
-        items={[
+        items={section === "team" ? [
           { value: "members", label: "成员" },
           { value: "invites", label: "邀请记录" },
+        ] : [
           { value: "usage", label: "用量统计" },
           { value: "resources", label: "服务器资源" },
         ]}

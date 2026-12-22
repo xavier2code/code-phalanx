@@ -31,7 +31,7 @@ const BIO_MAX = 200;
 const fmtNum = (n: number) => n.toLocaleString("en-US");
 const fmtUsd = (n: number) => `$${n.toFixed(4)}`;
 
-/** 个人资料（头像 / 昵称 / 简介）与活跃用量；放在「设置」页的个人资料分区。 */
+/** 个人资料（头像 / 昵称 / 简介）与活跃用量；放在「个人中心」的个人资料分区。 */
 export function ProfileSettingsPanel() {
   const qc = useQueryClient();
   const query = useQuery({

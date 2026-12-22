@@ -219,7 +219,7 @@ export default function Settings() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="设置"
+        title="个人中心"
         description={
           tab === "keys"
             ? "平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
@@ -235,7 +235,7 @@ export default function Settings() {
       />
 
       <SegmentedTabs
-        ariaLabel="设置分区"
+        ariaLabel="个人中心分区"
         value={tab}
         onChange={(value) => setTabParam(value === "keys" ? "keys" : "")}
         items={[

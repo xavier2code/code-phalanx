@@ -818,7 +818,7 @@ export default function ProjectDetail() {
                 {credentials.data && credentials.data.credentials.length === 0 && (
                   <p className="text-xs text-muted-foreground">
                     还没有模型 Key，请先到{" "}
-                    <Link to="/settings?tab=keys" className="text-primary hover:underline">设置 → 模型与 Key</Link>
+                    <Link to="/account?tab=keys" className="text-primary hover:underline">个人中心 → 模型与 Key</Link>
                     {" "}完成配置。
                   </p>
                 )}

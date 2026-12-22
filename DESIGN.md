@@ -161,7 +161,7 @@ components:
     usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
   server-resources:
     component: ServerResourcesPanel
-    usage: "管理页「服务器资源」Tab：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
+    usage: "管理「监控 → 服务器资源」分区：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
   query-toast:
     component: Toaster (sonner)
     entry: "apps/web/src/lib/query-client.ts QueryCache.onError"
@@ -245,7 +245,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 </div>
 ```
 
-- 页面外壳（顶栏 + `max-w-7xl` + 页边距）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽。
+- 页面外壳（顶栏 + `max-w-7xl` + 页边距）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽。一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。
 - 页面纵向节奏：大区块 `space-y-5`，卡片内部子块 `space-y-3`。
 - 双栏内容用 `grid items-start gap-4 lg:grid-cols-2`（如 ProjectDetail 的材料 / 当前版本、版本历史 / 运行记录）。
 - 间距只用 Tailwind 刻度，不写任意值。
@@ -316,8 +316,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
-- 平台并发设置只在独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示当前值、范围与保存按钮；不再放进「用量统计」。平台技能 `/skills` 所有成员可见：平台自定义技能卡，admin 显示上传 / 编辑 / 删除，member 只读；页面说明加载顺序「平台 → 项目」，通用生成规则集中在系统提示词，不再使用内置技能。
-- 「设置」页（`/settings`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/settings`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 平台并发设置在管理二级导航的独立 `/admin/settings` 页面，不再占用一级菜单，也不放进用量统计。技能 `/skills` 页面标题「技能」，admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
+- 「个人中心」（`/account`，旧 `/settings` 保留 query 重定向）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。

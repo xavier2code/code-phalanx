@@ -11,6 +11,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 import { ActiveRunsIndicator } from "@/components/active-runs";
+import { AdminLayout } from "@/components/admin-layout";
 import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -69,6 +70,11 @@ function RequireAdmin() {
   return <Outlet />;
 }
 
+function AccountRedirect() {
+  const location = useLocation();
+  return <Navigate to={{ pathname: "/account", search: location.search }} replace />;
+}
+
 function Layout() {
   const { data } = useSession();
   const qc = useQueryClient();
@@ -110,28 +116,20 @@ function Layout() {
             <NavLink to="/" end className={linkClass}>
               项目
             </NavLink>
-            <NavLink to="/settings" className={linkClass}>
-              设置
-            </NavLink>
             <NavLink to="/skills" className={linkClass}>
-              平台技能
+              技能
             </NavLink>
             {user?.role === "admin" && (
-              <NavLink to="/admin" end className={linkClass}>
+              <NavLink to="/admin" className={linkClass}>
                 管理
-              </NavLink>
-            )}
-            {user?.role === "admin" && (
-              <NavLink to="/admin/settings" className={linkClass}>
-                平台设置
               </NavLink>
             )}
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
             <ActiveRunsIndicator />
             <NavLink
-              to="/settings"
-              title="个人设置"
+              to="/account"
+              title="个人中心"
               className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
@@ -183,11 +181,16 @@ export default function App() {
       <Route element={<RequireAuth />}>
         <Route path="/" element={<Projects />} />
         <Route path="/projects/:id" element={<ProjectDetail />} />
-        <Route path="/settings" element={<Settings />} />
+        <Route path="/account" element={<Settings />} />
+        <Route path="/settings" element={<AccountRedirect />} />
         <Route path="/skills" element={<PlatformSkills />} />
         <Route element={<RequireAdmin />}>
-          <Route path="/admin" element={<Admin />} />
-          <Route path="/admin/settings" element={<AdminSettings />} />
+          <Route element={<AdminLayout />}>
+            <Route path="/admin" element={<Navigate to="/admin/members" replace />} />
+            <Route path="/admin/members" element={<Admin section="team" />} />
+            <Route path="/admin/monitoring" element={<Admin section="monitor" />} />
+            <Route path="/admin/settings" element={<AdminSettings />} />
+          </Route>
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
