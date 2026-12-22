@@ -61,7 +61,7 @@ export default function Login() {
             {errorMessage(login.error)}
           </p>
         )}
-        <Button type="submit" className="w-full" disabled={login.isPending} rolling>
+        <Button type="submit" size="lg" className="w-full" disabled={login.isPending} rolling>
           {login.isPending && <Loader2 className="animate-spin" />}
           {login.isPending ? "登录中…" : "登录"}
         </Button>

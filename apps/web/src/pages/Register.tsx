@@ -89,7 +89,7 @@ export default function Register() {
             {errorMessage(register.error)}
           </p>
         )}
-        <Button type="submit" className="w-full" disabled={register.isPending} rolling>
+        <Button type="submit" size="lg" className="w-full" disabled={register.isPending} rolling>
           {register.isPending && <Loader2 className="animate-spin" />}
           {register.isPending ? "注册中…" : "注册并登录"}
         </Button>

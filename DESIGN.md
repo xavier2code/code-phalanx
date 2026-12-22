@@ -12,7 +12,7 @@ colors:
   brand:
     primary: var(--primary)                  # light oklch(0.52 0.19 260) / dark oklch(0.72 0.16 258)
     primary-foreground: var(--primary-foreground)
-    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册左侧品牌区
+    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册全屏 hero 底色与遮罩
     secondary: var(--secondary)
     secondary-foreground: var(--secondary-foreground)
     accent: var(--accent)
@@ -173,7 +173,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - `--primary` 靛蓝：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图。
 - `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover 与选中行底色。
-- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页左侧品牌区，改用恒定深色 `--brand-ink` 叠 `assets/auth-bg.jpg` 背景图）。
+- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页全屏 hero 氛围光斑，底色用恒定深色 `--brand-ink` 叠 `assets/auth-hero.jpg` 背景图）。
 
 ### Surface
 
@@ -252,6 +252,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）。
 - 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
+- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、标题逐行升起、流光、卡片聚光）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
 
 ## Components
 
@@ -263,7 +264,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：`Loader2` + `animate-spin`（提交类按钮 pending 时只保留它，文案同步改「…中」）；
   - 展开 / 收起方向：`ChevronDown` / `ChevronUp`（折叠面板、Radix `Select` 默认箭头）；
-  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册左侧特性列表用纯 CSS 圆点，不是图标）。
+  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页顶栏直接使用 `BrandMark`）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
 - 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
 - 装饰性与状态图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
@@ -327,8 +328,13 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Auth Pages
 
-- 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 裸 `Input`（不加图标前缀）。
-- 左侧品牌区：`bg-brand-ink` 深靛蓝底，右侧 68% 叠 `assets/auth-bg.jpg`（`object-cover object-[76%_center]`），左侧与上下用 `brand-ink` 渐变过渡到底色；文字、品牌标与特性列表的圆点恒用白色系（`text-white`、`bg-white/xx`），不随主题反色（暗色下 `--primary-foreground` 是深色，深底上不可读）。
+- 登录 / 注册统一走 `AuthShell`：全屏电影感 hero（恒定暗色，不随明暗主题切换）。根节点挂 `.dark scheme-dark`，内部一律走暗色 token 与白色系文字（`text-white/xx`），避免浅色主题下玻璃卡片与输入框失真。
+- 背景：`assets/auth-hero.jpg`（深色工作室氛围图）`bg-cover bg-center` 铺满，叠 `brand-ink` 上下渐变遮罩 + `.auth-vignette` 径向暗角 + 两团品牌色 `.auth-glow` 氛围光 + `.auth-dust` 浮尘粒子；背景 38s 缓慢漂移（`.auth-backdrop-drift`）并随指针做 ±14px 视差（`--auth-px/--auth-py`，reduced-motion 或触屏不启用）。
+- 顶栏：左侧 `BrandMark` + 白色「Code Phalanx」，右侧小字「产品演示生成平台」；无导航、无主题切换。
+- 居中 hero：三行四字标题「上传材料 / 描述目标 / 生成演示」（`.auth-hero-title`：`clamp(2.5rem, 6.4vw, 4.25rem)`、800 字重、`text-shadow` 压住照片），每行 `.auth-hero-line` 遮罩升起（`--auth-delay` 错峰）；末行「生成演示」带 `.auth-sheen` 慢速流光；副标题与能力行（`·` 分隔，`CAPABILITIES`）用 `.auth-appear` 模糊淡入。
+- 表单卡片：`Card max-w-sm` 玻璃态覆盖（`bg-card/45` + `backdrop-blur-2xl` + `border-white/12` + 顶部高光线 + `shadow-(--shadow-lift)`），外层 `.auth-rise-in` 入场、`.auth-card` 内指针聚光 `.auth-spotlight`（`--auth-mx/--auth-my`）；卡片入场动画不得带 `filter`（祖先的 filter 会截断 `backdrop-filter` 的采样背景）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`。
+- 底部文案「内部使用 · 账号由管理员发放邀请注册」；整个 hero 的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
+- 矮屏收紧：`@media (min-width: 640px) and (max-height: 840px)` 下缩小标题字号（`clamp(2.5rem, 5vw, 3.5rem)`）并收紧 `.auth-main` / `.auth-hero-copy` / `.auth-hero-capabilities` / `.auth-card-wrap` / `.auth-footer` 间距，保证 1280×800 登录表单完整落在首屏。
 
 ## Do's and Don'ts
 
