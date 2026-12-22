@@ -71,7 +71,7 @@ export function ProjectEditDialog({ project, onClose }: ProjectEditDialogProps) 
               maxLength={LIMITS.maxNameChars}
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="例如：智能客服方案演示"
+              placeholder="例如：客户服务数据分析工具"
             />
           </div>
           <div className="space-y-1.5">

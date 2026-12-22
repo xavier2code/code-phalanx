@@ -127,9 +127,9 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
         {tab === "wizard" ? (
           <div className="space-y-4">
             <div className="space-y-1.5">
-              <Label>演示类型</Label>
+              <Label>任务类型</Label>
               <Select value={wizard.templateId} onValueChange={chooseTemplate}>
-                <SelectTrigger aria-label="演示类型"><SelectValue /></SelectTrigger>
+                <SelectTrigger aria-label="任务类型"><SelectValue /></SelectTrigger>
                 <SelectContent>{BUILTIN_PROMPT_TEMPLATES.map((t) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}</SelectContent>
               </Select>
               <p className="text-xs text-muted-foreground">{BUILTIN_PROMPT_TEMPLATES.find((t) => t.id === wizard.templateId)?.description}</p>
@@ -139,8 +139,8 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
               <div className="space-y-1.5"><Label htmlFor="wizard-scenario">使用场景</Label><Input id="wizard-scenario" value={wizard.scenario} onChange={(e) => set("scenario", e.target.value)} /></div>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="wizard-points">核心信息与卖点（每行一条）</Label>
-              <Textarea id="wizard-points" rows={3} value={wizard.sellingPoints} onChange={(e) => set("sellingPoints", e.target.value)} placeholder="例如：\n门店盘点时间减少 60%\n无需改造现有收银系统\n支持总部统一查看库存" />
+              <Label htmlFor="wizard-points">核心需求与功能（每行一条）</Label>
+              <Textarea id="wizard-points" rows={3} value={wizard.sellingPoints} onChange={(e) => set("sellingPoints", e.target.value)} placeholder="例如：\n支持按门店筛选销售数据\n管理员可以审批采购申请\n异常操作需要明确反馈" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="wizard-sections">页面结构（每行一个部分）</Label>

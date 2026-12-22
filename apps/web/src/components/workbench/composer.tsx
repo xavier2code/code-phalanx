@@ -163,14 +163,14 @@ export function Composer({ project, materials, credentials, providers, active, p
           rows={3}
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          placeholder="描述要生成的演示站…"
+          placeholder="描述要构建的应用或工具…"
           aria-label="生成提示词"
           className="min-h-20 resize-none rounded-none border-0 px-3 py-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
         />
 
         {credentials.length === 0 && (
           <p className="px-3 pb-2 text-[11px] text-muted-foreground">
-            请先到 <Link to="/settings?tab=keys" className="text-primary hover:underline">设置 → 模型与 Key</Link> 完成配置。
+            请先到 <Link to="/account?tab=keys" className="text-primary hover:underline">个人中心 → 模型与 Key</Link> 完成配置。
           </p>
         )}
 

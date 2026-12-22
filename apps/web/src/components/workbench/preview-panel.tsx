@@ -90,7 +90,7 @@ export function PreviewPanel({ project, versions, treeVersions, selectedVersionI
           </footer>
         </>
       ) : (
-        <EmptyState className="m-auto py-16" title="暂无可预览版本" description="成功生成后可在这里查看网站和具体文件" />
+        <EmptyState className="m-auto py-16" title="暂无可预览版本" description="描述想构建的应用或工具；生成成功后可预览、继续迭代或下载源码" />
       )}
     </section>
   );

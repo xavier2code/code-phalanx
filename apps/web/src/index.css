@@ -3,98 +3,113 @@
 
 /* Code Phalanx 品牌主题：主色靛蓝（方阵/阵列意象，沉稳的科技感），
    辅助语义色 emerald（成功）/ amber（警告）/ cyan（信息）/ rose（点缀）。
-   OKLCH 色彩空间；暗色同色相提亮。 */
+   OKLCH 色彩空间；暗色为默认主题（深靛蓝暗场），浅色为同源备选。 */
 @custom-variant dark (&:is(.dark *));
 
 :root {
   --radius: 0.875rem;
-  --background: oklch(0.985 0.003 260);
-  --foreground: oklch(0.16 0.012 260);
+  --background: oklch(0.985 0.004 275);
+  --foreground: oklch(0.18 0.018 275);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.16 0.012 260);
+  --card-foreground: oklch(0.18 0.018 275);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.16 0.012 260);
-  --primary: oklch(0.52 0.19 260);
+  --popover-foreground: oklch(0.18 0.018 275);
+  --primary: oklch(0.52 0.19 262);
   --primary-foreground: oklch(0.985 0 0);
-  /* 登录 / 注册页左侧品牌区底色：恒定深靛蓝，不随明暗主题切换 */
+  /* 登录 / 注册页底色：恒定深靛蓝，不随明暗主题切换；系统暗色背景与它同源 */
   --brand-ink: oklch(0.194 0.055 283);
-  --secondary: oklch(0.96 0.012 260);
-  --secondary-foreground: oklch(0.41 0.11 260);
-  --muted: oklch(0.965 0.005 260);
-  /* 对比度：0.5（≈#5e5e5e，约 6.5:1）在 text-xs 下满足 AA 并保留层级感 */
-  --muted-foreground: oklch(0.5 0.01 260);
-  --accent: oklch(0.945 0.028 260);
-  --accent-foreground: oklch(0.41 0.13 260);
+  --secondary: oklch(0.96 0.012 275);
+  --secondary-foreground: oklch(0.41 0.11 265);
+  --muted: oklch(0.965 0.007 275);
+  /* 对比度：0.5（约 5.8:1）在 text-xs 下满足 AA 并保留层级感 */
+  --muted-foreground: oklch(0.5 0.014 275);
+  --accent: oklch(0.945 0.028 272);
+  --accent-foreground: oklch(0.41 0.13 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.93 0.008 260);
-  --input: oklch(0.93 0.008 260);
-  --ring: oklch(0.52 0.19 260);
+  --border: oklch(0.93 0.008 275);
+  --input: oklch(0.93 0.008 275);
+  --ring: oklch(0.52 0.19 262);
   /* 图表五色板：蓝 / 青 / 琥珀 / 翡翠 / 玫红 */
-  --chart-1: oklch(0.55 0.19 260);
+  --chart-1: oklch(0.55 0.19 262);
   --chart-2: oklch(0.62 0.15 210);
   --chart-3: oklch(0.72 0.16 75);
   --chart-4: oklch(0.62 0.16 155);
   --chart-5: oklch(0.62 0.2 350);
-  /* 语义辅助色 */
-  --success: oklch(0.62 0.16 155);
+  /* 语义辅助色（成功 / 信息 / 破坏性 Badge 均满足白字 AA；警告 Badge 用深字） */
+  --success: oklch(0.53 0.15 155);
   --success-foreground: oklch(0.985 0 0);
   --warning: oklch(0.78 0.15 80);
   --warning-foreground: oklch(0.28 0.05 60);
-  --info: oklch(0.6 0.15 230);
+  /* 普通背景上的警告文字 / 图标（--warning 太亮，只做 Badge 底色） */
+  --warning-strong: oklch(0.5 0.13 65);
+  --info: oklch(0.52 0.15 235);
   --info-foreground: oklch(0.985 0 0);
-  --sidebar: oklch(0.975 0.008 260);
-  --sidebar-foreground: oklch(0.16 0.012 260);
-  --sidebar-primary: oklch(0.52 0.19 260);
+  /* 页面顶部极淡的品牌氛围光（.app-shell），浅色下几乎不可见 */
+  --ambient-1: color-mix(in oklab, var(--primary) 5%, transparent);
+  --ambient-2: color-mix(in oklab, oklch(0.62 0.18 295) 3%, transparent);
+  --sidebar: oklch(0.98 0.006 275);
+  --sidebar-foreground: oklch(0.18 0.018 275);
+  --sidebar-primary: oklch(0.52 0.19 262);
   --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.945 0.028 260);
-  --sidebar-accent-foreground: oklch(0.41 0.13 260);
-  --sidebar-border: oklch(0.91 0.008 260);
-  --sidebar-ring: oklch(0.52 0.19 260);
+  --sidebar-accent: oklch(0.945 0.028 272);
+  --sidebar-accent-foreground: oklch(0.41 0.13 265);
+  --sidebar-border: oklch(0.91 0.008 275);
+  --sidebar-ring: oklch(0.52 0.19 262);
 }
 
 .dark {
-  --background: oklch(0.155 0.014 260);
-  --foreground: oklch(0.96 0.005 260);
-  --card: oklch(0.205 0.016 260);
-  --card-foreground: oklch(0.96 0.005 260);
-  --popover: oklch(0.205 0.016 260);
-  --popover-foreground: oklch(0.96 0.005 260);
-  --primary: oklch(0.72 0.16 258);
-  --primary-foreground: oklch(0.16 0.03 260);
-  --secondary: oklch(0.28 0.03 260);
-  --secondary-foreground: oklch(0.9 0.02 260);
-  --muted: oklch(0.27 0.015 260);
-  --muted-foreground: oklch(0.72 0.012 260);
-  --accent: oklch(0.3 0.045 260);
-  --accent-foreground: oklch(0.94 0.015 260);
+  --background: oklch(0.145 0.028 278);
+  --foreground: oklch(0.96 0.008 275);
+  --card: oklch(0.195 0.026 278);
+  --card-foreground: oklch(0.96 0.008 275);
+  --popover: oklch(0.225 0.03 278);
+  --popover-foreground: oklch(0.96 0.008 275);
+  --primary: oklch(0.72 0.16 262);
+  --primary-foreground: oklch(0.16 0.03 270);
+  --secondary: oklch(0.26 0.028 278);
+  --secondary-foreground: oklch(0.9 0.015 275);
+  --muted: oklch(0.25 0.022 278);
+  --muted-foreground: oklch(0.72 0.02 278);
+  --accent: oklch(0.285 0.045 275);
+  --accent-foreground: oklch(0.95 0.01 275);
   --destructive: oklch(0.68 0.19 22);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(1 0 0 / 12%);
-  --input: oklch(1 0 0 / 16%);
-  /* 深色模式阴影（覆盖 @theme 的浅色值）：全向深色浮雕 + 明度差 */
-  --shadow-soft: 0 0 12px -2px rgb(0 0 0 / 0.5), 0 0 28px -4px rgb(0 0 0 / 0.6);
-  --shadow-lift: 0 0 16px -2px rgb(0 0 0 / 0.55), 0 0 36px -4px rgb(0 0 0 / 0.7);
-  --ring: oklch(0.72 0.16 258);
-  --chart-1: oklch(0.72 0.16 258);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 15%);
+  /* 深色浮雕：顶部 1px 高光 + 极细内缘 + 深色环境投影（覆盖 @theme 的浅色值） */
+  --shadow-soft:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.06),
+    inset 0 0 0 1px rgb(255 255 255 / 0.025),
+    0 20px 48px -28px rgb(0 0 0 / 0.78);
+  --shadow-lift:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.09),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 28px 64px -28px rgb(0 0 0 / 0.85);
+  --ring: oklch(0.72 0.16 262);
+  --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
   --chart-3: oklch(0.78 0.14 75);
   --chart-4: oklch(0.72 0.15 155);
   --chart-5: oklch(0.7 0.18 350);
-  --success: oklch(0.72 0.15 155);
-  --success-foreground: oklch(0.16 0.03 155);
+  --success: oklch(0.74 0.15 155);
+  --success-foreground: oklch(0.17 0.03 155);
   --warning: oklch(0.82 0.13 80);
   --warning-foreground: oklch(0.2 0.04 60);
-  --info: oklch(0.72 0.13 225);
-  --info-foreground: oklch(0.16 0.02 225);
-  --sidebar: oklch(0.2 0.018 260);
-  --sidebar-foreground: oklch(0.96 0.005 260);
-  --sidebar-primary: oklch(0.72 0.16 258);
-  --sidebar-primary-foreground: oklch(0.16 0.03 260);
-  --sidebar-accent: oklch(0.3 0.045 260);
-  --sidebar-accent-foreground: oklch(0.94 0.015 260);
-  --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.72 0.16 258);
+  --warning-strong: oklch(0.82 0.13 80);
+  --info: oklch(0.74 0.12 230);
+  --info-foreground: oklch(0.17 0.02 225);
+  /* 暗色下页面顶部的靛蓝 / 靛紫氛围光 */
+  --ambient-1: color-mix(in oklab, var(--primary) 16%, transparent);
+  --ambient-2: color-mix(in oklab, oklch(0.62 0.19 295) 10%, transparent);
+  --sidebar: oklch(0.18 0.026 278);
+  --sidebar-foreground: oklch(0.96 0.008 275);
+  --sidebar-primary: oklch(0.72 0.16 262);
+  --sidebar-primary-foreground: oklch(0.16 0.03 270);
+  --sidebar-accent: oklch(0.285 0.045 275);
+  --sidebar-accent-foreground: oklch(0.95 0.01 275);
+  --sidebar-border: oklch(1 0 0 / 10%);
+  --sidebar-ring: oklch(0.72 0.16 262);
 }
 
 @theme inline {
@@ -131,6 +146,7 @@
   --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
   --color-warning-foreground: var(--warning-foreground);
+  --color-warning-strong: var(--warning-strong);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
   --color-sidebar: var(--sidebar);
@@ -149,8 +165,8 @@
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* 编辑感 expo-out 缓动：滚动换字、进度光带等「展示型」动效 */
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 卡片浮雕：无描边、默认无 hover 浮动；零偏移全向阴影（四边均匀）形成静态凸起感：
-     近距细影收边 + 远距柔影扩散，边缘清晰不发虚 */
+  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；零偏移全向阴影（四边均匀）形成静态凸起感：
+     近距细影收边 + 远距柔影扩散，边缘清晰不发虚。暗色值在 .dark 覆盖为顶部高光 + 深投影。 */
   --shadow-soft: 0 0 12px -2px rgb(0 0 0 / 0.06), 0 0 28px -4px rgb(0 0 0 / 0.08);
   --shadow-lift: 0 0 16px -2px rgb(0 0 0 / 0.08), 0 0 36px -4px rgb(0 0 0 / 0.12);
 }
@@ -208,6 +224,17 @@
   }
 }
 
+/* ---- 工作区外壳：深靛蓝暗场 + 顶部极淡品牌氛围光 ----
+   暗色默认下由 --ambient-1/2 提供靛蓝与靛紫的顶部径向光，浅色下几乎不可见；
+   不使用背景图片，不干扰内容阅读。 */
+.app-shell {
+  background-color: var(--background);
+  background-image:
+    radial-gradient(60rem 32rem at 50% -14rem, var(--ambient-1), transparent 72%),
+    radial-gradient(42rem 26rem at 92% -6rem, var(--ambient-2), transparent 72%);
+  background-repeat: no-repeat;
+}
+
 /* ---- 表格横向滚动可感知 ----
    窄宽度下最右列被卡片边缘裁掉时，滚动条在 macOS 上不可见；
    纯 CSS 滚动阴影：仅在可滚动/未滚到边缘时显示左右渐隐，滚到头自动消失。 */
@@ -244,8 +271,8 @@
   }
 }
 
-/* ---- 登录 / 注册页：全屏电影感 hero 与入场动效 ----
-   仅 AuthShell 使用：背景缓慢漂移 + 指针视差、标题逐行升起、玻璃卡片聚光。
+/* ---- 登录 / 注册页：全屏电影感背景与入场动效 ----
+   仅 AuthShell 使用：背景缓慢漂移 + 指针视差、玻璃卡片聚光。
    base 样式即最终可见态，入场用 both 停在终态；reduced-motion 下全局规则把时长压为 0.01ms 后也可见。 */
 .auth-parallax {
   position: absolute;
@@ -283,42 +310,6 @@
   --auth-glow-max: 0.3;
   --auth-glow-duration: 27s;
   animation-direction: alternate-reverse;
-}
-
-.auth-hero-title {
-  color: white;
-  font-size: clamp(2.5rem, 6.4vw, 4.25rem);
-  font-weight: 800;
-  line-height: 1.14;
-  letter-spacing: -0.015em;
-  text-shadow: 0 2px 28px rgb(0 0 0 / 0.55);
-}
-.auth-hero-line {
-  display: block;
-  overflow: hidden;
-  padding-bottom: 0.08em;
-  margin-bottom: -0.08em;
-}
-.auth-hero-line > span {
-  display: inline-block;
-  vertical-align: top;
-  animation: auth-rise 1.05s var(--ease-editorial) var(--auth-delay, 0ms) both;
-  will-change: transform;
-}
-
-.auth-sheen {
-  background-image: linear-gradient(
-    100deg,
-    white 30%,
-    color-mix(in oklab, var(--primary) 38%, white) 50%,
-    white 70%
-  );
-  background-size: 240% 100%;
-  background-position: 0% 50%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: auth-sheen 8s ease-in-out 1.6s infinite;
 }
 
 .auth-appear {
@@ -367,14 +358,6 @@
     transform: translate3d(5%, -4%, 0) scale(1.18);
   }
 }
-@keyframes auth-rise {
-  from {
-    transform: translate3d(0, 112%, 0);
-  }
-  to {
-    transform: translate3d(0, 0, 0);
-  }
-}
 @keyframes auth-appear {
   from {
     opacity: 0;
@@ -397,16 +380,6 @@
     transform: none;
   }
 }
-@keyframes auth-sheen {
-  0%,
-  58% {
-    background-position: 0% 50%;
-  }
-  92%,
-  100% {
-    background-position: 100% 50%;
-  }
-}
 @keyframes auth-dust {
   0% {
     opacity: 0;
@@ -422,23 +395,11 @@
   }
 }
 
-/* 矮屏（常见 1280×800 / 1440×800 笔记本）收紧 hero 与间距，让登录表单完整落在首屏 */
+/* 矮屏（常见 1280×800 / 1440×800 笔记本）收紧间距，让登录表单完整落在首屏 */
 @media (min-width: 640px) and (max-height: 840px) {
   .auth-main {
-    padding-top: 0;
-    padding-bottom: 1.25rem;
-  }
-  .auth-hero-title {
-    font-size: clamp(2.5rem, 5vw, 3.5rem);
-  }
-  .auth-hero-copy {
-    margin-top: 0.75rem;
-  }
-  .auth-hero-capabilities {
-    margin-top: 0.5rem;
-  }
-  .auth-card-wrap {
-    margin-top: 1.25rem;
+    padding-top: 0.5rem;
+    padding-bottom: 1rem;
   }
   .auth-footer {
     padding-bottom: 1rem;
@@ -447,10 +408,8 @@
 
 /* 入场错峰延迟在 reduced-motion 下归零：否则全局规则只压缩时长，延迟期间仍停在不可见帧 */
 @media (prefers-reduced-motion: reduce) {
-  .auth-hero-line > span,
   .auth-appear,
-  .auth-rise-in,
-  .auth-sheen {
+  .auth-rise-in {
     animation-delay: 0ms !important;
   }
 }

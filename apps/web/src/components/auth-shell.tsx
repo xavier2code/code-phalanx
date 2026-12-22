@@ -9,10 +9,7 @@ import {
 import authHero from "@/assets/auth-hero.jpg";
 import { BrandMark } from "@/components/brand-mark";
 import { MarchDecor } from "@/components/decor";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-
-const HERO_LINES = ["上传材料", "描述目标", "生成演示"] as const;
-const CAPABILITIES = ["Word / Markdown / PDF", "自动脱敏", "在线预览", "源码下载"] as const;
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
 /** 灯光里的浮尘：left / top 百分比、size 像素、周期（秒）、delay 负值代表已在半途。 */
 const DUST = [
@@ -28,14 +25,12 @@ const DUST = [
   { left: "88%", top: "64%", size: 2, duration: 20, delay: -17, dx: -16, opacity: 0.4 },
 ] as const;
 
-/** 登录 / 注册共用外壳：全屏电影感 hero（恒定暗色）+ 居中玻璃表单卡片。 */
+/** 登录 / 注册共用外壳：全屏电影感背景（恒定暗色）+ 居中玻璃表单卡片，不放标语与说明文案。 */
 export function AuthShell({
   title,
-  description,
   children,
 }: {
   title: string;
-  description: string;
   children: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -118,56 +113,25 @@ export function AuthShell({
       </div>
 
       <header
-        className="auth-appear relative z-10 flex h-16 shrink-0 items-center justify-between px-6 sm:px-10"
+        className="auth-appear relative z-10 flex h-16 shrink-0 items-center px-6 sm:px-10"
         style={{ "--auth-delay": "40ms" } as CSSProperties}
       >
         <div className="flex items-center gap-2.5">
           <BrandMark className="size-6 text-white" />
           <span className="text-[15px] font-semibold tracking-tight text-white">Code Phalanx</span>
         </div>
-        <span className="hidden text-xs text-white/65 sm:inline">产品演示生成平台</span>
       </header>
 
-      <main className="auth-main relative z-10 flex flex-1 flex-col items-center justify-center px-4 pt-4 pb-10 sm:pt-6">
-        <div className="w-full max-w-2xl text-center">
-          <h1 className="auth-hero-title">
-            {HERO_LINES.map((line, i) => (
-              <span key={line} className="auth-hero-line">
-                <span style={{ "--auth-delay": `${140 + i * 130}ms` } as CSSProperties}>
-                  {i === HERO_LINES.length - 1 ? <span className="auth-sheen">{line}</span> : line}
-                </span>
-              </span>
-            ))}
-          </h1>
-          <p
-            className="auth-hero-copy auth-appear mx-auto mt-5 max-w-2xl text-balance text-sm leading-relaxed text-white/80 sm:text-base"
-            style={{ "--auth-delay": "560ms" } as CSSProperties}
-          >
-            上传文档、描述目标，由隔离容器里的编码 Agent 生成可直接分享的可交互演示站。
-          </p>
-          <ul
-            className="auth-hero-capabilities auth-appear mt-4 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 text-xs text-white/65 sm:text-sm"
-            style={{ "--auth-delay": "640ms" } as CSSProperties}
-          >
-            {CAPABILITIES.map((item, i) => (
-              <li key={item} className="flex items-center gap-2.5">
-                {i > 0 && <span aria-hidden className="size-1 rounded-full bg-white/40" />}
-                {item}
-              </li>
-            ))}
-          </ul>
-        </div>
-
+      <main className="auth-main relative z-10 flex flex-1 items-center justify-center px-4 py-10">
         <div
-          className="auth-card-wrap auth-rise-in relative mt-7 w-full max-w-sm sm:mt-9"
-          style={{ "--auth-delay": "740ms" } as CSSProperties}
+          className="auth-card-wrap auth-rise-in relative w-full max-w-sm"
+          style={{ "--auth-delay": "140ms" } as CSSProperties}
         >
           <div aria-hidden className="absolute -inset-5 -z-10 rounded-3xl bg-primary/15 blur-2xl" />
           <div className="auth-card relative" onPointerMove={handleCardMove}>
             <Card className="relative gap-5 rounded-xl border border-white/12 bg-card/45 py-6 shadow-(--shadow-lift) backdrop-blur-2xl backdrop-saturate-150 before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/25 before:to-transparent">
               <CardHeader>
                 <CardTitle className="text-xl font-semibold">{title}</CardTitle>
-                <CardDescription>{description}</CardDescription>
               </CardHeader>
               <CardContent>{children}</CardContent>
             </Card>
@@ -178,7 +142,7 @@ export function AuthShell({
 
       <footer className="auth-footer relative z-10 flex flex-col items-center gap-2 pb-6 text-center text-xs text-white/60">
         <MarchDecor className="opacity-80" />
-        <span>内部使用 · 账号由管理员发放邀请注册</span>
+        <span>仅限受邀成员</span>
       </footer>
     </div>
   );

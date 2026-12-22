@@ -217,9 +217,9 @@ export default function Settings() {
     providers.data?.providers.find((p) => p.id === id)?.name ?? id;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
-        title="设置"
+        title="个人中心"
         description={
           tab === "keys"
             ? "平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
@@ -235,7 +235,7 @@ export default function Settings() {
       />
 
       <SegmentedTabs
-        ariaLabel="设置分区"
+        ariaLabel="个人中心分区"
         value={tab}
         onChange={(value) => setTabParam(value === "keys" ? "keys" : "")}
         items={[
@@ -251,7 +251,7 @@ export default function Settings() {
       )}
 
       {tab === "keys" && (
-      <div className="tab-panel space-y-5">
+      <div className="tab-panel space-y-6">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">已配置的 Key</CardTitle>
@@ -490,7 +490,7 @@ export default function Settings() {
                 <Input id="defaultModel" required value={defaultModel} onChange={(e) => setDefaultModel(e.target.value)} placeholder="在线列表为空时，手动填写模型 ID" />
               )}
               <p className="text-xs text-muted-foreground">{modelSource === "live" ? `已在线获取 ${availableModels.length} 个模型，Key 尚未保存。` : "列表来自预置目录，未能证明 Key 或模型可用；保存后请测试连接。"}</p>
-              {modelsWarning && <p className="text-xs break-words text-amber-600">{modelsWarning}</p>}
+              {modelsWarning && <p className="text-xs break-words text-warning-strong">{modelsWarning}</p>}
             </div>
             )}
 
@@ -499,7 +499,7 @@ export default function Settings() {
               <Label htmlFor="apiKey">API Key</Label>
               <Input id="apiKey" required type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset?.keyHint || "粘贴你的 API Key"} />
               <p className="text-xs text-muted-foreground">点击「获取模型列表」后才会使用此 Key 请求供应商；此时尚未保存到平台。</p>
-              {modelsWarning && <p className="text-xs break-words text-amber-600">{modelsWarning}</p>}
+              {modelsWarning && <p className="text-xs break-words text-warning-strong">{modelsWarning}</p>}
             </div>
             )}
 

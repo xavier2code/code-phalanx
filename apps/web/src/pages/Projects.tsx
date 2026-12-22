@@ -117,10 +117,10 @@ export default function Projects() {
     (statusFilter === "archived" ? "已归档" : "进行中");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="项目"
-        description="每个项目对应一个可以持续迭代的产品演示；可以自己创建，也可以参与团队成员共享的项目"
+        description="每个项目都是一个可持续迭代的 Agent 工作区，支持团队协作、共享技能、连续会话与版本管理"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
@@ -136,7 +136,7 @@ export default function Projects() {
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
-                  <DialogTitle>新建演示项目</DialogTitle>
+                  <DialogTitle>新建 Agent 项目</DialogTitle>
                   <DialogDescription>
                     创建后直接进入创作台，描述需求即可生成第一个版本
                   </DialogDescription>
@@ -151,7 +151,7 @@ export default function Projects() {
                       maxLength={80}
                       value={name}
                       onChange={(e) => setName(e.target.value)}
-                      placeholder="例如：智能客服方案演示"
+                      placeholder="例如：客户服务数据分析工具"
                     />
                   </div>
                   <div className="space-y-1.5">
@@ -202,11 +202,11 @@ export default function Projects() {
       {projects.data && allProjects.length === 0 && (
         <Card>
           <EmptyState
-            title="从第一个演示项目开始"
+            title="从第一个 Agent 项目开始"
             description="不需要上传材料，也可以只用一句提示词生成"
             steps={[
               "创建项目并说明目标或受众",
-              "描述你想要的演示，或上传方案材料",
+              "描述开发任务，或上传需求与参考材料",
               "生成预览，继续迭代或分享",
             ]}
             action={

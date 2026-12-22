@@ -6,7 +6,7 @@ export default function App() {
     <main className="mx-auto grid min-h-screen max-w-3xl place-items-center px-6">
       <div className="space-y-3 text-center">
         <Sparkles className="mx-auto h-8 w-8 text-slate-400" />
-        <h1 className="text-2xl font-semibold">演示站模板</h1>
+        <h1 className="text-2xl font-semibold">Agent 项目模板</h1>
         <p className="text-sm text-slate-500">等待生成内容</p>
       </div>
     </main>

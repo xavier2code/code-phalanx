@@ -43,7 +43,7 @@ export default function AdminSettings() {
   const valid = draft !== "" && Number.isInteger(value) && value >= min && value <= max;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader title="平台设置" description="管理影响全平台运行的参数。此处修改不需要重启服务，与用量统计分开。" />
       <Card className="max-w-2xl">
         <CardHeader>

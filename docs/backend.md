@@ -58,7 +58,7 @@ erDiagram
 |---|---|---|
 | `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
 | `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
-| `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。 |
+| `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。`session.expiresIn = 30 天`、`updateAge = 1 天`：勾选「记住我」时写 30 天持久 cookie；未勾选时 better-auth 写浏览器会话 cookie（无 `Max-Age`，服务端 1 天过期）并附带 `dont_remember` cookie。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
 | `verifications` | `identifier`、`value`、`expires_at` | better-auth 预留（邮箱验证等），MVP 未启用。 |
 
@@ -84,7 +84,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（当前 Pi 会话；restore / 手动重置会换新）、`current_version_id`（循环外键，ON DELETE SET NULL）、`session_stats` / `session_stats_updated_at` | 一个项目 = 一个演示站 + 一条当前 Pi 会话 + 一段迭代历史。`session_stats` 只含上下文与用量统计，不含对话 / 摘要原文。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
+| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（当前 Pi 会话；restore / 手动重置会换新）、`current_version_id`（循环外键，ON DELETE SET NULL）、`session_stats` / `session_stats_updated_at` | 一个项目 = 一个团队 Agent 工作区 + 一组可版本化交付物 + 一条当前 Pi 会话 + 一段协作历史。`session_stats` 只含上下文与用量统计，不含对话 / 摘要原文。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
 | `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行、切换当前版本，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
@@ -229,7 +229,7 @@ data/
 
 | 方法 & 路径 | 状态 | 说明 |
 |---|---|---|
-| `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管 |
+| `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管。`sign-in/email` 接受 `rememberMe`（默认 `true`）：`true` 种 30 天持久会话 cookie，`false` 种浏览器会话 cookie（服务端 1 天过期） |
 | `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
 | `GET /api/health` | 已实现 | 存活探针 |
 | `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role`；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |

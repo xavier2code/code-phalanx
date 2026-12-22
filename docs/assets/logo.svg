@@ -41,7 +41,7 @@
 
     <!-- Wordmark -->
     <text x="160" y="80" font-family="'Inter','Helvetica Neue',Helvetica,Arial,sans-serif" font-size="44" font-weight="700" letter-spacing="-0.8" fill="#ffffff">Code Phalanx</text>
-    <text x="161" y="110" font-family="'Inter','Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17.5" font-weight="500" letter-spacing="0.2" fill="#9db2d8">Self-hosted AI demo-site platform</text>
+    <text x="161" y="110" font-family="'Inter','Helvetica Neue',Helvetica,Arial,sans-serif" font-size="17.5" font-weight="500" letter-spacing="0.2" fill="#9db2d8">Collaborative Agent Development Platform</text>
   </g>
   <rect x="0.75" y="0.75" width="638.5" height="158.5" rx="27.25" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.5"/>
 </svg>

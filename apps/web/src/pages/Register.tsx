@@ -38,7 +38,7 @@ export default function Register() {
   };
 
   return (
-    <AuthShell title="邀请注册" description="注册需要管理员发放的邀请链接">
+    <AuthShell title="注册">
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="inviteCode">邀请码</Label>
