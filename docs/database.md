@@ -57,7 +57,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `platform_settings` | 单行（`id = 1`，CHECK 保证）、`concurrency`（1~8，CHECK）、`updated_by`、`updated_at` | 管理员在「管理 → 用量统计」调整的生成并发数；worker 每次调度前最多每 2s 读一次，读失败沿用上次值。**行不存在 = 从未改过**，api / worker 都回退到 `.env` 的 `WORKER_CONCURRENCY`；只有写入时才建行。 |
+| `platform_settings` | 单行（`id = 1`，CHECK 保证）、`concurrency`（1~8，CHECK）、`updated_by`、`updated_at` | 管理员在「管理 → 用量统计」调整的生成并发数；worker 每次调度前最多每 2s 读一次，读失败沿用上次值。**行不存在 = 从未改过**，api / worker 都回退到 `.env` 的 `WORKER_CONCURRENCY`；只有写入时才建行。范围常量 `CONCURRENCY_MIN` / `CONCURRENCY_MAX` 在 `schema.ts`，API 校验与迁移里的 CHECK 必须一致。 |
 
 ### 模型凭据（BYOK）
 
@@ -96,7 +96,8 @@ CREATE INDEX runs_claim_idx ON runs(status, created_at) WHERE status = 'queued';
 
 ```mermaid
 stateDiagram-v2
-    [*] --> queued : POST /projects/:id/runs
+    [*] --> queued : POST /projects/:id/runs（generate）
+    [*] --> queued : POST .../versions/:vid/restore（restore）
     queued --> canceled : 取消（未开始）
     queued --> preparing : worker 抢占
     preparing --> running : 工作区/agent 目录就绪，容器启动
@@ -115,7 +116,8 @@ stateDiagram-v2
 ```
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
-- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
+- **两种运行**（`runs.kind`）：`generate` 调模型生成；`restore` 把历史版本的 `source.zip` 重放回工作区并重新发布，不调模型。两者共用同一套状态机与队列，由 `runs_one_active_per_project` 保证一个项目同一时刻只有一条——所以 restore 与生成天然互斥。restore 的 `provider / model / credential_id` 为空，`cost_usd` 与 token 恒为 0。
+- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
 - **超时**：worker 本地定时器到点发 `abort`；预算超限同样 `abort` 后落 `failed/budget_exceeded`。三道闸任一触发即停：费用 `costUsd > RUN_MAX_COST_USD`、总 token（输入+输出+缓存读+缓存写）`> RUN_MAX_TOKENS`、轮次 `> RUN_MAX_TURNS`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token 与轮次闸是必需的。错误信息会写明是哪一道闸。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有 DB 行的 `previews/<pid>/<vid>/`、`storage/versions/<pid>/<vid>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
@@ -130,6 +132,8 @@ UPDATE runs
  ) AND status = 'queued'
 RETURNING ...;
 ```
+
+**并发数**：worker 的调度循环（`index.ts` 的 `currentConcurrency()`）最多每 2s 读一次 `platform_settings.concurrency`，读失败沿用上次值；`.env` 的 `WORKER_CONCURRENCY` 只是行不存在时的初始默认。调低不会中断在跑的任务，只是不再抢新的。
 
 ## 数据目录布局
 
@@ -150,7 +154,8 @@ data/
     ├── site/                          # Vite 模板 + agent 生成代码（含预装 node_modules）
     ├── inputs/                        # 本次运行选中的材料 Markdown 副本 01-xxx.md
     ├── .pi-sessions/                  # Pi 会话 JSONL（跨运行保留，实现持续迭代）
-    └── .pi-run/agent/                 # 每次运行临时 agent 目录（含解密后的 Key），finally 中整个删除
+    ├── .pi-run/agent/                 # 每次运行临时 agent 目录（含解密后的 Key），finally 中整个删除
+    └── .pi-run/restore/              # restore 运行期间的 site-backup/（现有 site/ 的原子备份），完成或失败后整个删除
 ```
 
 ## 运行生命周期（`apps/worker/src/executor.ts`）
@@ -160,10 +165,10 @@ data/
 3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
 5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`；按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
-6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。**构建或门禁失败**：把结构化诊断 `followUp` 回灌同一 pi 会话，状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
+6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
-**restore 运行**（`runs.kind = 'restore'`，`executor.ts` 的 `executeRestore` → `restore.ts`）不调模型：现有 `site/` **原子 rename 到备份** → `seedSite` 从模板播种一份干净的 → 一次性容器 `unzip` 覆盖 → 走**同一个** `publishVersion`（独立构建 + 门禁 + 事务写版本，`versions.restored_from_version_id` 指向来源）→ `projects.agent_session_id` 换新值（旧会话记忆里的代码与新工作区不一致）。**任何一步失败都把备份挪回去**，工作区不会卡在半成品；排队阶段可直接取消，构建阶段不响应取消。
+**restore 运行**（`runs.kind = 'restore'`，`executor.ts` 的 `executeRestore` → `restore.ts`）不调模型：现有 `site/` **原子 rename 到备份**（同文件系统，瞬时，是失败时的还原点）→ `seedSite` 从模板播种一份干净的（拿到 `node_modules` 与构建配置）→ 一次性容器（断网、只读根、加固 flag，`--user 1000`）`unzip` 覆盖，源码包以**独立只读 bind mount** 挂到 `/restore/source.zip`（`runOneShot` 的 `readOnlyMounts`，解压容器对它只有读权限）→ 走**同一个** `publishVersion`（独立构建 + 门禁 + 事务写版本，`versions.restored_from_version_id` 指向来源）→ `projects.agent_session_id` 换新值（旧会话记忆里的代码与新工作区不一致）。**任何一步失败都把备份挪回去**，工作区不会卡在半成品；排队阶段可直接取消，构建阶段不响应取消。`unzip` 由 runner 镜像提供（`node:24-bookworm-slim` 不自带，Dockerfile 的 apt 层装了）。
 
 ## API 一览
 
@@ -183,10 +188,10 @@ data/
 | `POST /api/projects/:id/materials` | 已实现 | multipart 单文件（字段名 `file`）：校验扩展名（docx/md/pdf）、20MB 大小、每项目 10 份上限 → 流式落盘并同步算 sha256 到 `storage/uploads/<pid>/<mid>/original.<ext>` → 插入 `materials(status=pending)` 入队，worker 轮询转换 |
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
-| `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
+| `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | 列表按项目返回最近 50 条，附 `compacted`（未中止的压缩事件）与 `userName`；行上带 `kind` / `restoreFromVersionId` / `materialIds`，前端据此隐藏 restore 的「重试」并把 generate 的 prompt + 材料回填创作区。`queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 项目 owner / 成员 / admin；每条带 `isMine`（只有自己发起的才发通知）、`queuePosition`（按全局 FIFO `created_at` 算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
-| `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
+| `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id`。列表带 `createdByName` 与 `restoredFromVersionId`（非空 = 由该历史版本恢复而来，前端显示「恢复自 vN」） |
 | `POST /api/projects/:id/versions/:versionId/restore` | 已实现 | **从历史版本继续创作**：把该版本的 `source.zip` 重放回工作区并发布为**新版本**（不调模型，不花 token）。入队一条 `kind='restore'` 的 run（`provider/model` 为空、`restore_from_version_id` 指向来源），仍走 worker 队列——API 不碰工作区，且与生成任务互斥（部分唯一索引兜底）；有活跃运行 → 409；版本无源码包 → 409 `version_source_missing` |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
@@ -210,7 +215,14 @@ data/
 
 ## 待定与后续演进
 
-- 多 worker：`resetStaleRuns` 改为按 `worker_id` 清理 + 租约心跳（`locked_at` 超时回收）。
-- SSE 轮询换 Postgres `LISTEN/NOTIFY`。
+按优先级：
+
+- **真实模型 happy path 待 UI 验收**：CI 与本地都只能用假 provider 验证管道；生成 → 迭代 → 从历史版本继续 → 再迭代的完整链路需要用真实 Key 走一遍。
 - 容器出站网络限制（当前 Pi 容器可访问外网以调用模型 API，自定义端点需要；后续改为只放行模型域名）。
+- 分享链接：密码 / 有效期 / 访问统计（预览子域目前公开可访问）。
+- 材料类型扩到 pptx / xlsx / 图片；解析结果（脱敏后 Markdown）预览。
+- 按用户配额：现在只有全局 `RUN_MAX_COST_USD` / `RUN_MAX_TOKENS` / `RUN_MAX_TURNS`，管理员只能事后看用量。
+- 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入）。
+- 多 worker：`resetStaleRuns` 改为按 `worker_id` 清理 + 租约心跳（`locked_at` 超时回收）。当前单 worker 部署，并发靠 `platform_settings.concurrency` 在进程内开多个 run。
+- SSE 轮询换 Postgres `LISTEN/NOTIFY`。
 - 用量统计目前每次查询实时聚合 `runs`（按 `created_at` 过滤），数据量变大后可加 `(created_at)` 索引或按日归档到汇总表。

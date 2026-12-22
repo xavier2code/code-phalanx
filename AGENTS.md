@@ -64,4 +64,4 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 ## 部署速查
 
-服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git pull && docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。完整步骤与 DNS 核对命令见 `README.md`「部署」。
+服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git fetch origin main && git merge --ff-only origin/main`（服务器到 GitHub 偶尔很慢，`git pull` 会超时，分开跑更稳）→ `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。`runner/` 有改动必须先重建 `phalanx/pi-runner:local`（见 README「部署」步骤 2）并重跑 `smoke_runner.py`；`web` 有改动要重新构建并拷到 `data/web/`。api 容器启动时自动跑新迁移。部署后验证：`/api/health` 返回 200，新接口未登录返回 401 而非 404。完整步骤与 DNS 核对命令见 `README.md`「部署」。
