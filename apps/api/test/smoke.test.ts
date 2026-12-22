@@ -631,7 +631,7 @@ test("API smoke：项目提示词模板 CRUD、权限与重名约束", async () 
   assert.equal(removed.statusCode, 200);
 });
 
-test("API smoke：项目自定义技能上传、校验、权限与删除", async () => {
+test("API smoke：项目自定义技能上传、查看、编辑、校验、权限与删除", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
 
@@ -642,6 +642,15 @@ test("API smoke：项目自定义技能上传、校验、权限与删除", async
   assert.equal(skill.name, "retail-demo");
   assert.equal(skill.description, "把零售资料做成可交互演示站");
   assert.equal(skill.content, undefined, "响应不回传正文");
+
+  // 列表不带正文，详情带完整 SKILL.md
+  const list = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal(list.statusCode, 200, list.body);
+  const listed = (list.json() as { skills: Array<{ content?: string }> }).skills;
+  assert.equal(listed[0]?.content, undefined, "列表不回传正文");
+  const detail = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie } });
+  assert.equal(detail.statusCode, 200, detail.body);
+  assert.equal((detail.json() as { skill: { content: string } }).skill.content, valid);
 
   // 同名冲突
   const dup = await uploadSkill(app, s, projectId, "other.md", valid);
@@ -674,19 +683,86 @@ test("API smoke：项目自定义技能上传、校验、权限与删除", async
   assert.equal(secret.statusCode, 400);
   assert.equal((secret.json() as { error: string }).error, "skill_contains_secret");
 
-  // viewer 可读不可写
+  // 在线编辑：校验与上传一致（frontmatter / 保留名 / 密钥）
+  const badPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "# 没有 frontmatter\n" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(badPatch.statusCode, 400);
+  assert.equal((badPatch.json() as { error: string }).error, "invalid_skill");
+  const reservedPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(reservedPatch.statusCode, 400);
+  assert.equal((reservedPatch.json() as { error: string }).error, "skill_name_reserved");
+  const secretPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "---\nname: retail-demo\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(secretPatch.statusCode, 400);
+  assert.equal((secretPatch.json() as { error: string }).error, "skill_contains_secret");
+
+  // 保存编辑：改名 / 改描述 / 改正文，响应只回摘要，详情与列表同步
+  const edited = "---\nname: retail-demo-v2\ndescription: 更新后的零售演示技能\n---\n\n# 步骤\n\n先核对数据口径，再改页面。\n";
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const patchedSkill = (patched.json() as { skill: { name: string; description: string; content?: string } }).skill;
+  assert.equal(patchedSkill.name, "retail-demo-v2");
+  assert.equal(patchedSkill.description, "更新后的零售演示技能");
+  assert.equal(patchedSkill.content, undefined, "响应不回传正文");
+  const detailAfterEdit = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(detailAfterEdit.statusCode, 200, detailAfterEdit.body);
+  assert.equal((detailAfterEdit.json() as { skill: { content: string } }).skill.content, edited);
+  const listAfterEdit = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal((listAfterEdit.json() as { skills: Array<{ name: string }> }).skills[0]?.name, "retail-demo-v2");
+
+  // 改名撞上已有技能 → 409
+  const second = await uploadSkill(app, s, projectId, "second.md", "---\nname: second-skill\ndescription: 第二个技能\n---\n\n正文\n");
+  assert.equal(second.statusCode, 201, second.body);
+  const secondId = (second.json() as { skill: { id: string } }).skill.id;
+  const conflict = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited.replace("retail-demo-v2", "second-skill") },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal((conflict.json() as { error: string }).error, "skill_name_exists");
+  const removeSecond = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${secondId}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removeSecond.statusCode, 200, removeSecond.body);
+
+  // viewer 可读列表与详情，不可编辑
   const viewer = await newSession(app);
   await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
   const viewerRead = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: viewer.cookie } });
   assert.equal(viewerRead.statusCode, 200, viewerRead.body);
   const viewerSkills = (viewerRead.json() as { skills: Array<{ id: string; name: string }> }).skills;
   assert.equal(viewerSkills.length, 1);
-  assert.equal(viewerSkills[0]?.name, "retail-demo");
+  assert.equal(viewerSkills[0]?.name, "retail-demo-v2");
+  const viewerDetail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: viewer.cookie },
+  });
+  assert.equal(viewerDetail.statusCode, 200, viewerDetail.body);
+  assert.equal((viewerDetail.json() as { skill: { content: string } }).skill.content, edited);
   const viewerWrite = await uploadSkill(
     app, viewer, projectId, "viewer.md",
     "---\nname: viewer-skill\ndescription: 越权上传\n---\n\n正文\n",
   );
   assert.equal(viewerWrite.statusCode, 403);
+  const viewerPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: valid }, headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerPatch.statusCode, 403);
   const viewerDelete = await app.inject({
     method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: viewer.cookie, origin: APP },
   });
@@ -700,6 +776,12 @@ test("API smoke：项目自定义技能上传、校验、权限与删除", async
   );
   assert.equal(archivedUpload.statusCode, 409);
   assert.equal((archivedUpload.json() as { error: string }).error, "project_archived");
+  const archivedPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(archivedPatch.statusCode, 409);
+  assert.equal((archivedPatch.json() as { error: string }).error, "project_archived");
   const archivedDelete = await app.inject({
     method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
   });
@@ -715,6 +797,17 @@ test("API smoke：项目自定义技能上传、校验、权限与删除", async
     method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(removedAgain.statusCode, 404);
+  const missingDetail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(missingDetail.statusCode, 404);
+  assert.equal((missingDetail.json() as { error: string }).error, "skill_not_found");
+  const missingPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(missingPatch.statusCode, 404);
+  assert.equal((missingPatch.json() as { error: string }).error, "skill_not_found");
   const afterDelete = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
   assert.equal((afterDelete.json() as { skills: unknown[] }).skills.length, 0);
 });
