@@ -4,7 +4,7 @@
  *
  *   pnpm --filter @phalanx/worker test:it
  *
- * 覆盖六件事：
+ * 覆盖七件事：
  *   A. happy   —— 守卫在真实工具管线里拦截 / 放行 / 脱敏，事件归一化正确，agent_settled 正常
  *   B. error   —— provider 返回 stopReason=error 时 agent_settled 仍是 aborted=false，
  *                 normalizer 必须记下 lastStopReason="error"（executor 据此落 agent_error，而不是发布空模板）
@@ -12,6 +12,7 @@
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
  *   F. session —— get_session_stats、手动 compact、new_session 返回新会话 ID 且消息归零
+ *   G. skills  —— 内置技能目录与项目自定义技能目录经 --skill 整目录加载进系统提示
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -25,6 +26,7 @@ import { PiRpc } from "../src/rpc";
 const PI_BIN = process.env.PI_BIN ?? path.join(process.env.HOME ?? "", ".pi/agent/bin/pi");
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const GUARD = path.join(REPO, "runner/resources/extensions/phalanx-guard.ts");
+const BUILTIN_SKILLS = path.join(REPO, "runner/resources/skills");
 const FAKE = path.join(import.meta.dirname, "fixtures/fake-provider.ts");
 const ROOT = path.join(import.meta.dirname, "..", ".it-tmp");
 
@@ -69,6 +71,7 @@ async function mkWorkspace(name: string, settings: Record<string, unknown>): Pro
   await rm(path.join(ROOT, name), { recursive: true, force: true });
   await mkdir(path.join(ws, "site/src"), { recursive: true });
   await mkdir(path.join(ws, "inputs"), { recursive: true });
+  await mkdir(path.join(ws, "skills"), { recursive: true });
   await mkdir(path.join(ws, ".pi-run/agent"), { recursive: true });
   await mkdir(path.join(ws, ".pi-sessions"), { recursive: true });
   await mkdir(path.join(ROOT, name, "home"), { recursive: true });
@@ -97,7 +100,7 @@ interface Harness {
 
 function startPi(
   ws: string,
-  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream"; extraArgs?: string[] },
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills"; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
   const child = spawn(
@@ -119,6 +122,11 @@ function startPi(
       GUARD,
       "-e",
       FAKE,
+      // 与 executor / session 一致：内置 skills 目录 + 项目自定义 skills 目录整目录加载
+      "--skill",
+      BUILTIN_SKILLS,
+      "--skill",
+      path.join(ws, "skills"),
       "--no-approve",
       "--offline",
       ...(opts.extraArgs ?? []),
@@ -506,6 +514,47 @@ async function scenarioSessionManagement(): Promise<void> {
   }
 }
 
+async function scenarioSkills(): Promise<void> {
+  console.log("\n[G] skills：内置目录与项目自定义技能经 --skill 整目录加载");
+  const ws = await mkWorkspace("skills", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+  });
+  await mkdir(path.join(ws, "skills/demo-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "skills/demo-skill/SKILL.md"),
+    "---\nname: demo-skill\ndescription: 测试用自定义技能，演示上传后如何提供给模型\n---\n\n# Demo\n\n先读资料再改页面。\n",
+  );
+  const h = startPi(ws, { sessionId: "it-skills", scenario: "skills" });
+  try {
+    const res = await h.rpc.prompt("做一个演示站");
+    check(res.success === true, "prompt 被 pi 受理", res);
+
+    const outcome = await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    check(outcome.aborted === false, "agent_settled aborted=false");
+    check(h.normalizer.lastStopReason === "stop", "最后一条 assistant stopReason=stop", h.normalizer.lastStopReason);
+
+    const text = h.events
+      .filter((e) => e.kind === "text_delta")
+      .map((e) => (e.payload as { delta?: string }).delta ?? "")
+      .join("");
+    check(text.includes("build-site=true"), "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", text);
+    check(text.includes("demo-skill=true"), "项目 /workspace/skills（demo-skill）进入系统提示技能索引", text);
+    check(!h.records.some((r) => r.type === "extension_error"), "没有 extension_error");
+  } finally {
+    await h.close();
+  }
+}
+
 await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
@@ -513,6 +562,7 @@ await scenarioError();
 await scenarioCompaction();
 await scenarioStreaming();
 await scenarioSessionManagement();
+await scenarioSkills();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

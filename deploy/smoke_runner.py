@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag 验证四条路径。
+runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag 验证主要路径。
 
     python3 deploy/smoke_runner.py            # 默认镜像 phalanx/pi-runner:local
     RUNNER_IMAGE=... python3 deploy/smoke_runner.py
@@ -8,9 +8,10 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
 
   1. seedSite + publishVersion 的断网只读构建校验（模板能 npm run build）
   2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
-  3. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
-  4. markitdown 一次性容器能跑
-  5. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
+  3. 同上（skills）：内置 /opt/pi-resources/skills 与项目 /workspace/skills 经 --skill 整目录进入系统提示
+  4. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
+  5. markitdown 一次性容器能跑
+  6. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -82,11 +83,16 @@ def chown_to_runner(ws):
         raise RuntimeError(f"chown via container failed: {r.stderr[-300:]}")
 
 
-def mk_ws(name, scenario_settings):
+def mk_ws(name, scenario_settings, skills=None):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
-    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
+    for d in ["site/src", "inputs", "skills", ".pi-run/agent", ".pi-sessions"]:
         os.makedirs(os.path.join(ws, d))
+    for skill_name, skill_content in (skills or {}).items():
+        skill_dir = os.path.join(ws, "skills", skill_name)
+        os.makedirs(skill_dir)
+        with open(os.path.join(skill_dir, "SKILL.md"), "w") as f:
+            f.write(skill_content)
     with open(os.path.join(ws, "inputs/01-doc.md"), "w") as f:
         f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
     with open(os.path.join(ws, ".pi-run/agent/auth.json"), "w") as f:
@@ -107,6 +113,7 @@ def pi_rpc(ws, scenario, session_id, timeout=180):
             "--agent-dir", "/workspace/.pi-run/agent", "--session-dir", "/workspace/.pi-sessions", "--session-id", session_id,
             "--provider", "fake", "--model", "fake-1",
             "-e", "/opt/pi-resources/extensions/phalanx-guard.ts", "-e", "/fixtures/fake-provider.ts",
+            "--skill", "/opt/pi-resources/skills", "--skill", "/workspace/skills",
             "--no-approve", "--offline"]
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     records = []
@@ -208,6 +215,20 @@ def main():
     a = audits(records)
     check(len(a) == 4 and {"block", "redact"} <= {x.get("action") for x in a}, "审计条目恰好 4 条（3 block + 1 redact）", a)
     check(len(os.listdir(os.path.join(ws, ".pi-sessions"))) > 0, "会话 JSONL 落盘")
+
+    print("\n[2b] skills：内置目录 + 项目自定义技能经 --skill 整目录加载")
+    ws = mk_ws("skills", BASE_SETTINGS, skills={
+        "demo-skill": "---\nname: demo-skill\ndescription: 冒烟测试自定义技能，演示上传后如何提供给模型\n---\n\n# Demo\n\n先读资料再改页面。\n",
+    })
+    records, stderr = pi_rpc(ws, "skills", "smoke-skills")
+    settled = [r for r in records if r.get("type") == "agent_settled"]
+    check(bool(settled) and settled[0].get("aborted") is False, "agent_settled aborted=false", records[-3:] if records else stderr)
+    ends = [r for r in records if r.get("type") == "message_end" and r.get("message", {}).get("role") == "assistant"]
+    skill_text = "".join(
+        b.get("text", "") for r in ends for b in r.get("message", {}).get("content", []) if b.get("type") == "text"
+    )
+    check("build-site=true" in skill_text, "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", skill_text)
+    check("demo-skill=true" in skill_text, "项目 /workspace/skills（demo-skill）进入系统提示技能索引", skill_text)
 
     print("\n[3] pi RPC（error）：provider 失败")
     ws = mk_ws("error", BASE_SETTINGS)

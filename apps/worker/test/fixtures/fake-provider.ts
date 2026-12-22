@@ -30,6 +30,8 @@ interface ScriptedTurn {
   /** 覆盖本轮 usage（compact 场景把上下文撑到压缩阈值以上用） */
   inputTokens?: number;
   outputTokens?: number;
+  /** skills 场景：回复系统提示里是否包含指定技能名（验证 --skill 整目录加载） */
+  probeSkills?: boolean;
 }
 
 /**
@@ -39,6 +41,7 @@ interface ScriptedTurn {
  *   工具结果追加后触发 pi 自动压缩（reason=threshold）；摘要调用占脚本第二步，
  *   压缩完成后继续最终回复（第三步）。
  * stream：两轮都带思考过程，第一轮读材料后调用工具，第二轮输出思考与正文（验证流式事件归一化）。
+ * skills：不调工具，直接回报系统提示里是否出现 build-site 与 demo-skill（验证 --skill 加载）。
  */
 const SCENARIOS: Record<string, ScriptedTurn[]> = {
   happy: [
@@ -80,6 +83,7 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
       stopReason: "stop",
     },
   ],
+  skills: [{ probeSkills: true, stopReason: "stop" }],
 };
 
 function usage(input = 1234, output = 56): AssistantMessage["usage"] {
@@ -119,10 +123,25 @@ export default function fakeProvider(pi: ExtensionAPI): void {
     ],
     // 契约（pi docs/custom-provider.md）：先 start，内容事件平衡且先更新 partial 再发事件，
     // 恰好一个 done / error 终止事件。工具参数在 toolcall_end 时必须是已解析的对象。
-    streamSimple(model) {
+    streamSimple(model, context) {
       const stream = createAssistantMessageEventStream();
       const step = script[Math.min(turn, script.length - 1)]!;
       turn += 1;
+
+      // pi 1.10 的 TranscriptContext 把 systemPrompt 折叠成开头的 system 消息；
+      // 技能索引在 system 消息的 sections.skills 里（与 content 一起拼出完整系统提示）
+      let stepText = step.text;
+      if (step.probeSkills) {
+        const systemText = context.messages
+          .filter((m) => m.role === "system")
+          .map((m) => {
+            const content = typeof m.content === "string" ? m.content : JSON.stringify(m.content);
+            const sections = m.sections ? Object.values(m.sections).join("\n") : "";
+            return `${content}\n${sections}`;
+          })
+          .join("\n");
+        stepText = `[skills] build-site=${systemText.includes("build-site")} demo-skill=${systemText.includes("demo-skill")}`;
+      }
 
       const base: AssistantMessage = {
         role: "assistant",
@@ -189,16 +208,16 @@ export default function fakeProvider(pi: ExtensionAPI): void {
         index += 1;
       }
 
-      if (step.text !== undefined) {
+      if (stepText !== undefined) {
         const block = { type: "text" as const, text: "" };
         content.push(block);
         stream.push({ type: "text_start", contentIndex: index, partial: snap([...content], "pending") });
-        if (step.text) {
-          content[index] = { ...block, text: step.text };
-          stream.push({ type: "text_delta", contentIndex: index, delta: step.text, partial: snap([...content], "pending") });
+        if (stepText) {
+          content[index] = { ...block, text: stepText };
+          stream.push({ type: "text_delta", contentIndex: index, delta: stepText, partial: snap([...content], "pending") });
         }
-        content[index] = { ...block, text: step.text };
-        stream.push({ type: "text_end", contentIndex: index, content: step.text, partial: snap([...content], "pending") });
+        content[index] = { ...block, text: stepText };
+        stream.push({ type: "text_end", contentIndex: index, content: stepText, partial: snap([...content], "pending") });
       }
 
       stream.push({ type: "done", reason: step.stopReason, message: snap([...content], step.stopReason) });
