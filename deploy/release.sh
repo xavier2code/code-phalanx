@@ -77,8 +77,6 @@ docker run --rm \
   -e NPM_CONFIG_REGISTRY=https://registry.npmmirror.com \
   node:24-bookworm-slim sh -lc \
   "npm i -g pnpm@10 >/dev/null && pnpm install --frozen-lockfile >/dev/null && pnpm --filter @phalanx/web build"
-mkdir -p data/web
-cp -r apps/web/dist/. data/web/
 
 echo "[3/5] 构建 api / worker"
 docker compose build \
@@ -122,11 +120,15 @@ done
 [[ ${WORKER_STATE:-} == running ]] || { echo "worker 未运行"; exit 1; }
 docker compose exec -T api node -e "fetch('http://127.0.0.1:3000/api/health').then(async r=>{if(!r.ok)process.exit(1);console.log(await r.text())}).catch(()=>process.exit(1))" </dev/null
 
+# 新前端依赖新接口，必须等 api 健康后再替换静态文件，否则发布窗口内会出现 404
+echo "[5/5] 更新前端并记录成功点"
+mkdir -p data/web
+cp -r apps/web/dist/. data/web/
+
 if grep -q '^deploy/Caddyfile$' <<< "$CHANGED"; then
   docker compose restart caddy
 fi
 
-echo "[5/5] 验证最终版本并记录成功点"
 [[ $(git rev-parse HEAD) == "$TARGET" ]]
 printf '%s\n' "$TARGET" > data/last-deployed-sha
 [[ $(cat data/last-deployed-sha) == "$TARGET" ]] || { echo "成功标记写入失败"; exit 1; }
