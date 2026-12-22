@@ -68,10 +68,15 @@ const fmtDuration = (ms: number | null) => {
 export default function Admin() {
   const { user } = useAuth();
   const qc = useQueryClient();
+  const [invitePage, setInvitePage] = useState(1);
 
   const invites = useQuery({
-    queryKey: ["admin-invites"],
-    queryFn: () => apiFetch<{ invites: Invite[] }>("/api/admin/invites"),
+    queryKey: ["admin-invites", invitePage],
+    queryFn: () =>
+      apiFetch<{
+        invites: Invite[];
+        pagination: { page: number; pageSize: number; total: number; totalPages: number };
+      }>(`/api/admin/invites?page=${invitePage}&pageSize=20`),
   });
   const users = useQuery({
     queryKey: ["admin-users"],
@@ -107,6 +112,7 @@ export default function Admin() {
       setLastUrl(res.registerUrl);
       setEmail("");
       setNote("");
+      setInvitePage(1);
       refresh();
     },
   });
@@ -353,6 +359,33 @@ export default function Admin() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {invites.data && invites.data.pagination.total > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                共 {invites.data.pagination.total} 条 · 第 {invites.data.pagination.page} / {invites.data.pagination.totalPages} 页
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={invitePage <= 1 || invites.isFetching}
+                  onClick={() => setInvitePage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={invitePage >= invites.data.pagination.totalPages || invites.isFetching}
+                  onClick={() => setInvitePage((p) => p + 1)}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
           )}
           {revoke.isError && (
             <p role="alert" className="mt-2 text-xs text-destructive">

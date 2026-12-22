@@ -52,12 +52,32 @@ const createInviteBody = z.object({
 export async function adminRoutes(app: FastifyInstance) {
   app.get("/admin/invites", async (req) => {
     await requireAdmin(req);
-    const rows = await db.select().from(invites).orderBy(desc(invites.createdAt)).limit(100);
+    const query = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(100).default(20),
+      })
+      .parse(req.query);
+    const [{ count: total }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(invites);
+    const rows = await db
+      .select()
+      .from(invites)
+      .orderBy(desc(invites.createdAt))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
     return {
       invites: rows.map((invite) => ({
         ...invite,
         registerUrl: `${env.APP_BASE_URL}/register?invite=${invite.code}`,
       })),
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+      },
     };
   });
 
