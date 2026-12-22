@@ -13,6 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { decryptSecret } from "@phalanx/shared/crypto";
+import { isValidSkillName } from "@phalanx/shared";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
@@ -21,6 +22,7 @@ import {
   runTmpDir,
   sessionsDir,
   siteDir,
+  skillsDir,
   storageDir,
   workspaceDir,
 } from "./paths";
@@ -64,6 +66,11 @@ export interface MaterialForRun {
   mdKey: string;
 }
 
+export interface SkillForRun {
+  name: string;
+  content: string;
+}
+
 async function exists(target: string): Promise<boolean> {
   try {
     await access(target);
@@ -75,6 +82,7 @@ async function exists(target: string): Promise<boolean> {
 
 export async function prepareProjectWorkspace(projectId: string): Promise<void> {
   await mkdir(inputsDir(projectId), { recursive: true });
+  await mkdir(skillsDir(projectId), { recursive: true });
   await mkdir(sessionsDir(projectId), { recursive: true });
   await mkdir(siteDir(projectId), { recursive: true });
   if (!(await exists(path.join(siteDir(projectId), "package.json")))) {
@@ -102,13 +110,31 @@ export async function syncInputs(projectId: string, materials: MaterialForRun[])
   }
 }
 
+/**
+ * 把项目自定义技能写成 `<workspace>/skills/<name>/SKILL.md`（整目录交给 pi 的 --skill）。
+ * 每轮整体重建，避免已删除的技能残留；name 已由 API 校验，这里再防一次路径穿越。
+ */
+export async function syncSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
+  const dir = skillsDir(projectId);
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const skill of skills) {
+    if (!isValidSkillName(skill.name)) {
+      throw new Error(`项目技能名称不合法：${skill.name}`);
+    }
+    const skillDir = path.join(dir, skill.name);
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(path.join(skillDir, "SKILL.md"), skill.content);
+  }
+}
+
 export async function writeAgentDir(
   run: GenerateRunRow,
   credential: CredentialRow,
 ): Promise<void> {
   const dir = agentDir(run.projectId);
   await rm(dir, { recursive: true, force: true });
-  await mkdir(path.join(dir, "skills", "build-site"), { recursive: true });
+  await mkdir(dir, { recursive: true });
 
   const apiKey = decryptSecret(credential.apiKeyEnc, env.CREDENTIALS_ENC_KEY);
 
@@ -164,10 +190,6 @@ export async function writeAgentDir(
     path.join(env.RUNNER_ASSETS_DIR, "resources", "APPEND_SYSTEM.md"),
     path.join(dir, "APPEND_SYSTEM.md"),
   );
-  await cp(
-    path.join(env.RUNNER_ASSETS_DIR, "resources", "skills", "build-site", "SKILL.md"),
-    path.join(dir, "skills", "build-site", "SKILL.md"),
-  );
 }
 
 async function chownRecursive(target: string): Promise<void> {
@@ -185,6 +207,7 @@ async function chownRecursive(target: string): Promise<void> {
  * 只把 worker（root）本轮新建的目录交给 runner 用户：
  * - 工作区根：只 chown 这一层，不递归
  * - inputs/：syncInputs 每轮 rm 后重建
+ * - skills/：syncSkills 每轮 rm 后重建（agent 只读）
  * - .pi-sessions/：pi（uid 1000）要在里面建会话子目录
  * - .pi-run/：writeAgentDir 每轮重建，pi 要往 agent 目录写 models-store.json 等
  * site/ 在 seedSite 时已整体交给 1000，之后由 agent 自己写；再递归它要遍历数万个
@@ -192,7 +215,7 @@ async function chownRecursive(target: string): Promise<void> {
  */
 export async function fixOwnership(projectId: string): Promise<void> {
   await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
-  for (const dir of [inputsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
+  for (const dir of [inputsDir(projectId), skillsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
     try {
       await chownRecursive(dir);
     } catch (err) {

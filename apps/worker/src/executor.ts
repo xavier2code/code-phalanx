@@ -14,15 +14,21 @@ import {
   fixOwnership,
   prepareProjectWorkspace,
   syncInputs,
+  syncSkills,
   writeAgentDir,
   type CredentialRow,
   type GenerateRunRow,
   type MaterialForRun,
   type RunRow,
+  type SkillForRun,
 } from "./workspace";
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
+/** 内置 skills 整目录加载（runner 镜像 /opt/pi-resources/skills，如 build-site） */
+const BUILTIN_SKILLS_DIR = "/opt/pi-resources/skills";
+/** 项目自定义 skills 目录：worker 每轮按 project_skills 表重建，只读挂进容器 */
+const PROJECT_SKILLS_DIR = "/workspace/skills";
 
 /**
  * stdout 关闭（rpc.closed）通常早于子进程 exit 事件，
@@ -56,6 +62,14 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
     [run.projectId, run.materialIds],
   );
   return rows.map((r) => ({ id: r.id, filename: r.filename, mdKey: r.md_key }));
+}
+
+async function loadProjectSkills(projectId: string): Promise<SkillForRun[]> {
+  const { rows } = await pool.query<SkillForRun>(
+    `SELECT name, content FROM project_skills WHERE project_id = $1 ORDER BY created_at, id`,
+    [projectId],
+  );
+  return rows;
 }
 
 async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
@@ -224,6 +238,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     await prepareProjectWorkspace(run.projectId);
     const mats = await loadReadyMaterials(run);
     await syncInputs(run.projectId, mats);
+    await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
     await writeAgentDir(run, credential);
     await fixOwnership(run.projectId);
     const beforeFingerprint = await fingerprintSite(run.projectId);
@@ -250,6 +265,12 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
       "-e",
       GUARD_EXTENSION,
+      // 内置技能与项目自定义技能都走 --skill 整目录：内置在前（重名时先加载者胜），
+      // 且都不在受保护的 .pi-run/ 下，模型才能用 read 读取 SKILL.md 正文
+      "--skill",
+      BUILTIN_SKILLS_DIR,
+      "--skill",
+      PROJECT_SKILLS_DIR,
       "--no-approve",
     ];
     const proc = startPiContainer({
