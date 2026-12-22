@@ -10,6 +10,7 @@
 - main 的新 push 不会取消正在进行的部署；GitHub 与服务器 flock 双重防止并发发布。
 - `runner/` 变化才重建 runner 镜像并冒烟；web、api、worker 每次构建。
 - api 启动自动执行迁移，worker 等 api 健康后启动。
+- 发布时先等 api 与 worker 健康检查通过，再替换 `data/web/` 前端静态文件，避免新前端请求旧 API 在发布窗口内出现 404。
 - 重启前等待活跃生成 / 会话操作结束，再优雅停止 worker；等待超时则保留旧服务并让发布失败。
 - 只有完整健康检查通过才写 `data/last-deployed-sha`。失败重试以上次成功点为构建基线，不会漏掉上次未完成的 runner 构建。
 - 服务器保留最近 10 份 `data/deploy-logs/` 日志。
