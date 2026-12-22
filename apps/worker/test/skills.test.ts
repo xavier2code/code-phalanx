@@ -144,7 +144,7 @@ const dataDir = await mkdtemp(path.join(os.tmpdir(), "phalanx-skills-sync-"));
 process.env.DATABASE_URL = "postgres://unused";
 process.env.CREDENTIALS_ENC_KEY = "0".repeat(64);
 process.env.DATA_DIR = dataDir;
-const { syncSkills } = await import("../src/workspace");
+const { syncSkills, syncPlatformSkills } = await import("../src/workspace");
 
 try {
   const projectId = "11111111-1111-4111-8111-111111111111";
@@ -171,6 +171,15 @@ try {
   await assert.rejects(stat(path.join(root, "scripts/run.sh")), /ENOENT/);
   assert.equal(await readFile(path.join(root, "SKILL.md"), "utf8"), manifest);
 
+  // 平台技能写到独立目录，不与项目 /skills 混写或互相清空
+  const platformRoot = path.join(dataDir, "workspaces", projectId, "platform-skills", "company-brand");
+  await syncPlatformSkills(projectId, [{ name: "company-brand", content: "---\nname: company-brand\ndescription: 平台品牌规范\n---\n正文\n", files: [{ path: "brand/colors.md", data: Buffer.from("品牌色\n") }] }]);
+  assert.equal(await readFile(path.join(platformRoot, "brand/colors.md"), "utf8"), "品牌色\n");
+  assert.equal(await readFile(path.join(root, "SKILL.md"), "utf8"), manifest);
+  await syncPlatformSkills(projectId, []);
+  await assert.rejects(stat(platformRoot), /ENOENT/);
+  assert.equal(await readFile(path.join(root, "SKILL.md"), "utf8"), manifest);
+
   // 即使绕过 API 写库，worker 写入前仍拒绝越界路径、嵌套 SKILL.md 与未规范化的反斜杠路径
   for (const badPath of ["../evil.sh", "/etc/passwd", "sub/SKILL.md", "scripts\\run.sh", ".env"]) {
     await assert.rejects(
@@ -184,5 +193,5 @@ try {
 } finally {
   await rm(dataDir, { recursive: true, force: true });
 }
-console.log("✓ syncSkills 重建技能整目录树、清理旧文件并拒绝非法路径");
+console.log("✓ syncSkills / syncPlatformSkills 分别重建目录、清理旧文件并拒绝非法路径");
 console.log("ALL PASSED");

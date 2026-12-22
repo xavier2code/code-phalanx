@@ -41,7 +41,7 @@ interface ScriptedTurn {
  *   工具结果追加后触发 pi 自动压缩（reason=threshold）；摘要调用占脚本第二步，
  *   压缩完成后继续最终回复（第三步）。
  * stream：两轮都带思考过程，第一轮读材料后调用工具，第二轮输出思考与正文（验证流式事件归一化）。
- * skills：不调工具，直接回报系统提示里是否出现 build-site 与 demo-skill（验证 --skill 加载）。
+ * skills：不调工具，直接回报系统提示里的内置 / 平台 / 项目技能与同名优先级。
  */
 const SCENARIOS: Record<string, ScriptedTurn[]> = {
   happy: [
@@ -140,7 +140,7 @@ export default function fakeProvider(pi: ExtensionAPI): void {
             return `${content}\n${sections}`;
           })
           .join("\n");
-        stepText = `[skills] build-site=${systemText.includes("build-site")} demo-skill=${systemText.includes("demo-skill")}`;
+        stepText = `[skills] build-site=${systemText.includes("build-site")} demo-skill=${systemText.includes("demo-skill")} platform-skill=${systemText.includes("platform-skill")} platform-priority=${systemText.includes("平台版同名技能") && !systemText.includes("项目版同名技能")}`;
       }
 
       const base: AssistantMessage = {

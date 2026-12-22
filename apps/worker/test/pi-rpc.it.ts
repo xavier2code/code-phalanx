@@ -12,7 +12,7 @@
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
  *   F. session —— get_session_stats、手动 compact、new_session 返回新会话 ID 且消息归零
- *   G. skills  —— 内置技能目录与项目自定义技能目录经 --skill 整目录加载进系统提示
+ *   G. skills  —— 内置、平台与项目技能目录按优先级经 --skill 整目录加载进系统提示
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -72,6 +72,7 @@ async function mkWorkspace(name: string, settings: Record<string, unknown>): Pro
   await mkdir(path.join(ws, "site/src"), { recursive: true });
   await mkdir(path.join(ws, "inputs"), { recursive: true });
   await mkdir(path.join(ws, "skills"), { recursive: true });
+  await mkdir(path.join(ws, "platform-skills"), { recursive: true });
   await mkdir(path.join(ws, ".pi-run/agent"), { recursive: true });
   await mkdir(path.join(ws, ".pi-sessions"), { recursive: true });
   await mkdir(path.join(ROOT, name, "home"), { recursive: true });
@@ -122,9 +123,11 @@ function startPi(
       GUARD,
       "-e",
       FAKE,
-      // 与 executor / session 一致：内置 skills 目录 + 项目自定义 skills 目录整目录加载
+      // 与 executor / session 一致：内置 > 平台 > 项目，重名先加载者胜
       "--skill",
       BUILTIN_SKILLS,
+      "--skill",
+      path.join(ws, "platform-skills"),
       "--skill",
       path.join(ws, "skills"),
       "--no-approve",
@@ -515,7 +518,7 @@ async function scenarioSessionManagement(): Promise<void> {
 }
 
 async function scenarioSkills(): Promise<void> {
-  console.log("\n[G] skills：内置目录与项目自定义技能经 --skill 整目录加载");
+  console.log("\n[G] skills：内置、平台与项目技能按优先级经 --skill 整目录加载");
   const ws = await mkWorkspace("skills", {
     defaultProvider: "fake",
     defaultModel: "fake-1",
@@ -527,7 +530,17 @@ async function scenarioSkills(): Promise<void> {
   await mkdir(path.join(ws, "skills/demo-skill"), { recursive: true });
   await writeFile(
     path.join(ws, "skills/demo-skill/SKILL.md"),
-    "---\nname: demo-skill\ndescription: 测试用自定义技能，演示上传后如何提供给模型\n---\n\n# Demo\n\n先读资料再改页面。\n",
+    "---\nname: demo-skill\ndescription: 项目版同名技能\n---\n\n# Demo\n\n先读资料再改页面。\n",
+  );
+  await mkdir(path.join(ws, "platform-skills/demo-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "platform-skills/demo-skill/SKILL.md"),
+    "---\nname: demo-skill\ndescription: 平台版同名技能\n---\n\n# Platform\n\n平台规范。\n",
+  );
+  await mkdir(path.join(ws, "platform-skills/platform-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "platform-skills/platform-skill/SKILL.md"),
+    "---\nname: platform-skill\ndescription: 测试平台级技能\n---\n\n全平台通用。\n",
   );
   const h = startPi(ws, { sessionId: "it-skills", scenario: "skills" });
   try {
@@ -549,6 +562,8 @@ async function scenarioSkills(): Promise<void> {
       .join("");
     check(text.includes("build-site=true"), "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", text);
     check(text.includes("demo-skill=true"), "项目 /workspace/skills（demo-skill）进入系统提示技能索引", text);
+    check(text.includes("platform-skill=true"), "平台 /workspace/platform-skills 进入系统提示技能索引", text);
+    check(text.includes("platform-priority=true"), "同名时平台技能优先于项目技能", text);
     check(!h.records.some((r) => r.type === "extension_error"), "没有 extension_error");
   } finally {
     await h.close();

@@ -6,6 +6,7 @@ import { pool } from "./db";
 import { agentDir } from "./paths";
 import { PiRpc } from "./rpc";
 import { rmContainerForce, startPiContainer } from "./sandbox";
+import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
   parseCompactionResult,
   parseSessionStats,
@@ -15,14 +16,17 @@ import {
 import {
   fixOwnership,
   prepareProjectWorkspace,
+  syncPlatformSkills,
+  syncSkills,
   writeAgentDir,
   type CredentialRow,
   type GenerateRunRow,
 } from "./workspace";
 
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
-// 与 executor.ts 保持一致：内置技能与项目技能目录；会话操作也带上，避免 compact 摘要失去技能约定
+// 与 executor.ts 保持一致：内置 > 平台 > 项目；会话操作也带上，避免 compact 摘要失去技能约定
 const BUILTIN_SKILLS_DIR = "/opt/pi-resources/skills";
+const PLATFORM_SKILLS_DIR = "/workspace/platform-skills";
 const PROJECT_SKILLS_DIR = "/workspace/skills";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -115,6 +119,8 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
       restoreFromVersionId: null,
     };
     await writeAgentDir(syntheticRun, credential);
+    await syncSkills(operation.projectId, await loadProjectSkills(operation.projectId));
+    await syncPlatformSkills(operation.projectId, await loadPlatformSkills());
     await fixOwnership(operation.projectId);
 
     const proc = startPiContainer({
@@ -130,6 +136,7 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
         ...(operation.thinkingLevel ? ["--thinking", operation.thinkingLevel] : []),
         "-e", GUARD_EXTENSION,
         "--skill", BUILTIN_SKILLS_DIR,
+        "--skill", PLATFORM_SKILLS_DIR,
         "--skill", PROJECT_SKILLS_DIR,
         "--no-approve",
       ],

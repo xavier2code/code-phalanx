@@ -17,7 +17,9 @@ import { Button } from "@/components/ui/button";
 import { fetchSession, signOut } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
 import Admin from "@/pages/Admin";
+import AdminSettings from "@/pages/AdminSettings";
 import Login from "@/pages/Login";
+import PlatformSkills from "@/pages/PlatformSkills";
 import ProjectDetail from "@/pages/ProjectDetail";
 import Projects from "@/pages/Projects";
 import Register from "@/pages/Register";
@@ -105,9 +107,17 @@ function Layout() {
             <NavLink to="/settings" className={linkClass}>
               模型与 Key
             </NavLink>
+            <NavLink to="/skills" className={linkClass}>
+              平台技能
+            </NavLink>
             {user?.role === "admin" && (
-              <NavLink to="/admin" className={linkClass}>
+              <NavLink to="/admin" end className={linkClass}>
                 管理
+              </NavLink>
+            )}
+            {user?.role === "admin" && (
+              <NavLink to="/admin/settings" className={linkClass}>
+                平台设置
               </NavLink>
             )}
           </nav>
@@ -157,8 +167,10 @@ export default function App() {
         <Route path="/" element={<Projects />} />
         <Route path="/projects/:id" element={<ProjectDetail />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/skills" element={<PlatformSkills />} />
         <Route element={<RequireAdmin />}>
           <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/settings" element={<AdminSettings />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

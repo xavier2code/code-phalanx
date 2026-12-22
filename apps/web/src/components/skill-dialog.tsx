@@ -35,18 +35,22 @@ function formatBytes(bytes: number): string {
 interface SkillDialogProps {
   projectId: string;
   skillId: string;
-  /** 是否具备编辑权限（editor+）；归档时即使有权限也只读 */
+  endpoint?: string;
+  listQueryKey?: readonly unknown[];
+  platform?: boolean;
+  /** 是否具备编辑权限（editor+ / admin）；归档时即使有权限也只读 */
   canEdit: boolean;
   archived: boolean;
   onClose: () => void;
 }
 
-/** 查看 / 编辑单个项目技能。由父组件在打开时挂载，关闭即卸载；打开后拉取完整 SKILL.md。 */
-export function SkillDialog({ projectId, skillId, canEdit, archived, onClose }: SkillDialogProps) {
+/** 查看 / 编辑单个项目或平台技能。由父组件在打开时挂载，关闭即卸载。 */
+export function SkillDialog({ projectId, skillId, endpoint, listQueryKey, platform = false, canEdit, archived, onClose }: SkillDialogProps) {
+  const detailEndpoint = endpoint ?? `/api/projects/${projectId}/skills/${skillId}`;
   const detail = useQuery({
-    queryKey: ["skill", projectId, skillId],
+    queryKey: ["skill", detailEndpoint, skillId],
     queryFn: () =>
-      apiFetch<{ skill: ProjectSkillDetail }>(`/api/projects/${projectId}/skills/${skillId}`),
+      apiFetch<{ skill: ProjectSkillDetail }>(detailEndpoint),
   });
   const editable = canEdit && !archived;
 
@@ -84,6 +88,9 @@ export function SkillDialog({ projectId, skillId, canEdit, archived, onClose }: 
           <SkillEditor
             key={`${skillId}:${detail.data.skill.updatedAt}`}
             projectId={projectId}
+            endpoint={detailEndpoint}
+            listQueryKey={listQueryKey}
+            platform={platform}
             skill={detail.data.skill}
             editable={editable}
             onClose={onClose}
@@ -96,25 +103,25 @@ export function SkillDialog({ projectId, skillId, canEdit, archived, onClose }: 
 
 interface SkillEditorProps {
   projectId: string;
+  endpoint: string;
+  listQueryKey?: readonly unknown[];
+  platform: boolean;
   skill: ProjectSkillDetail;
   editable: boolean;
   onClose: () => void;
 }
 
-function SkillEditor({ projectId, skill, editable, onClose }: SkillEditorProps) {
+function SkillEditor({ projectId, endpoint, listQueryKey, platform, skill, editable, onClose }: SkillEditorProps) {
   const qc = useQueryClient();
   const [content, setContent] = useState(skill.content);
 
   const save = useMutation({
     mutationFn: () =>
-      apiFetch<{ skill: ProjectSkillDetail }>(
-        `/api/projects/${projectId}/skills/${skill.id}`,
-        { method: "PATCH", json: { content } },
-      ),
+      apiFetch<{ skill: ProjectSkillDetail }>(endpoint, { method: "PATCH", json: { content } }),
     onSuccess: (data) => {
-      void qc.invalidateQueries({ queryKey: ["skills", projectId] });
-      void qc.invalidateQueries({ queryKey: ["skill", projectId, skill.id] });
-      void qc.invalidateQueries({ queryKey: ["project", projectId] });
+      void qc.invalidateQueries({ queryKey: listQueryKey ?? ["skills", projectId] });
+      void qc.invalidateQueries({ queryKey: ["skill", endpoint, skill.id] });
+      if (!platform) void qc.invalidateQueries({ queryKey: ["project", projectId] });
       toast.success(`技能「${data.skill.name}」已保存，下一次生成生效`);
       onClose();
     },

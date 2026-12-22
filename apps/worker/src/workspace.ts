@@ -19,6 +19,7 @@ import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
   agentDir,
   inputsDir,
+  platformSkillsDir,
   runTmpDir,
   sessionsDir,
   siteDir,
@@ -90,6 +91,7 @@ async function exists(target: string): Promise<boolean> {
 export async function prepareProjectWorkspace(projectId: string): Promise<void> {
   await mkdir(inputsDir(projectId), { recursive: true });
   await mkdir(skillsDir(projectId), { recursive: true });
+  await mkdir(platformSkillsDir(projectId), { recursive: true });
   await mkdir(sessionsDir(projectId), { recursive: true });
   await mkdir(siteDir(projectId), { recursive: true });
   if (!(await exists(path.join(siteDir(projectId), "package.json")))) {
@@ -122,13 +124,12 @@ export async function syncInputs(projectId: string, materials: MaterialForRun[])
  * 交给 pi 的 --skill 整目录加载。每轮整体重建，避免已删除或改名的文件残留；
  * name 与文件相对路径已在 API 校验，这里写入前再防一次路径穿越。
  */
-export async function syncSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
-  const dir = skillsDir(projectId);
+async function writeSkillTree(dir: string, skills: SkillForRun[], scope: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
   for (const skill of skills) {
     if (!isValidSkillName(skill.name)) {
-      throw new Error(`项目技能名称不合法：${skill.name}`);
+      throw new Error(`${scope}技能名称不合法：${skill.name}`);
     }
     const skillDir = path.join(dir, skill.name);
     const skillRoot = path.resolve(skillDir);
@@ -142,16 +143,26 @@ export async function syncSkills(projectId: string, skills: SkillForRun[]): Prom
         checked.path !== file.path ||
         base === SKILL_MANIFEST_FILENAME.toLowerCase()
       ) {
-        throw new Error(`项目技能「${skill.name}」包含不合法的文件路径：${file.path}`);
+        throw new Error(`${scope}技能「${skill.name}」包含不合法的文件路径：${file.path}`);
       }
       const target = path.resolve(skillRoot, ...file.path.split("/"));
       if (!target.startsWith(`${skillRoot}${path.sep}`)) {
-        throw new Error(`项目技能「${skill.name}」的文件路径越界：${file.path}`);
+        throw new Error(`${scope}技能「${skill.name}」的文件路径越界：${file.path}`);
       }
       await mkdir(path.dirname(target), { recursive: true });
       await writeFile(target, file.data);
     }
   }
+}
+
+/** 项目技能每轮整体重建，避免已删除或改名的文件残留。 */
+export async function syncSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
+  await writeSkillTree(skillsDir(projectId), skills, "项目");
+}
+
+/** 平台技能写入各项目独立目录；与项目技能分目录传给 pi，内置 > 平台 > 项目。 */
+export async function syncPlatformSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
+  await writeSkillTree(platformSkillsDir(projectId), skills, "平台");
 }
 
 export async function writeAgentDir(
@@ -233,7 +244,7 @@ async function chownRecursive(target: string): Promise<void> {
  * 只把 worker（root）本轮新建的目录交给 runner 用户：
  * - 工作区根：只 chown 这一层，不递归
  * - inputs/：syncInputs 每轮 rm 后重建
- * - skills/：syncSkills 每轮 rm 后重建（agent 只读）
+ * - skills/ 与 platform-skills/：每轮 rm 后重建（agent 只读）
  * - .pi-sessions/：pi（uid 1000）要在里面建会话子目录
  * - .pi-run/：writeAgentDir 每轮重建，pi 要往 agent 目录写 models-store.json 等
  * site/ 在 seedSite 时已整体交给 1000，之后由 agent 自己写；再递归它要遍历数万个
@@ -241,7 +252,7 @@ async function chownRecursive(target: string): Promise<void> {
  */
 export async function fixOwnership(projectId: string): Promise<void> {
   await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
-  for (const dir of [inputsDir(projectId), skillsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
+  for (const dir of [inputsDir(projectId), skillsDir(projectId), platformSkillsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
     try {
       await chownRecursive(dir);
     } catch (err) {

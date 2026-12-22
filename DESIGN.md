@@ -155,7 +155,7 @@ components:
     usage: "材料上传区：点击 / 拖拽多选、逐个排队上传与进度、失败重试；归档项目只读"
   skill-uploader:
     component: SkillUploader
-    usage: "项目技能上传区：点击 / 拖拽 SKILL.md（.md）或技能包（.zip）文件，或点「选择技能文件夹」上传保留目录结构的标准技能目录；客户端预校验路径 / 根 SKILL.md / 文件数量与大小，逐个排队上传与进度、失败重试；成功后提示下一次生成生效；归档项目只读"
+    usage: "项目 / 平台技能上传区：点击 / 拖拽 SKILL.md（.md）或技能包（.zip），或上传保留目录结构的文件夹；客户端预校验路径 / 根 SKILL.md / 数量与大小，逐个排队与进度、失败重试；通过 endpoint / listQueryKey / scopeLabel 复用平台与项目两套入口"
   skill-dialog:
     component: SkillDialog
     usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
@@ -307,6 +307,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
+- 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
+- 平台并发设置只在独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示当前值、范围与保存按钮；不再放进「用量统计」。平台技能 `/skills` 所有成员可见：内置技能只读卡 + 平台自定义技能卡，admin 显示上传 / 编辑 / 删除，member 只读；页面说明加载顺序「内置 → 平台 → 项目」。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。

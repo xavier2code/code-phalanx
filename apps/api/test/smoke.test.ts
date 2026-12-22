@@ -1189,6 +1189,16 @@ test("API smoke：平台级技能（管理员维护、成员只读、多文件�
   assert.equal(memberList.statusCode, 200, memberList.body);
   assert.deepEqual((memberList.json() as { skills: unknown[] }).skills, []);
 
+  // 内置技能对所有登录成员只读可见，包含完整 SKILL.md，不能被当作 UUID 详情路由
+  const builtin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin", headers: { cookie: member.cookie } });
+  assert.equal(builtin.statusCode, 200, builtin.body);
+  const builtinSkills = (builtin.json() as { skills: Array<{ name: string; content: string; builtin: boolean }> }).skills;
+  const buildSite = builtinSkills.find((s) => s.name === "build-site");
+  assert.ok(buildSite?.content.includes("name: build-site"), "应读取 runner 资源里的真实 build-site/SKILL.md");
+  assert.equal(buildSite?.builtin, true);
+  const anonBuiltin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin" });
+  assert.equal(anonBuiltin.statusCode, 401);
+
   const notMultipart = await app.inject({
     method: "POST", url: "/api/platform/skills", payload: { a: 1 },
     headers: { cookie: admin.cookie, origin: APP },

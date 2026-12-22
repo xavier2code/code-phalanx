@@ -26,8 +26,14 @@ type UploadPayload =
 
 interface SkillUploaderProps {
   projectId: string;
-  /** 项目已归档时为只读，不显示上传区 */
+  /** 缺省为项目技能；平台技能传 /api/platform/skills 与独立 queryKey */
+  endpoint?: string;
+  listQueryKey?: readonly unknown[];
+  maxSkills?: number;
+  scopeLabel?: string;
+  /** 项目已归档或权限不足时为只读，不显示上传区 */
   disabled?: boolean;
+  disabledReason?: string;
 }
 
 const DONE_LINGER_MS = 1800;
@@ -97,7 +103,9 @@ function validateFolder(
 }
 
 /** 技能上传区：支持 .md / .zip / 整个文件夹，排队上传并显示进度；失败可重试或移除。 */
-export function SkillUploader({ projectId, disabled = false }: SkillUploaderProps) {
+export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = LIMITS.maxSkillsPerProject, scopeLabel = "项目", disabled = false, disabledReason = "项目已归档，恢复后才能上传技能" }: SkillUploaderProps) {
+  const uploadEndpoint = endpoint ?? `/api/projects/${projectId}/skills`;
+  const skillsQueryKey = listQueryKey ?? ["skills", projectId];
   const qc = useQueryClient();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
@@ -150,18 +158,18 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
         try {
           const onProgress = (progress: number) => patchItem(next.id, { progress });
           if (payload.kind === "single") {
-            await apiUpload<{ skill: unknown }>(`/api/projects/${projectId}/skills`, payload.file, {
+            await apiUpload<{ skill: unknown }>(uploadEndpoint, payload.file, {
               onProgress,
             });
           } else {
-            await apiUploadBundle<{ skill: unknown }>(`/api/projects/${projectId}/skills`, payload.entries, {
+            await apiUploadBundle<{ skill: unknown }>(uploadEndpoint, payload.entries, {
               onProgress,
             });
           }
           payloadsRef.current.delete(next.id);
           patchItem(next.id, { status: "done", progress: 100 });
-          void qc.invalidateQueries({ queryKey: ["skills", projectId] });
-          void qc.invalidateQueries({ queryKey: ["project", projectId] });
+          void qc.invalidateQueries({ queryKey: skillsQueryKey });
+          if (!endpoint) void qc.invalidateQueries({ queryKey: ["project", projectId] });
           const timer = window.setTimeout(() => {
             timersRef.current.delete(timer);
             commit(itemsRef.current.filter((it) => it.id !== next.id));
@@ -262,7 +270,7 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
     return (
       <div className="mt-4 border-t border-border/70 pt-4">
         <p className="rounded-lg bg-muted/60 px-4 py-3 text-center text-xs text-muted-foreground">
-          项目已归档，恢复后才能上传技能
+          {disabledReason}
         </p>
       </div>
     );
@@ -285,7 +293,7 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
       >
         <span className="text-sm font-medium">点击选择，或把 SKILL.md / 技能包拖到这里上传</span>
         <span className="text-xs text-muted-foreground">
-          支持单个 SKILL.md（.md）或技能包（.zip），每个项目最多 {LIMITS.maxSkillsPerProject} 个
+          支持单个 SKILL.md（.md）或技能包（.zip），每个{scopeLabel}最多 {maxSkills} 个
         </span>
         <span className="text-xs text-muted-foreground">
           SKILL.md ≤ {formatLimit(LIMITS.maxSkillBytes)}；技能包总计 ≤{" "}

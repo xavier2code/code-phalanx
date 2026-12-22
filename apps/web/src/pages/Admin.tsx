@@ -81,35 +81,6 @@ export default function Admin() {
   const [usageDays, setUsageDays] = useState(30);
   const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">("members");
 
-  // 平台并发设置：管理员可改，改完 worker 下一个 tick 生效（无需重启）
-  const platform = useQuery({
-    queryKey: ["platform-settings"],
-    queryFn: () =>
-      apiFetch<{ settings: { concurrency: number; min: number; max: number } }>(
-        "/api/settings/platform",
-      ),
-    enabled: user.role === "admin",
-  });
-  const [concurrencyDraft, setConcurrencyDraft] = useState("");
-  const saveConcurrency = useMutation({
-    mutationFn: (concurrency: number) =>
-      apiFetch<{ settings: { concurrency: number } }>("/api/admin/settings", {
-        method: "PATCH",
-        json: { concurrency },
-      }),
-    onSuccess: ({ settings }) => {
-      qc.setQueryData<{ settings: { concurrency: number; min: number; max: number } }>(
-        ["platform-settings"],
-        (old) => (old ? { settings: { ...old.settings, concurrency: settings.concurrency } } : old),
-      );
-      setConcurrencyDraft("");
-      // 排队提示里的 ETA 依赖并发数，一起刷新
-      void qc.invalidateQueries({ queryKey: ["active-runs"] });
-      toast.success(`并发数已设为 ${settings.concurrency}，下一个调度周期生效`);
-    },
-    onError: (err) => toast.error(errorMessage(err)),
-  });
-
   const usage = useQuery({
     queryKey: ["admin-usage", usageDays],
     queryFn: () => apiFetch<AdminUsage>(`/api/admin/usage?days=${usageDays}`),
@@ -180,7 +151,7 @@ export default function Admin() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计、并发设置与服务器资源" />
+      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计与服务器资源" />
 
       <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
         <Button
@@ -614,59 +585,6 @@ export default function Admin() {
             </SelectContent>
           </Select>
         </div>
-
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-base">生成并发数</CardTitle>
-            <p className="text-sm text-muted-foreground">
-              同时执行的生成任务数，默认 1。每个任务占用一个 runner 容器（内存上限由服务器 RUN_MEMORY_MB 决定），调高前确认服务器资源足够；调低不会中断正在执行的任务，只是不再接新任务，改完无需重启服务。
-            </p>
-          </CardHeader>
-          <CardContent>
-            {platform.isError ? (
-              <ErrorState message={errorMessage(platform.error)} onRetry={() => void platform.refetch()} />
-            ) : platform.data ? (
-              (() => {
-                const cur = platform.data.settings.concurrency;
-                const min = platform.data.settings.min ?? 1;
-                const max = platform.data.settings.max ?? 8;
-                const draft = Number(concurrencyDraft);
-                const draftValid =
-                  concurrencyDraft !== "" && Number.isInteger(draft) && draft >= min && draft <= max;
-                return (
-                  <form
-                    className="flex flex-wrap items-end gap-3"
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (draftValid && draft !== cur) saveConcurrency.mutate(draft);
-                    }}
-                  >
-                    <div className="space-y-1.5">
-                      <label htmlFor="concurrency" className="text-xs text-muted-foreground">
-                        并发数（当前 {cur}）
-                      </label>
-                      <Input
-                        id="concurrency"
-                        type="number"
-                        min={min}
-                        max={max}
-                        step={1}
-                        value={concurrencyDraft || String(cur)}
-                        onChange={(e) => setConcurrencyDraft(e.target.value)}
-                        className="w-24"
-                      />
-                    </div>
-                    <Button type="submit" size="sm" disabled={!draftValid || draft === cur || saveConcurrency.isPending}>
-                      {saveConcurrency.isPending ? "保存中…" : "保存"}
-                    </Button>
-                  </form>
-                );
-              })()
-            ) : (
-              <Skeleton className="h-10 w-48" />
-            )}
-          </CardContent>
-        </Card>
 
         {usage.isLoading && (
           <div className="space-y-4">

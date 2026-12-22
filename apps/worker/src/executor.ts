@@ -9,24 +9,27 @@ import { PiRpc } from "./rpc";
 import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
 import { captureSessionStats } from "./session";
 import { rmContainerForce, startPiContainer } from "./sandbox";
+import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
   fingerprintSite,
   fixOwnership,
   prepareProjectWorkspace,
   syncInputs,
+  syncPlatformSkills,
   syncSkills,
   writeAgentDir,
   type CredentialRow,
   type GenerateRunRow,
   type MaterialForRun,
   type RunRow,
-  type SkillForRun,
 } from "./workspace";
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
 /** 内置 skills 整目录加载（runner 镜像 /opt/pi-resources/skills，如 build-site） */
 const BUILTIN_SKILLS_DIR = "/opt/pi-resources/skills";
+/** 平台自定义 skills：worker 每轮按 platform_skills 表重建到项目独立目录 */
+const PLATFORM_SKILLS_DIR = "/workspace/platform-skills";
 /** 项目自定义 skills 目录：worker 每轮按 project_skills 表重建，只读挂进容器 */
 const PROJECT_SKILLS_DIR = "/workspace/skills";
 
@@ -62,29 +65,6 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
     [run.projectId, run.materialIds],
   );
   return rows.map((r) => ({ id: r.id, filename: r.filename, mdKey: r.md_key }));
-}
-
-async function loadProjectSkills(projectId: string): Promise<SkillForRun[]> {
-  const { rows } = await pool.query<{ id: string; name: string; content: string }>(
-    `SELECT id, name, content FROM project_skills WHERE project_id = $1 ORDER BY created_at, id`,
-    [projectId],
-  );
-  if (rows.length === 0) return [];
-  const fileRes = await pool.query<{ skill_id: string; path: string; data: Buffer }>(
-    `SELECT skill_id, path, data FROM project_skill_files WHERE skill_id = ANY($1::uuid[]) ORDER BY path`,
-    [rows.map((r) => r.id)],
-  );
-  const filesBySkill = new Map<string, Array<{ path: string; data: Buffer }>>();
-  for (const file of fileRes.rows) {
-    const list = filesBySkill.get(file.skill_id) ?? [];
-    list.push({ path: file.path, data: file.data });
-    filesBySkill.set(file.skill_id, list);
-  }
-  return rows.map((row) => ({
-    name: row.name,
-    content: row.content,
-    files: filesBySkill.get(row.id) ?? [],
-  }));
 }
 
 async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
@@ -254,6 +234,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     const mats = await loadReadyMaterials(run);
     await syncInputs(run.projectId, mats);
     await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
+    await syncPlatformSkills(run.projectId, await loadPlatformSkills());
     await writeAgentDir(run, credential);
     await fixOwnership(run.projectId);
     const beforeFingerprint = await fingerprintSite(run.projectId);
@@ -280,10 +261,11 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
       "-e",
       GUARD_EXTENSION,
-      // 内置技能与项目自定义技能都走 --skill 整目录：内置在前（重名时先加载者胜），
-      // 且都不在受保护的 .pi-run/ 下，模型才能用 read 读取 SKILL.md 正文
+      // 内置 > 平台 > 项目：pi 重名时先加载者胜，后加载的同名技能不会覆盖
       "--skill",
       BUILTIN_SKILLS_DIR,
+      "--skill",
+      PLATFORM_SKILLS_DIR,
       "--skill",
       PROJECT_SKILLS_DIR,
       "--no-approve",
