@@ -159,3 +159,5 @@ jobs:
           scp -i "$SSH_DIR/id_ed25519" -P "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -o ConnectTimeout=20 \
             "$RUNNER_TEMP/release.bundle" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_BUNDLE"
           ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$GITHUB_SHA' '$REMOTE_BUNDLE'" < deploy/release.sh
+          # 不以远端脚本自然 EOF 作为成功依据：必须看到它写完精确 SHA 的成功标记
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "grep -qx '$GITHUB_SHA' /srv/code-phalanx/data/last-deployed-sha" </dev/null

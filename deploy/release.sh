@@ -89,10 +89,10 @@ echo "[4/5] 更新服务；api 启动时自动执行迁移，worker 等 api 健�
 # 不在生成 / 会话操作进行中重启 worker。等待期间旧服务继续工作，超时尚未重启任何容器。
 for _ in $(seq 1 60); do
   ACTIVE_RUNS=$(docker compose exec -T postgres psql -U phalanx -d phalanx -tA -c \
-    "SELECT count(*) FROM runs WHERE status IN ('queued','preparing','running','publishing');" 2>/dev/null || echo 1)
+    "SELECT count(*) FROM runs WHERE status IN ('queued','preparing','running','publishing');" </dev/null 2>/dev/null || echo 1)
   ACTIVE_SESSIONS=0
   if ACTIVE_SESSIONS_RAW=$(docker compose exec -T postgres psql -U phalanx -d phalanx -tA -c \
-    "SELECT count(*) FROM session_operations WHERE status IN ('queued','running');" 2>/dev/null); then
+    "SELECT count(*) FROM session_operations WHERE status IN ('queued','running');" </dev/null 2>/dev/null); then
     ACTIVE_SESSIONS=${ACTIVE_SESSIONS_RAW:-0}
   fi
   if [[ ${ACTIVE_RUNS:-1} == 0 && ${ACTIVE_SESSIONS:-0} == 0 ]]; then
@@ -120,7 +120,7 @@ for _ in $(seq 1 60); do
 done
 [[ ${API_HEALTH:-} == healthy ]] || { echo "api 未进入 healthy"; exit 1; }
 [[ ${WORKER_STATE:-} == running ]] || { echo "worker 未运行"; exit 1; }
-docker compose exec -T api node -e "fetch('http://127.0.0.1:3000/api/health').then(async r=>{if(!r.ok)process.exit(1);console.log(await r.text())}).catch(()=>process.exit(1))"
+docker compose exec -T api node -e "fetch('http://127.0.0.1:3000/api/health').then(async r=>{if(!r.ok)process.exit(1);console.log(await r.text())}).catch(()=>process.exit(1))" </dev/null
 
 if grep -q '^deploy/Caddyfile$' <<< "$CHANGED"; then
   docker compose restart caddy
@@ -129,6 +129,7 @@ fi
 echo "[5/5] 验证最终版本并记录成功点"
 [[ $(git rev-parse HEAD) == "$TARGET" ]]
 printf '%s\n' "$TARGET" > data/last-deployed-sha
+[[ $(cat data/last-deployed-sha) == "$TARGET" ]] || { echo "成功标记写入失败"; exit 1; }
 docker compose ps
 # 日志只保留最近 10 份
 find "$LOG_DIR" -maxdepth 1 -type f -name '*.log' -print0 | xargs -0 ls -1t | tail -n +11 | xargs -r rm -f
