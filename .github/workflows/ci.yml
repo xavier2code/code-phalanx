@@ -6,10 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
-# 同一分支的新推送取消进行中的旧运行
+# PR 的新推送可以取消旧 CI；main 的发布不能被打断，否则可能停在构建 / 重启中途。
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 # 密封纪律（借鉴 Mobius 的 ci.yml）：pi 离线模式禁止任何自动网络活动；
 # 各家 provider 的 Key 显式置空，防止任何路径悄悄打真实模型烧 token。
@@ -112,3 +112,50 @@ jobs:
       # Caddy 是预览鉴权的一部分；forward_auth / handle_path 的语法必须在合并前验证
       - name: 校验 Caddyfile
         run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+
+  deploy:
+    name: 部署到生产服务器
+    needs: [static, integration, api-smoke, runner-image]
+    # PR / 手动 CI 只验证；只有 main push 且四个检查全绿才接触生产
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment:
+      name: production
+      url: https://app.xavier2book.site
+    concurrency:
+      group: code-phalanx-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 传输精确 commit 并在服务器发布
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_PORT: ${{ secrets.DEPLOY_PORT }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -Eeuo pipefail
+          : "${DEPLOY_HOST:?missing DEPLOY_HOST secret}"
+          : "${DEPLOY_USER:?missing DEPLOY_USER secret}"
+          : "${DEPLOY_SSH_KEY:?missing DEPLOY_SSH_KEY secret}"
+          : "${DEPLOY_KNOWN_HOSTS:?missing DEPLOY_KNOWN_HOSTS secret}"
+          DEPLOY_PORT=${DEPLOY_PORT:-22}
+          SSH_DIR="$RUNNER_TEMP/deploy-ssh"
+          mkdir -p "$SSH_DIR"
+          chmod 700 "$SSH_DIR"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$SSH_DIR/id_ed25519"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$SSH_DIR/known_hosts"
+          chmod 600 "$SSH_DIR/id_ed25519" "$SSH_DIR/known_hosts"
+          SSH_OPTS=(-i "$SSH_DIR/id_ed25519" -p "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -o ConnectTimeout=20)
+          REMOTE_BUNDLE="/tmp/code-phalanx-release-$GITHUB_SHA.bundle"
+          # 服务器访问 GitHub 偶发超时；bundle 同时保证部署的就是本次 CI 验证的 SHA
+          git update-ref refs/heads/release-to-deploy "$GITHUB_SHA"
+          git bundle create "$RUNNER_TEMP/release.bundle" refs/heads/release-to-deploy
+          git bundle verify "$RUNNER_TEMP/release.bundle"
+          scp -i "$SSH_DIR/id_ed25519" -P "$DEPLOY_PORT" -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$SSH_DIR/known_hosts" -o ConnectTimeout=20 \
+            "$RUNNER_TEMP/release.bundle" "$DEPLOY_USER@$DEPLOY_HOST:$REMOTE_BUNDLE"
+          ssh "${SSH_OPTS[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$GITHUB_SHA' '$REMOTE_BUNDLE'" < deploy/release.sh
