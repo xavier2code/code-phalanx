@@ -69,6 +69,7 @@ export default function Admin() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const [invitePage, setInvitePage] = useState(1);
+  const [memberPage, setMemberPage] = useState(1);
 
   const invites = useQuery({
     queryKey: ["admin-invites", invitePage],
@@ -79,8 +80,12 @@ export default function Admin() {
       }>(`/api/admin/invites?page=${invitePage}&pageSize=20`),
   });
   const users = useQuery({
-    queryKey: ["admin-users"],
-    queryFn: () => apiFetch<{ users: AdminUser[] }>("/api/admin/users"),
+    queryKey: ["admin-users", memberPage],
+    queryFn: () =>
+      apiFetch<{
+        users: AdminUser[];
+        pagination: { page: number; pageSize: number; total: number; totalPages: number };
+      }>(`/api/admin/users?page=${memberPage}&pageSize=20`),
   });
 
   const [email, setEmail] = useState("");
@@ -88,7 +93,7 @@ export default function Admin() {
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [usageDays, setUsageDays] = useState(30);
-  const [tab, setTab] = useState<"team" | "usage">("team");
+  const [tab, setTab] = useState<"members" | "invites" | "usage">("members");
 
   const usage = useQuery({
     queryKey: ["admin-usage", usageDays],
@@ -162,15 +167,24 @@ export default function Admin() {
     <div className="space-y-5">
       <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计" />
 
-      <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
         <Button
           type="button"
-          variant={tab === "team" ? "secondary" : "ghost"}
+          variant={tab === "members" ? "secondary" : "ghost"}
           size="sm"
-          onClick={() => setTab("team")}
+          onClick={() => setTab("members")}
         >
           <Users />
-          成员与邀请
+          成员
+        </Button>
+        <Button
+          type="button"
+          variant={tab === "invites" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setTab("invites")}
+        >
+          <Ticket />
+          邀请记录
         </Button>
         <Button
           type="button"
@@ -183,7 +197,7 @@ export default function Admin() {
         </Button>
       </div>
 
-      {tab === "team" && (
+      {tab === "invites" && (
         <>
       <Card>
         <CardHeader>
@@ -394,7 +408,11 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
+        </>
+      )}
 
+      {tab === "members" && (
+        <>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -533,6 +551,33 @@ export default function Admin() {
                 )}
               </TableBody>
             </Table>
+          )}
+          {users.data && users.data.pagination.total > 0 && (
+            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/70 pt-3">
+              <span className="text-xs text-muted-foreground tabular-nums">
+                共 {users.data.pagination.total} 位成员 · 第 {users.data.pagination.page} / {users.data.pagination.totalPages} 页
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={memberPage <= 1 || users.isFetching}
+                  onClick={() => setMemberPage((p) => Math.max(1, p - 1))}
+                >
+                  上一页
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={memberPage >= users.data.pagination.totalPages || users.isFetching}
+                  onClick={() => setMemberPage((p) => p + 1)}
+                >
+                  下一页
+                </Button>
+              </div>
+            </div>
           )}
           {updateUser.isError && (
             <p role="alert" className="mt-2 text-xs text-destructive">

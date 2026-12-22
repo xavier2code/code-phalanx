@@ -121,6 +121,15 @@ export async function adminRoutes(app: FastifyInstance) {
 
   app.get("/admin/users", async (req) => {
     await requireAdmin(req);
+    const query = z
+      .object({
+        page: z.coerce.number().int().min(1).default(1),
+        pageSize: z.coerce.number().int().min(1).max(100).default(20),
+      })
+      .parse(req.query);
+    const [{ count: total }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(users);
     const rows = await db
       .select({
         id: users.id,
@@ -131,8 +140,18 @@ export async function adminRoutes(app: FastifyInstance) {
         createdAt: users.createdAt,
       })
       .from(users)
-      .orderBy(desc(users.createdAt));
-    return { users: rows };
+      .orderBy(desc(users.createdAt))
+      .limit(query.pageSize)
+      .offset((query.page - 1) * query.pageSize);
+    return {
+      users: rows,
+      pagination: {
+        page: query.page,
+        pageSize: query.pageSize,
+        total,
+        totalPages: Math.max(1, Math.ceil(total / query.pageSize)),
+      },
+    };
   });
 
   app.patch("/admin/users/:id", async (req) => {
