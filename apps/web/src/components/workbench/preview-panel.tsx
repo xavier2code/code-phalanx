@@ -1,0 +1,94 @@
+import { previewPath, type RunFile, type VersionTreeNode } from "@phalanx/shared";
+import { Download, ExternalLink, FileCode2, GitBranch, Loader2, PackageCheck, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { EmptyState } from "@/components/empty-state";
+import type { Project, Version } from "@/lib/types";
+import { FilePreview } from "./file-preview";
+
+const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site").replace(/\/$/, "");
+
+interface Props {
+  project: Project;
+  versions: Version[];
+  treeVersions: VersionTreeNode[];
+  selectedVersionId: string | null;
+  selectedFile: RunFile | null;
+  versionFiles: RunFile[];
+  activatePending: boolean;
+  onSelectVersion: (versionId: string) => void;
+  onCloseFile: () => void;
+  onSelectFile: (file: RunFile) => void;
+  onContinue: (versionId: string) => void;
+  onActivate: (versionId: string) => void;
+}
+
+export function PreviewPanel({ project, versions, treeVersions, selectedVersionId, selectedFile, versionFiles, activatePending, onSelectVersion, onCloseFile, onSelectFile, onContinue, onActivate }: Props) {
+  const version = versions.find((item) => item.id === selectedVersionId) ?? null;
+  const treeVersion = treeVersions.find((item) => item.id === selectedVersionId) ?? null;
+  const previewUrl = version ? `${PREVIEW_BASE}${previewPath(project.id, version.id)}` : "";
+
+  return (
+    <section className="flex h-full min-h-0 flex-col" aria-label="预览">
+      <header className="shrink-0 border-b border-border/70 px-3 py-3">
+        <div className="flex items-center gap-2">
+          {selectedFile ? <FileCode2 className="size-4 text-muted-foreground" /> : <PackageCheck className="size-4 text-muted-foreground" />}
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{selectedFile ? selectedFile.path : "项目预览"}</h2>
+          {selectedFile && <Button type="button" variant="ghost" size="icon-xs" onClick={onCloseFile} aria-label="关闭文件预览"><X /></Button>}
+        </div>
+        {!selectedFile && versions.length > 0 && (
+          <select
+            aria-label="选择预览版本"
+            value={version?.id ?? ""}
+            onChange={(event) => onSelectVersion(event.target.value)}
+            className="mt-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
+          >
+            {versions.map((item) => <option key={item.id} value={item.id}>v{item.versionNo}{item.id === project.currentVersionId ? "（当前）" : ""}</option>)}
+          </select>
+        )}
+      </header>
+
+      {selectedFile ? (
+        <FilePreview key={selectedFile.id} file={selectedFile} />
+      ) : version ? (
+        <>
+          <div className="flex shrink-0 flex-wrap gap-1 border-b border-border/60 p-2">
+            <Button asChild type="button" variant="outline" size="xs"><a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink />新窗口</a></Button>
+            <Button asChild type="button" variant="ghost" size="xs"><a href={`/api/projects/${project.id}/versions/${version.id}/source.zip`}><Download />源码</a></Button>
+            {treeVersion?.canContinue && <Button type="button" variant="ghost" size="xs" onClick={() => onContinue(version.id)}><GitBranch />继续创作</Button>}
+            {version.id !== project.currentVersionId && project.status !== "archived" && (
+              <Button type="button" variant="ghost" size="xs" disabled={activatePending} onClick={() => onActivate(version.id)}>
+                {activatePending && <Loader2 className="animate-spin" />}设为当前预览
+              </Button>
+            )}
+          </div>
+          {versionFiles.length > 0 && (
+            <details className="max-h-56 shrink-0 overflow-y-auto border-b border-border/60 bg-background">
+              <summary className="sticky top-0 cursor-pointer bg-background px-3 py-2 text-xs font-medium hover:bg-muted/50">版本文件（{versionFiles.length}）</summary>
+              <div className="grid grid-cols-1 gap-0.5 px-2 pb-2">
+                {versionFiles.map((file) => (
+                  <button key={file.id} type="button" onClick={() => onSelectFile(file)} className="truncate rounded px-2 py-1 text-left font-mono text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground" title={`${file.category}/${file.path}`}>
+                    {file.path}
+                  </button>
+                ))}
+              </div>
+            </details>
+          )}
+          <div className="min-h-0 flex-1 bg-muted/30 p-2">
+            <iframe
+              key={version.id}
+              title={`${project.name} v${version.versionNo}`}
+              src={previewUrl}
+              sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
+              className="h-full w-full rounded-lg border border-border/70 bg-white"
+            />
+          </div>
+          <footer className="shrink-0 border-t border-border/60 px-3 py-2 text-[10px] text-muted-foreground">
+            v{version.versionNo} · {version.fileCount ?? 0} 个构建文件
+          </footer>
+        </>
+      ) : (
+        <EmptyState className="m-auto py-16" title="暂无可预览版本" description="成功生成后可在这里查看网站和具体文件" />
+      )}
+    </section>
+  );
+}

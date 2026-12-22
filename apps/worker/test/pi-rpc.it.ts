@@ -67,6 +67,7 @@ async function mkWorkspace(name: string, settings: Record<string, unknown>): Pro
   await rm(path.join(ROOT, name), { recursive: true, force: true });
   await mkdir(path.join(ws, "site/src"), { recursive: true });
   await mkdir(path.join(ws, "inputs"), { recursive: true });
+  await mkdir(path.join(ws, "artifacts"), { recursive: true });
   await mkdir(path.join(ws, ".pi-run/agent"), { recursive: true });
   await mkdir(path.join(ws, ".pi-sessions"), { recursive: true });
   await mkdir(path.join(ROOT, name, "home"), { recursive: true });
@@ -98,9 +99,12 @@ function startPi(
   opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream"; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
+  // 允许 PI_BIN 直接指向 cli.js（Windows 本机验证）；Linux 默认仍是可执行文件。
+  const jsCli = PI_BIN.endsWith(".js");
   const child = spawn(
-    PI_BIN,
+    jsCli ? process.execPath : PI_BIN,
     [
+      ...(jsCli ? [PI_BIN] : []),
       "--mode",
       "rpc",
       "--agent-dir",
@@ -221,7 +225,7 @@ async function scenarioHappy(): Promise<void> {
     check(outcome.aborted === false, "agent_settled aborted=false");
     check(h.normalizer.lastStopReason === "stop", "最后一条 assistant stopReason=stop", h.normalizer.lastStopReason);
     check(h.normalizer.usage.turnCount === 2, "turn_count=2", h.normalizer.usage.turnCount);
-    check(h.normalizer.usage.toolCallCount === 6, "tool_call_count=6", h.normalizer.usage.toolCallCount);
+    check(h.normalizer.usage.toolCallCount === 7, "tool_call_count=7", h.normalizer.usage.toolCallCount);
     check(h.normalizer.usage.inputTokens === 1234 * 2, "usage 累计两轮 input", h.normalizer.usage.inputTokens);
 
     const calls = toolCalls(h.records);
@@ -250,6 +254,7 @@ async function scenarioHappy(): Promise<void> {
     const echo = byArgs((c) => c.tool === "bash" && String(c.args.command).startsWith("echo"));
     check(echo?.isError === false, "bash echo 放行", echo);
     check((await readFile(path.join(ws, "site/out.txt"), "utf8").catch(() => "")) === "ok\n", "bash 重定向真的写了 site/out.txt");
+    check((await readFile(path.join(ws, "artifacts/report.md"), "utf8").catch(() => "")).includes("附件"), "write artifacts/ 附件放行并落盘");
 
     const a = audits(h.records);
     const actions = new Set(a.map((x) => x.action));
@@ -408,6 +413,69 @@ async function scenarioStreaming(): Promise<void> {
       "tool_activity 带截断后的关键参数 detail",
       starts,
     );
+    const toolEvents = h.events
+      .filter((e) => e.kind === "tool_activity")
+      .map((e) => e.payload as Record<string, any>);
+    const toolEnd = toolEvents.find((event) => event.state === "end");
+    check(
+      Boolean(toolEnd && toolEnd.toolCallId === starts[0]?.toolCallId && typeof toolEnd.durationMs === "number"),
+      "工具 start/end 通过 toolCallId 配对并带耗时",
+      toolEvents,
+    );
+    const messages = h.events.filter((e) => e.kind === "message").map((e) => e.payload as Record<string, any>);
+    check(messages.length === 2 && messages.every((message) => message.turnSeq > 0), "权威 assistant 消息带 Turn 关系", messages);
+  } finally {
+    await h.close();
+  }
+}
+
+async function scenarioTreeNavigation(): Promise<void> {
+  console.log("\n[F] tree：官方 navigateTree 形成真实新分支，旧分支保留");
+  const ws = await mkWorkspace("tree", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+  });
+  const h = startPi(ws, { sessionId: "it-tree", scenario: "stream" });
+  const nextSettled = () => new Promise<{ aborted: boolean }>((resolve) => {
+    h.normalizer.onSettled = resolve;
+  });
+  try {
+    await h.rpc.prompt("第一条任务");
+    await h.settled;
+    const first = await h.rpc.getEntries();
+    const branchPoint = first.leafId;
+    check(Boolean(branchPoint), "第一次成功 Run 的结束助手节点已持久化");
+    if (!branchPoint) return;
+
+    const second = nextSettled();
+    await h.rpc.prompt("第二条任务");
+    await second;
+    const before = await h.rpc.getEntries();
+    const abandonedLeaf = before.leafId;
+
+    await h.rpc.navigateTree(branchPoint);
+    const navigated = await h.rpc.getEntries();
+    check(navigated.leafId === branchPoint, "navigateTree 精确恢复到第一次 Run 的终点", navigated.leafId);
+    const cursor = navigated.entries.at(-1)?.id;
+
+    const third = nextSettled();
+    await h.rpc.prompt("从历史成功终点创建另一个分支");
+    await third;
+    const appended = await h.rpc.getEntries(cursor);
+    const newUser = appended.entries.filter((entry) => {
+      const message = entry.message as { role?: unknown } | undefined;
+      return entry.type === "message" && message?.role === "user";
+    }).at(-1);
+    check(newUser?.parentId === branchPoint, "新用户消息 parentId 指向历史成功终点", newUser);
+    const all = await h.rpc.getEntries();
+    check(all.entries.length === before.entries.length + appended.entries.length, "since 只返回新增条目，旧分支未删除");
+    check(Boolean(abandonedLeaf && all.entries.some((entry) => entry.id === abandonedLeaf)), "第二条任务所在旧分支仍保留");
+    const tree = await h.rpc.send({ type: "get_tree" });
+    check(tree.success, "get_tree 可读取分支后的完整树");
   } finally {
     await h.close();
   }
@@ -441,6 +509,7 @@ await scenarioHappy();
 await scenarioError();
 await scenarioCompaction();
 await scenarioStreaming();
+await scenarioTreeNavigation();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

@@ -12,8 +12,9 @@ const refs: ValidRefs = {
   versions: new Set(["p1/v1"]),
   materials: new Set(["p1/m1", "p1/m2"]), // m1 ready, m2 failed
   readyMaterials: new Set(["p1/m1"]),
+  successfulRuns: new Set(["p1/r1"]),
 };
-const empty: ArtifactListing = { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [] };
+const empty: ArtifactListing = { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] };
 
 // 有引用的保留，没引用的删；项目不存在时整个项目的版本都删
 let plan = planOrphanArtifacts(
@@ -59,9 +60,18 @@ plan = planOrphanArtifacts({ ...empty, workspaces: [{ pid: "p1", mtimeMs: NOW },
 assert.deepEqual(plan.workspaces, ["pghost"]);
 console.log("✓ workspaces：只删不存在项目的");
 
+// Run 快照：成功 Run 保留；失败/无行/幽灵项目删除
+plan = planOrphanArtifacts(
+  { ...empty, runDirs: [{ pid: "p1", runIds: ["r1", "r2"] }, { pid: "pghost", runIds: ["r9"] }] },
+  refs,
+  { nowMs: NOW },
+);
+assert.deepEqual(plan.runDirs.sort(), ["p1/r2", "pghost/r9"]);
+console.log("✓ Run 快照：只保留成功 Run，失败与孤儿目录删除");
+
 // 什么都没有时什么都不删
 plan = planOrphanArtifacts(empty, refs, { nowMs: NOW });
-assert.deepEqual(plan, { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [] });
+assert.deepEqual(plan, { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] });
 console.log("✓ 空盘点 → 空计划");
 
 console.log("ALL PASSED");

@@ -29,7 +29,8 @@ console.log("✓ 策略：每个用途都有 --read-only / --cap-drop ALL / no-n
 
 // 2) TS 与 Python 逐字节一致
 const repo = path.resolve(import.meta.dirname, "../../..");
-const py = spawnSync("python3", ["-c", `
+const pythonBin = process.env.PYTHON_BIN ?? "python3";
+const py = spawnSync(pythonBin, ["-c", `
 import json, os, sys
 sys.path.insert(0, ${JSON.stringify(path.join(repo, "deploy"))})
 import smoke_runner as s
@@ -46,7 +47,7 @@ if (py.error?.code === "ENOENT") {
     assert.deepEqual(hardenedArgs(p), fromPython[p], `${p}: TS 与 Python 拼装结果不同`);
   }
   console.log(`✓ 一致：TS 与 Python 对 ${purposes.length} 个用途的拼装结果逐字节相同`);
-  const uidGid = spawnSync("python3", ["-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.join(repo, "deploy"))}); import smoke_runner as s; print(s.RUNNER_UID, s.RUNNER_GID)`], { encoding: "utf8", cwd: repo });
+  const uidGid = spawnSync(pythonBin, ["-c", `import sys; sys.path.insert(0, ${JSON.stringify(path.join(repo, "deploy"))}); import smoke_runner as s; print(s.RUNNER_UID, s.RUNNER_GID)`], { encoding: "utf8", cwd: repo });
   const [uid, gid] = uidGid.stdout.trim().split(" ").map(Number);
   assert.deepEqual([RUNNER_UID, RUNNER_GID], [uid, gid], "uid/gid 两侧不同");
   console.log(`✓ 一致：runner uid/gid = ${uid}:${gid}`);

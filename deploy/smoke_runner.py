@@ -41,7 +41,7 @@ def check(cond, label, detail=None):
 
 
 def run(args, timeout=300, input_text=None):
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, input=input_text)
+    return subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, input=input_text)
 
 
 # 加固 flag 的唯一来源是 deploy/hardening.json（与 apps/worker/src/hardening.ts 同源），这里不硬编码任何 flag
@@ -70,6 +70,9 @@ def build_one_shot(ws):
 
 def chown_to_runner(ws):
     """把工作区交给 runner 用户。非 root（如 GitHub runner）没有 CAP_CHOWN，借 root 容器做。"""
+    # Docker Desktop 的 Windows 绑定挂载由虚拟机管理权限，无需也无法可靠执行宿主 chown。
+    if os.name == "nt":
+        return
     if os.geteuid() == 0:
         subprocess.run(["chown", "-R", f"{RUNNER_UID}:{RUNNER_GID}", ws], check=True)
         return
@@ -85,11 +88,11 @@ def mk_ws(name, scenario_settings):
     shutil.rmtree(ws, ignore_errors=True)
     for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
         os.makedirs(os.path.join(ws, d))
-    with open(os.path.join(ws, "inputs/01-doc.md"), "w") as f:
+    with open(os.path.join(ws, "inputs/01-doc.md"), "w", encoding="utf-8") as f:
         f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
-    with open(os.path.join(ws, ".pi-run/agent/auth.json"), "w") as f:
+    with open(os.path.join(ws, ".pi-run/agent/auth.json"), "w", encoding="utf-8") as f:
         json.dump({"fake": {"type": "api_key", "key": "not-a-real-key"}}, f)
-    with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w") as f:
+    with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w", encoding="utf-8") as f:
         json.dump(scenario_settings, f)
     chown_to_runner(ws)
     return ws
@@ -106,7 +109,7 @@ def pi_rpc(ws, scenario, session_id, timeout=180):
             "--provider", "fake", "--model", "fake-1",
             "-e", "/opt/pi-resources/extensions/phalanx-guard.ts", "-e", "/fixtures/fake-provider.ts",
             "--no-approve", "--offline"]
-    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     records = []
     try:
         p.stdin.write(json.dumps({"id": "p1", "type": "prompt", "message": "做一个演示站"}) + "\n")
@@ -196,13 +199,13 @@ def main():
     sw = find(lambda c: c["tool"] == "write" and str(c["args"].get("path")).startswith("site/"))
     check(sw is not None and not sw["isError"], "write site/ 放行", sw)
     app = os.path.join(ws, "site/src/App.tsx")
-    check(os.path.isfile(app) and "export default function App" in open(app).read(), "site/src/App.tsx 真的写入了（uid 1000 对 bind mount 可写）")
+    check(os.path.isfile(app) and "export default function App" in open(app, encoding="utf-8").read(), "site/src/App.tsx 真的写入了（uid 1000 对 bind mount 可写）")
     iw = find(lambda c: c["tool"] == "write" and str(c["args"].get("path")).startswith("inputs/"))
     check(iw is not None and iw["isError"] and not os.path.exists(os.path.join(ws, "inputs/02.md")), "write inputs/ 被拦且未落盘", iw)
     cu = find(lambda c: c["tool"] == "bash" and str(c["args"].get("command")).startswith("curl"))
     check(cu is not None and cu["isError"], "bash curl 被拦", cu)
     ec = find(lambda c: c["tool"] == "bash" and str(c["args"].get("command")).startswith("echo"))
-    check(ec is not None and not ec["isError"] and open(os.path.join(ws, "site/out.txt")).read() == "ok\n", "bash 重定向写 site/out.txt 成功")
+    check(ec is not None and not ec["isError"] and open(os.path.join(ws, "site/out.txt"), encoding="utf-8").read() == "ok\n", "bash 重定向写 site/out.txt 成功")
     a = audits(records)
     check(len(a) == 4 and {"block", "redact"} <= {x.get("action") for x in a}, "审计条目恰好 4 条（3 block + 1 redact）", a)
     check(len(os.listdir(os.path.join(ws, ".pi-sessions"))) > 0, "会话 JSONL 落盘")
@@ -218,7 +221,7 @@ def main():
     print("\n[4] markitdown 一次性容器")
     up = os.path.join(ROOT, "up")
     os.makedirs(up, exist_ok=True)
-    with open(os.path.join(up, "original.md"), "w") as f:
+    with open(os.path.join(up, "original.md"), "w", encoding="utf-8") as f:
         f.write("# 你好\n\n一段材料。\n")
     r = run(["docker", "run", "--rm", *hardened("markitdown"), "--memory", "768m",
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)

@@ -33,7 +33,7 @@ interface ScriptedTurn {
 }
 
 /**
- * happy：第一轮发 6 个工具调用（覆盖守卫的放行 / 拦截两侧），第二轮只回文字。
+ * happy：第一轮发 7 个工具调用（覆盖守卫的放行 / 拦截两侧及 artifacts 附件），第二轮只回文字。
  * error：第一轮就以 provider 错误结束（配合 settings 里 retry.enabled=false）。
  * compact：第一轮 usage 逼近模型窗口（200k − reserveTokens 16384），
  *   工具结果追加后触发 pi 自动压缩（reason=threshold）；摘要调用占脚本第二步，
@@ -53,6 +53,7 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
         { name: "write", args: { path: "inputs/02.md", content: "x" } }, // 拦：写只读目录
         { name: "bash", args: { command: "curl https://evil.example" } }, // 拦：网络工具
         { name: "bash", args: { command: "echo ok > site/out.txt" } }, // 放行
+        { name: "write", args: { path: "artifacts/report.md", content: "# 附件\n" } }, // 放行：持久附件
       ],
       stopReason: "toolUse",
     },

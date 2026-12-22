@@ -3,7 +3,7 @@
  *
  * APPEND_SYSTEM.md 里的平台约定在这里做硬性兜底：
  *   1. 路径保护：read/write/edit 不得触碰运行目录 .pi-run/**（含解密后的模型 Key）
- *      与 .pi-sessions/**；写入只允许 <workspace>/site/** 与 /tmp/**（inputs/ 只读）。
+ *      与 .pi-sessions/**；写入只允许 <workspace>/site/**、<workspace>/artifacts/** 与 /tmp/**（inputs/ 只读）。
  *   2. bash 拦截：引用受保护目录、联网/外带工具、下载安装类命令一律 block。
  *   3. DLP：写文件内容含高危密钥形态 → block（中危只记）；工具输出含密钥形态 → 脱敏后再回灌模型。
  *      规则在 ./dlp-rules.ts（与 worker 的材料脱敏、api 的提示词扫描同一份）。
@@ -20,7 +20,8 @@ import { dlpRedact, dlpScan } from "./dlp-rules.ts";
 // ---------- 路径规则 ----------
 
 const PROTECTED_DIRS = [".pi-run", ".pi-sessions"];
-const WRITE_DIRS = ["site"];
+const WRITE_DIRS = ["site", "artifacts"];
+const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const WRITE_ABS_EXTRA = ["/tmp"];
 
 function stripAt(p: unknown): string {
@@ -42,7 +43,8 @@ async function resolveReal(cwd: string, p: string): Promise<string> {
 }
 
 function isUnder(target: string, root: string): boolean {
-  return target === root || target.startsWith(root.endsWith("/") ? root : `${root}/`);
+  const relative = path.relative(root, target);
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 /** 递归收集入参里的字符串字段的原始值。不能扫 JSON.stringify：引号会被转义成 \" ，密钥正则的 ["'] 对不上 */
@@ -139,7 +141,7 @@ async function checkToolCall(
       if (!writeOk) {
         return {
           ruleId: "write-outside-site",
-          reason: `只能写入 ${path.join(workspace, "site")}/ 下的文件（/tmp 可作临时目录）；inputs/ 等其他目录只读。`,
+          reason: `只能写入 ${path.join(workspace, "site")}/ 或 ${path.join(workspace, "artifacts")}/ 下的文件（/tmp 可作临时目录）；inputs/ 等其他目录只读。`,
           detail: stripAt(rawPath),
         };
       }
@@ -174,6 +176,18 @@ async function checkToolCall(
 }
 
 export default function phalanxGuard(pi: ExtensionAPI): void {
+  // RPC 没有暴露 navigate_tree；内部命令只封装官方导航，不直接修改会话 JSONL。
+  // 禁用分支摘要，避免导航本身触发额外模型调用；调用方必须等待 handled 而不是 agent_settled。
+  pi.registerCommand("phalanx-navigate", {
+    description: "平台内部：恢复到指定 Pi 会话节点",
+    handler: async (args, ctx) => {
+      const entryId = args.trim();
+      if (!ENTRY_ID_PATTERN.test(entryId)) throw new Error("无效的 Pi 会话节点 ID");
+      const result = await ctx.navigateTree(entryId, { summarize: false });
+      if (result.cancelled) throw new Error("Pi 会话树导航被取消");
+    },
+  });
+
   pi.on("tool_call", async (event, ctx) => {
     const verdict = await checkToolCall(ctx, event.toolName, (event.input ?? {}) as Record<string, unknown>);
     if (!verdict) return;

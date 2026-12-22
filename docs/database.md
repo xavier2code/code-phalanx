@@ -61,16 +61,18 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。 |
+| `projects` | 原有项目字段 + `agent_session_id`（固定 Pi 会话）、`current_version_id`（当前网站预览）、`workspace_version_id`（实际源码血统基线） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 版本/运行树。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
 ### 运行、版本、事件
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `runs` | `project_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`、`provider`、`model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、`version_id`（ON DELETE SET NULL）、`worker_id`、`locked_at`、`container_id`、`cancel_requested_at`、`started_at`、`finished_at`、`duration_ms`、`error_code`、`error_message`、`input_tokens` / `output_tokens` / `cache_read_tokens` / `cache_write_tokens`、`cost_usd numeric(12,6)`、`turn_count`、`tool_call_count` | 队列与状态全在这一张表；见下方状态机与索引。 |
-| `versions` | `project_id`、`run_id`、`version_no`（`UNIQUE(project_id, version_no)`）、`prompt`、`preview_key`（=`<project_id>/<version_id>/`）、`source_key`、`file_count`、`total_bytes`、`created_by` | 每次成功运行产生一个版本；`file_count/total_bytes` 是 `dist/` 的统计。 |
-| `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`thinking_delta`/`tool_activity`/`compaction`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 与 `thinking_delta` 在 worker 侧各自按 100ms 窗口合并（`RunRecorder`），切换类型或非增量事件到来时先 flush 保证顺序 |
+| `runs` | 原有队列/状态/用量字段 + `parent_run_id`、`parent_entry_id`、`start_entry_id`、`end_entry_id`、`base_version_id` | 平台任务边界与 Pi 会话血缘；旧记录关系为 NULL。 |
+| `versions` | 原有版本字段 + `parent_version_id` | 每次成功运行产生一个版本；父版本表达实际源码基线血统。 |
+| `run_session_entries` | `run_id`、`entry_id`、`parent_entry_id`、类型/角色、安全投影 | Pi `id/parentId` 树映射；不暴露 system 提示、压缩摘要或原始 JSONL。 |
+| `run_files` | Run/版本、分类、路径、change、私有存储键、before 键、MIME/大小/哈希 | 成功 Run 的源码、附件、输入材料和构建清单；失败/取消无快照。 |
+| `run_events` | `run_id`、`seq`、`kind`、`payload jsonb` | SSE 线性事件流；增量按 kind + Turn + 消息 + 内容块合并。工具以 `toolCallId` 关联 start/update/end。 |
 
 关键索引 / 约束（`runs`）：
 
@@ -136,9 +138,12 @@ data/
 ├── storage/                           # API 与 worker 共享（API 读写原件，worker 读写其余）
 │   ├── uploads/<project_id>/<material_id>/original.<ext>   # 用户上传原件
 │   ├── materials/<project_id>/<material_id>.md             # markitdown 转换结果
-│   └── versions/<project_id>/<version_id>/source.zip       # 源码包（不含 node_modules/dist）
+│   ├── versions/<project_id>/<version_id>/source.zip       # 源码包（不含 node_modules/dist）
+│   ├── versions/<project_id>/<version_id>/source/          # 新版可恢复源码快照
+│   └── runs/<project_id>/<run_id>/                         # 成功 Run 的附件与 before Diff 快照
 └── workspaces/<project_id>/           # worker 独占的构建工作区
     ├── site/                          # Vite 模板 + agent 生成代码（含预装 node_modules）
+    ├── artifacts/                     # Agent 生成的持久附件
     ├── inputs/                        # 本次运行选中的材料 Markdown 副本 01-xxx.md
     ├── .pi-sessions/                  # Pi 会话 JSONL（跨运行保留，实现持续迭代）
     └── .pi-run/agent/                 # 每次运行临时 agent 目录（含解密后的 Key），finally 中整个删除
@@ -148,10 +153,11 @@ data/
 
 1. 写事件 `status: preparing`、`stage: analyze`；读 `provider_credentials`（已被删则 `credential_missing`）。
 2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site/SKILL.md`）→ `chown 1000:1000`。
-3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
+3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/`、`artifacts/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
+4.1 显式分支先恢复成功版本源码/附件，再通过守卫内命令调用官方 `navigateTree(endEntryId, summarize:false)`；每轮用 `get_entries` 分别记录追加游标与 leaf，增量保存 `run_session_entries`，形成真实 Pi 血缘。
 5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`；按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
-6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。**构建或门禁失败**：把结构化诊断 `followUp` 回灌同一 pi 会话，状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
+6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id` 与 `workspace_version_id`，并写入版本源码/附件快照和 `run_files`。**构建或门禁失败**：把结构化诊断 `followUp` 回灌同一 pi 会话，状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
 ## API 一览
@@ -173,6 +179,8 @@ data/
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
+| `GET /api/projects/:id/tree`、`GET /api/runs/:runId/details` | 已实现 | 完整版本/运行树与 Run 安全会话投影、文件清单；`POST runs` 可传 `baseVersionId` 创建真实分支 |
+| `GET /api/projects/:id/versions/:versionId/files`、`GET /api/files/:fileId` | 已实现 | 按资源归属鉴权的版本文件树和内容；支持 before/converted/download，私有存储键不下发 |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
@@ -186,11 +194,14 @@ data/
 | `status` | `{ status }` | 状态标签（preparing / running / publishing / succeeded / failed / canceled / timed_out / settled / aborted） |
 | `stage` | `{ stage, label }` | 阶段进度（analyze / code / verify / publish） |
 | `text_delta` | `{ delta }` | 流式文字说明 |
-| `thinking_delta` | `{ delta }` | 流式思考过程（前端折叠为「思考中… / 思考过程（N 字）」，不按 Markdown 渲染） |
+| `thinking_delta` | `{ delta, turnSeq?, messageSeq?, contentIndex? }` | 按 Turn/内容块折叠展示思考 |
+| `turn` | `{ state, turnSeq, toolCallIds? }` | Turn 开始/结束 |
+| `message` | `{ turnSeq, messageSeq, content, stopReason? }` | 权威 assistant 完整内容，校正流式重建 |
 | `tool_activity` | `{ tool, label, state, isError?, detail? }` | 工具动作的人话描述；`detail` 是关键参数的单行摘要（bash 命令 / 文件路径 / 搜索模式等，折空白 → `dlp-rules.ts` 脱敏 → 截断到 160 字以内；`write` 不含正文，无参数时不写） |
 | `compaction` | `{ state, reason?, aborted?, willRetry?, tokensBefore?, estimatedTokensAfter?, errorMessage? }` | 上下文压缩：进行中提示与结果（摘要原文不写入事件；摘要调用的 usage 计入本次运行用量与预算） |
 | `error` | `{ code, message }` | 失败原因 |
 | `usage` | `{ inputTokens, ... }` | 预留（当前用量在 `runs` 表，结束时写入） |
+| `files` | `{ count }` | 成功发布文件清单已生成，前端刷新详情 |
 
 ## 待定与后续演进
 

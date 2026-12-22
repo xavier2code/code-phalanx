@@ -4,6 +4,7 @@ import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
+import { persistRunFileSnapshots } from "./file-snapshots";
 import { previewsDir, siteDir, storageDir } from "./paths";
 import { runOneShot } from "./sandbox";
 import { assertSiteGate } from "./site-gate";
@@ -49,7 +50,7 @@ async function dirStats(dir: string): Promise<{ files: number; bytes: number }> 
 
 export async function publishVersion(
   run: RunRow,
-): Promise<{ versionId: string; versionNo: number }> {
+): Promise<{ versionId: string; versionNo: number; runFileCount: number }> {
   const projectId = run.projectId;
   const site = siteDir(projectId);
 
@@ -87,6 +88,14 @@ export async function publishVersion(
     { cwd: site, timeout: 60 * 1000 },
   );
 
+  let runFiles;
+  try {
+    runFiles = await persistRunFileSnapshots(run, versionId, previewTarget);
+  } catch (err) {
+    throw Object.assign(new Error(`保存运行文件快照失败：${(err as Error).message}`), {
+      code: "snapshot_failed",
+    });
+  }
   const stats = await dirStats(path.join(site, "dist"));
 
   const client = await pool.connect();
@@ -101,12 +110,14 @@ export async function publishVersion(
 
     await client.query(
       `INSERT INTO versions
-         (id, project_id, run_id, version_no, prompt, preview_key, source_key, file_count, total_bytes, created_by)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+         (id, project_id, run_id, parent_version_id, version_no, prompt, preview_key, source_key,
+          file_count, total_bytes, created_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
       [
         versionId,
         projectId,
         run.id,
+        run.baseVersionId,
         versionNo,
         run.prompt,
         `${projectId}/${versionId}/`,
@@ -116,12 +127,46 @@ export async function publishVersion(
         run.userId,
       ],
     );
+    for (const file of runFiles) {
+      await client.query(
+        `INSERT INTO run_files
+           (run_id, version_id, category, path, change_type, storage_key, before_storage_key,
+            material_id, mime, size_bytes, sha256, preview_kind, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`,
+        [
+          file.runId,
+          file.versionId,
+          file.category,
+          file.path,
+          file.changeType,
+          file.storageKey,
+          file.beforeStorageKey,
+          file.materialId,
+          file.mime,
+          file.sizeBytes,
+          file.sha256,
+          file.previewKind,
+          JSON.stringify(file.metadata),
+        ],
+      );
+    }
     await client.query(
-      "UPDATE projects SET current_version_id = $2, updated_at = now() WHERE id = $1",
+      `UPDATE projects
+          SET current_version_id = $2, workspace_version_id = $2, updated_at = now()
+        WHERE id = $1`,
       [projectId, versionId],
     );
+    const finalized = await client.query(
+      `UPDATE runs
+          SET status = 'succeeded', error_code = NULL, error_message = NULL,
+              version_id = $2, finished_at = now(), updated_at = now(),
+              duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
+        WHERE id = $1`,
+      [run.id, versionId],
+    );
+    if (finalized.rowCount !== 1) throw new Error("成功运行状态落库失败");
     await client.query("COMMIT");
-    return { versionId, versionNo };
+    return { versionId, versionNo, runFileCount: runFiles.length };
   } catch (err) {
     await client.query("ROLLBACK");
     throw err;

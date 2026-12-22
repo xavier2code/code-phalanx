@@ -1,3 +1,5 @@
+import type { RunFile, RunSessionEntry } from "@phalanx/shared";
+
 export interface Project {
   id: string;
   ownerId: string;
@@ -6,6 +8,7 @@ export interface Project {
   status: "active" | "archived";
   agentSessionId: string;
   currentVersionId: string | null;
+  workspaceVersionId: string | null;
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
@@ -40,6 +43,11 @@ export interface Run {
   errorCode: string | null;
   errorMessage: string | null;
   versionId: string | null;
+  parentRunId: string | null;
+  parentEntryId: string | null;
+  startEntryId: string | null;
+  endEntryId: string | null;
+  baseVersionId: string | null;
   inputTokens: number;
   outputTokens: number;
   costUsd: string;
@@ -53,6 +61,7 @@ export interface Version {
   id: string;
   projectId: string;
   runId: string | null;
+  parentVersionId: string | null;
   versionNo: number;
   prompt: string;
   previewKey: string;
@@ -60,6 +69,13 @@ export interface Version {
   fileCount: number;
   totalBytes: number;
   createdAt: string;
+}
+
+export interface RunDetails {
+  run: Run;
+  entries: RunSessionEntry[];
+  files: RunFile[];
+  finalResponse: string | null;
 }
 
 export interface Credential {
