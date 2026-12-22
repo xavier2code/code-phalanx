@@ -6,13 +6,18 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Code Phalanx · 产品演示生成平台</title>
     <script>
-      // 暗色模式防闪白：渲染前按 localStorage / 系统偏好给 <html> 挂 .dark（与 next-themes 的 storageKey 对齐）
+      // 暗色默认防闪白：渲染前除显式 light 外一律挂 .dark；旧版 system 等历史值归一为 dark
       ;(function () {
-        var t = localStorage.getItem("phalanx-theme") || "system";
-        var dark =
-          t === "dark" ||
-          (t === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-        if (dark) document.documentElement.classList.add("dark");
+        try {
+          var t = localStorage.getItem("phalanx-theme");
+          if (t !== "light" && t !== "dark") {
+            t = "dark";
+            localStorage.setItem("phalanx-theme", "dark");
+          }
+          if (t === "dark") document.documentElement.classList.add("dark");
+        } catch (e) {
+          document.documentElement.classList.add("dark");
+        }
       })();
     </script>
   </head>

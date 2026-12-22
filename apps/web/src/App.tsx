@@ -83,10 +83,10 @@ function Layout() {
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `group relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors after:absolute after:inset-x-3 after:bottom-0.5 after:h-0.5 after:origin-center after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-300 after:ease-spring after:content-[''] ${
+    `inline-flex items-center whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
       isActive
-        ? "bg-primary/10 text-primary after:scale-x-100"
-        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:after:scale-x-50"
+        ? "bg-accent text-foreground"
+        : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
     }`;
 
   useEffect(() => {
@@ -100,9 +100,9 @@ function Layout() {
   };
 
   return (
-    <div className="flex min-h-svh flex-col bg-background text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur">
-        <div className="mx-auto flex h-14 w-full max-w-7xl items-center gap-4 px-4 sm:gap-6">
+    <div className="app-shell flex min-h-svh flex-col text-foreground">
+      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
+        <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
           <NavLink
             to="/"
             className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -112,7 +112,7 @@ function Layout() {
               Code Phalanx
             </span>
           </NavLink>
-          <nav className="flex items-center gap-1">
+          <nav className="flex items-center gap-0.5 sm:gap-1">
             <NavLink to="/" end className={linkClass}>
               项目
             </NavLink>
@@ -125,12 +125,12 @@ function Layout() {
               </NavLink>
             )}
           </nav>
-          <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <ActiveRunsIndicator />
             <NavLink
               to="/account"
               title="个人中心"
-              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="flex min-w-0 items-center gap-2 rounded-full px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
               <span className="hidden min-w-0 text-right sm:block">
@@ -156,7 +156,7 @@ function Layout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
+      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12">
         <ErrorBoundary
           scope="page"
           resetKey={location.pathname}

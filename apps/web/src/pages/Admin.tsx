@@ -160,7 +160,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title={section === "team" ? "成员与邀请" : "监控"}
         description={section === "team"
@@ -182,7 +182,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
       />
 
       {tab === "invites" && (
-        <div className="tab-panel space-y-5">
+        <div className="tab-panel space-y-6">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">创建邀请</CardTitle>
@@ -386,7 +386,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
       )}
 
       {tab === "members" && (
-        <div className="tab-panel space-y-5">
+        <div className="tab-panel space-y-6">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">成员</CardTitle>

@@ -117,7 +117,7 @@ export default function Projects() {
     (statusFilter === "archived" ? "已归档" : "进行中");
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader
         title="项目"
         description="每个项目对应一个可以持续迭代的产品演示；可以自己创建，也可以参与团队成员共享的项目"

@@ -16,8 +16,8 @@ interface PageHeaderProps {
 export function PageHeader({ title, description, actions, className }: PageHeaderProps) {
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-3", className)}>
-      <div className="space-y-1">
-        <h1 className="flex items-center gap-2 text-xl font-semibold before:h-5 before:w-1 before:rounded-full before:bg-primary before:content-['']">
+      <div className="space-y-1.5">
+        <h1 className="flex items-center gap-2.5 text-2xl font-semibold before:h-6 before:w-1 before:rounded-full before:bg-primary before:content-['']">
           {title}
         </h1>
         {description && <p className="text-sm text-muted-foreground">{description}</p>}

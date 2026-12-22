@@ -116,7 +116,7 @@ export function ProfileSettingsPanel() {
 
   if (query.isLoading) {
     return (
-      <div className="space-y-5">
+      <div className="space-y-6">
         <Card>
           <CardHeader>
             <Skeleton className="h-5 w-24" />

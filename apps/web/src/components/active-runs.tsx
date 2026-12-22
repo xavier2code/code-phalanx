@@ -91,13 +91,13 @@ export function ActiveRunsIndicator() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`进行中的生成任务 ${runs.length} 个`}
-        className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <MarchDecor />
         <span>进行中 {runs.length}</span>
       </button>
       {open && (
-        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border/70 bg-popover p-1.5 shadow-lg">
+        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-lift) backdrop-blur-xl dark:bg-popover/85">
           <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
             {data?.concurrency != null && (
@@ -120,7 +120,7 @@ export function ActiveRunsIndicator() {
                       setOpen(false);
                       navigate(`/projects/${r.projectId}?run=${r.id}`);
                     }}
-                    className="flex w-full flex-col gap-0.5 rounded-md px-2 py-2 text-left transition-colors hover:bg-accent"
+                    className="flex w-full flex-col gap-0.5 rounded-lg px-2 py-2 text-left transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                   >
                     <span className="flex items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">

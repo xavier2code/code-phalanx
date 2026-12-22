@@ -6,13 +6,13 @@ source-of-truth:
   - apps/web/src/index.css            # 色板 / 圆角 / 阴影 / 动效 token 唯一定义点
   - apps/web/src/lib/status.ts        # 状态 → 文案 + Badge variant 唯一映射
   - apps/web/src/components/ui/       # 基础组件，页面不重复造控件
-description: "Code Phalanx 的产品演示生成平台界面：shadcn 风格底色，靛蓝主色承载品牌与主操作；卡片是无描边的静态浮雕；状态色由 lib/status.ts 统一映射；全站 token 化并同构支持暗色，禁止平行色板。"
+description: "Code Phalanx 的产品演示生成平台界面：暗色默认（深靛蓝暗场、顶部极淡氛围光、轻玻璃顶栏与浮层、浮雕卡片），浅色为同源备选；靛蓝主色承载品牌与主操作；状态色由 lib/status.ts 统一映射；全站 token 化，禁止平行色板。"
 
 colors:
   brand:
-    primary: var(--primary)                  # light oklch(0.52 0.19 260) / dark oklch(0.72 0.16 258)
+    primary: var(--primary)                  # light oklch(0.52 0.19 262) / dark oklch(0.72 0.16 262)
     primary-foreground: var(--primary-foreground)
-    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册全屏 hero 底色与遮罩
+    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝；登录 / 注册全屏底色，系统暗色背景与卡片与之同源
     secondary: var(--secondary)
     secondary-foreground: var(--secondary-foreground)
     accent: var(--accent)
@@ -35,6 +35,7 @@ colors:
     success-foreground: var(--success-foreground)
     warning: var(--warning)
     warning-foreground: var(--warning-foreground)
+    warning-strong: var(--warning-strong)     # 普通背景上的警告文字 / 图标（--warning 太亮，只做 Badge 底色）
     info: var(--info)
     info-foreground: var(--info-foreground)
     destructive: var(--destructive)
@@ -49,7 +50,7 @@ colors:
 typography:
   font-family: "Inter Variable, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Source Han Sans SC', 'Noto Sans SC', sans-serif"
   features: "kern, tnum, cv05"
-  page-title: "text-xl font-semibold"        # 仅经 PageHeader 渲染
+  page-title: "text-2xl font-semibold"        # 仅经 PageHeader 渲染
   card-title: "text-base"
   body: "text-sm"
   meta: "text-xs text-muted-foreground"
@@ -62,13 +63,13 @@ rounded:
   badge: "rounded-full"
 
 spacing:
-  page-sections: space-y-5                   # 页面大区块
+  page-sections: space-y-6                   # 页面大区块
   card-blocks: space-y-3                     # 卡片内子块
   width-page: max-w-7xl                      # 全站页面统一宽度（App shell）
 
 shadows:
-  soft: var(--shadow-soft)                   # 浮雕卡片唯一默认阴影（零偏移全向）
-  lift: var(--shadow-lift)                   # 仅可点击卡片 hover 时使用
+  soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色零偏移全向柔影；暗色为顶部 1px 高光 + 极细内缘 + 深投影
+  lift: var(--shadow-lift)                   # 仅可点击卡片 hover、弹窗与浮层使用
 
 motion:
   fast: 120ms
@@ -161,7 +162,7 @@ components:
     usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
   server-resources:
     component: ServerResourcesPanel
-    usage: "管理「监控 → 服务器资源」分区：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
+    usage: "管理页「服务器资源」Tab：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
   query-toast:
     component: Toaster (sonner)
     entry: "apps/web/src/lib/query-client.ts QueryCache.onError"
@@ -175,32 +176,36 @@ components:
 
 Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台：上传材料 → 写提示词 → Agent 在隔离容器生成 Vite + React 演示站 → 预览、迭代、下载源码。界面需要让非工程用户也能看懂当前进行到哪一步、为什么失败、下一步做什么。
 
-设计气质：安静、清晰、可扫描。靛蓝主色（hue 260）只用于主操作、当前标记、品牌图标与焦点环；层次来自留白、浮雕卡片与一致的语义色，而不是渐变或装饰。
+设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻，暗色氛围延续到系统内，但不把背景图、浮尘或大面积光斑搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、暖白底、柔和浮雕，通过顶栏 `ThemeToggle` 切换。
 
 **Key Characteristics:**
 
+- **暗色默认、暗色优先**：新页面与组件先在暗色下成立，再检查浅色；禁止只适配其中一种主题或依赖白底假设。
 - 主操作每页至多一个：`Button` 默认 variant；次操作 `outline`，行内操作 `ghost`。
-- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 凸起。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
+- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 浮起（暗色下为顶部极细高光 + 深投影）。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
+- 材质克制：**玻璃只用于顶栏、登录卡片与浮层**（Dialog / AlertDialog / Select / Tooltip / 下拉菜单 / toast）；普通卡片保持实色浮雕，不做整体模糊。
 - 状态色是**唯一权威映射**：同一状态全站同一 Badge variant，映射集中在 `apps/web/src/lib/status.ts`。
 - 文案全部简体中文，面向非技术用户：说「正在生成页面」而不是内部事件名；错误给出可读原因与建议。
-- 所有颜色走 CSS 变量，`next-themes` 暗色全覆盖；没有只做浅色的组件。
+- 所有颜色、阴影、氛围光走 CSS 变量，`:root` 与 `.dark` 完整覆盖；禁止平行色板与硬编码调色板。
 
 ## Colors
 
 ### Brand & Accent
 
-- `--primary` 靛蓝：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图。
-- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover 与选中行底色。
-- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页全屏 hero 氛围光斑，底色用恒定深色 `--brand-ink` 叠 `assets/auth-hero.jpg` 背景图）。
+- `--primary` 靛蓝（hue 262）：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图；暗色下提亮，浅色下沉稳。
+- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（暗色下为略亮的靛紫灰）。
+- 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏暗色背景（恒定 `--brand-ink` 叠 `assets/auth-hero.jpg` + 品牌光斑）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
 
 ### Surface
 
 | Token | 用途 |
 | --- | --- |
-| `--background` | 页面底 |
-| `--card` | 卡片 / 弹层底（浮雕主体） |
-| `--popover` | 下拉、Tooltip、toast |
-| `--muted` | 弱化区块底（代码块、进度条轨道） |
+| `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`） |
+| `--card` | 卡片底（浮雕主体，比背景抬升一档） |
+| `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，可叠玻璃） |
+| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；暗色下比卡片更沉） |
+
+暗色面层级固定为 `background < card < popover`，全部带同一靛蓝色相；不要在页面里写死深浅色值。浮层玻璃统一用 `bg-popover/95`（暗色 `dark:bg-popover/85`）+ `backdrop-blur-xl`。
 
 ### Text
 
@@ -219,7 +224,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 | 弱化 / 取消 / 归档 | `outline` | canceled、已归档、只读角色 |
 | 当前 / 默认标记 | `default` | 当前版本、默认 Key、所有者角色 |
 
-规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。
+规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。普通背景上的警告文字 / 图标用 `text-warning-strong`（`--warning` 只作 warning Badge 底色）；成功 / 信息 / 破坏性 Badge 的底色在浅色下已压深到白字满足 AA，暗色下用亮底深字。
 
 ### 状态语义权威表（`apps/web/src/lib/status.ts`）
 
@@ -233,29 +238,33 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 ## Typography
 
 - 字体：`Inter Variable`（`@fontsource-variable/inter`，英文与数字）+ 中文回落苹方 / 思源黑体；全局等宽数字 `tnum`，表格、指标、时间一律 `tabular-nums`。
-- 页面标题 `text-xl font-semibold` 仅经 `PageHeader`；卡片标题 `CardTitle className="text-base"`；正文 `text-sm`；辅助 `text-xs text-muted-foreground`；指标数字 `text-2xl font-semibold tabular-nums`。
+- 页面标题 `text-2xl font-semibold` 仅经 `PageHeader`；卡片标题 `CardTitle className="text-base"`；正文 `text-sm`；辅助 `text-xs text-muted-foreground`；指标数字 `text-2xl font-semibold tabular-nums`。
 - 不引入第四档字号；层级靠字重与颜色，不靠加字号或 `letter-spacing`。
 
 ## Layout
 
 ```tsx
-<div className="space-y-5">
+<div className="space-y-6">
   <PageHeader title="…" description="…" actions={…} />
   {/* 内容 */}
 </div>
 ```
 
-- 页面外壳（顶栏 + `max-w-7xl` + 页边距）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽。一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。
-- 页面纵向节奏：大区块 `space-y-5`，卡片内部子块 `space-y-3`。
+- 页面外壳（顶栏 + `max-w-7xl` + 页边距 + 顶部氛围光）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽或铺背景。
+- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
+- **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角胶囊（选中态 `bg-accent text-foreground`，非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口 / 主题切换 / 退出。
+- **内容区**：`max-w-7xl`，`px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12`；页面纵向节奏大区块 `space-y-6`，卡片内部子块 `space-y-3`。
+- **页面背景**：`Layout` 根节点 `.app-shell` 在 `--background` 上叠两团极淡的顶部径向氛围光（靛蓝 + 靛紫，`background-repeat: no-repeat`），不使用图片；暗色下才明显，浅色下几乎不可见。
 - 双栏内容用 `grid items-start gap-4 lg:grid-cols-2`（如 ProjectDetail 的材料 / 当前版本、版本历史 / 运行记录）。
 - 间距只用 Tailwind 刻度，不写任意值。
 
 ## Elevation & Depth
 
-- **浮雕卡片**：`Card` 无描边，`--shadow-soft` 为四边均匀零偏移阴影；默认不挂 hover。
-- `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡），且必须同时给可见的 `focus-visible` 环。
-- 新组件一律 `shadow-(--shadow-soft)`；**禁止自写 shadow 值、禁止给 Card 加 border**。
-- 浮层（Select / AlertDialog / Tooltip / toast）用 `--popover` + 默认阴影。
+- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是四边均匀零偏移柔影；暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。
+- `--shadow-lift` 用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）以及 Dialog / AlertDialog / 下拉 / Tooltip 等浮层。
+- 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-lift)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
+- 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-lift)`）只用于：Dialog、AlertDialog、Select / Tooltip 内容、`ActiveRunsIndicator` 下拉与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。
+- 遮罩：Dialog / AlertDialog 使用 `bg-black/50 dark:bg-black/65` + `backdrop-blur-xs`，暗色下比浅色略深以压住背景氛围光。
 
 ## Shapes
 
@@ -272,9 +281,9 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
 - 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
 - 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `backdrop-blur-xs duration-300 ease-spring`，内容 `duration-300 ease-spring` + `shadow-(--shadow-lift)`；`Select` 内容 `duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用 `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-lift) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用同一玻璃浮层 + `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
-- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、标题逐行升起、流光、卡片聚光）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
+- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、浮尘、卡片聚光与入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
   - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
   - `MarchDecor`（原生 48×12、`h-3`、`image-rendering: pixelated`）只用于「进行中」指示：`RunStream` 活跃状态行、顶栏 `ActiveRunsIndicator`（替代旋转 `Loader2`）与登录 / 注册页底部；不要放到标题、按钮文字旁或静态卡片里。
@@ -316,8 +325,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
-- 平台并发设置在管理二级导航的独立 `/admin/settings` 页面，不再占用一级菜单，也不放进用量统计。技能 `/skills` 页面标题「技能」，admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
-- 「个人中心」（`/account`，旧 `/settings` 保留 query 重定向）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 平台并发设置在管理二级导航的独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示；不再占用一级菜单，也不放进用量统计。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
+- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
@@ -341,7 +350,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
 - 生成向导用 `PromptLibraryDialog`：「生成向导 / 模板库」分段切换；向导字段为目标受众、场景、核心卖点（每行一条）、页面结构（每行一段）、视觉风格与额外约束，底部只读提示词预览带字数，主按钮「填入创作区」。项目模板卡显示名称、「项目共享」Badge 与最多三行摘要；使用不自动提交，删除走 `AlertDialog`。
 - 会话弹窗用 `SessionDialog`：上下文占用用 2px 进度条与百分比，85% 以上 `bg-destructive`；消息 / 累计 token / 费用三列统计卡。整理与重置不改动站点文件，重置必须 `AlertDialog` 说明旧对话不再带入；整理后 token 若是估算值必须显示「估算」Badge，不冒充精确值。
-- 服务器资源面板用 `ServerResourcesPanel`（管理页「服务器资源」Tab）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
+- 服务器资源面板用 `ServerResourcesPanel`（管理「监控 → 服务器资源」分区）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
 - 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，其下保留技能只读块；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
 - 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
@@ -358,33 +367,39 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Theme
 
-- `ThemeProvider`（`next-themes`，`attribute="class"`，`storageKey="phalanx-theme"`）在 `main.tsx`；`index.html` 内联脚本按同一 key 预置 `.dark` 防闪烁，改 key 必须两处同改。
+- **暗色是默认主题**：`ThemeProvider`（`next-themes`，`attribute="class"`，`defaultTheme="dark"`，`enableSystem={false}`，`storageKey="phalanx-theme"`）在 `main.tsx`；`index.html` 内联脚本在渲染前预置 `.dark` 防闪白——除显式 `light` 外一律视为暗色，旧版 `system` 等历史值归一为 `dark`。改 key 必须两处同改。
+- **浅色是同源备选**：与暗色共用靛蓝色相、圆角、镂空/浮雕规则；所有新增页面与组件必须同时在暗色（默认）与浅色下检查，不得只做一套。
+- 顶栏玻璃、浮层玻璃、`.app-shell` 顶部氛围光都通过 CSS 变量随主题切换，不在组件里写死 `dark:` 颜色（只有不透明度/玻璃浓度这类微调用 `dark:` 前缀）。
 - 切换入口是顶栏 `ThemeToggle`（内部调用 `runThemeTransition` 加 `.theme-transition` 过渡），页面不要自建切换按钮。
+- `Toaster` 跟随 `resolvedTheme`（`light` / `dark`），不写死主题。
 
 ### Auth Pages
 
-- 登录 / 注册统一走 `AuthShell`：全屏电影感 hero（恒定暗色，不随明暗主题切换）。根节点挂 `.dark scheme-dark`，内部一律走暗色 token 与白色系文字（`text-white/xx`），避免浅色主题下玻璃卡片与输入框失真。
+- 登录 / 注册统一走 `AuthShell`：全屏电影感背景（恒定暗色，不随明暗主题切换），是系统暗色材质的源头。根节点挂 `.dark scheme-dark`，内部一律走暗色 token 与白色系文字（`text-white/xx`），避免浅色主题下玻璃卡片与输入框失真。
 - 背景：`assets/auth-hero.jpg`（深色工作室氛围图）`bg-cover bg-center` 铺满，叠 `brand-ink` 上下渐变遮罩 + `.auth-vignette` 径向暗角 + 两团品牌色 `.auth-glow` 氛围光 + `.auth-dust` 浮尘粒子；背景 38s 缓慢漂移（`.auth-backdrop-drift`）并随指针做 ±14px 视差（`--auth-px/--auth-py`，reduced-motion 或触屏不启用）。
-- 顶栏：左侧 `BrandMark` + 白色「Code Phalanx」，右侧小字「产品演示生成平台」；无导航、无主题切换。
-- 居中 hero：三行四字标题「上传材料 / 描述目标 / 生成演示」（`.auth-hero-title`：`clamp(2.5rem, 6.4vw, 4.25rem)`、800 字重、`text-shadow` 压住照片），每行 `.auth-hero-line` 遮罩升起（`--auth-delay` 错峰）；末行「生成演示」带 `.auth-sheen` 慢速流光；副标题与能力行（`·` 分隔，`CAPABILITIES`）用 `.auth-appear` 模糊淡入。
-- 表单卡片：`Card max-w-sm` 玻璃态覆盖（`bg-card/45` + `backdrop-blur-2xl` + `border-white/12` + 顶部高光线 + `shadow-(--shadow-lift)`），外层 `.auth-rise-in` 入场、`.auth-card` 内指针聚光 `.auth-spotlight`（`--auth-mx/--auth-my`）；卡片入场动画不得带 `filter`（祖先的 filter 会截断 `backdrop-filter` 的采样背景）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`。
-- 底部文案「内部使用 · 账号由管理员发放邀请注册」；整个 hero 的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
-- 矮屏收紧：`@media (min-width: 640px) and (max-height: 840px)` 下缩小标题字号（`clamp(2.5rem, 5vw, 3.5rem)`）并收紧 `.auth-main` / `.auth-hero-copy` / `.auth-hero-capabilities` / `.auth-card-wrap` / `.auth-footer` 间距，保证 1280×800 登录表单完整落在首屏。
+- 顶栏：左侧 `BrandMark` + 白色「Code Phalanx」；无右侧标语、导航、主题切换。
+- 页面保持极简：不放三行标语、副标题、能力列表或任何营销说明文案，只有品牌、居中表单卡片与底部一行。
+- 表单卡片：`Card max-w-sm` 玻璃态覆盖（`bg-card/45` + `backdrop-blur-2xl` + `border-white/12` + 顶部高光线 + `shadow-(--shadow-lift)`），`CardHeader` 只保留单个标题（登录页「登录」，注册页「注册」），不要 `CardDescription`；外层 `.auth-rise-in` 入场、`.auth-card` 内指针聚光 `.auth-spotlight`（`--auth-mx/--auth-my`）；卡片入场动画不得带 `filter`（祖先的 filter 会截断 `backdrop-filter` 的采样背景）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`。登录页密码下方放 `Checkbox`「记住我」（默认勾选，`htmlFor` 关联 `Label`，`text-sm text-muted-foreground`），不额外加说明文案；注册页不放。
+- 底部：`MarchDecor` + 单行小字「仅限受邀成员」；整个页面的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
+- 矮屏收紧：`@media (min-width: 640px) and (max-height: 840px)` 下收紧 `.auth-main` / `.auth-footer` 间距，保证 1280×800 登录表单完整落在首屏。
 
 ## Do's and Don'ts
 
 ### Do
 
 - 新页面先套 `PageHeader` + `Card` + 三态（Skeleton / EmptyState / ErrorState）骨架，再填内容。
+- 新页面 / 组件先在暗色默认下设计，再切浅色复查；写 `dark:` 只用于玻璃浓度等微调，颜色语义一律走 token。
 - 状态一律用 `lib/status.ts` 的函数；新增状态先改它。
 - 数字用 `tabular-nums`；元信息用 `text-xs text-muted-foreground`。
-- 颜色、阴影、圆角、动效只用既有 token；需要新 token 先改 `apps/web/src/index.css`。
-- 新增交互后同时检查暗色模式与窄屏（`sm`/`lg` 断点）。
+- 颜色、阴影、圆角、动效、氛围光只用既有 token；需要新 token 先改 `apps/web/src/index.css`（`:root` 与 `.dark` 成对）。
+- 浮层（Dialog / AlertDialog / Select / Tooltip / 下拉菜单 / toast）统一使用玻璃浮层公式；普通卡片保持实色浮雕。
+- 新增交互后同时检查暗色与浅色两套主题以及窄屏（`sm`/`lg` 断点）。
 
 ### Don't
 
-- 新增平行色板或自造 hex、`text-slate-*`、`bg-white`、`text-gray-*` 等不映射暗色的类。
-- 给 `Card` 加 border 或自写 shadow；默认给静态卡片挂 hover 浮动。
+- 新增平行色板或自造 hex、`text-slate-*`、`bg-white`、`text-gray-*` 等不映射主题的类；语义色不要写死 Tailwind 调色板（如 `text-amber-600`：警告文字 / 图标用 `text-warning-strong`，warning Badge 用 `bg-warning text-warning-foreground`）。
+- 把登录页的背景图、浮尘、大光斑搬进工作区；工作区氛围光只允许 `.app-shell` 顶部极淡的径向光。
+- 给 `Card` 加 border 或自写 shadow；默认给静态卡片挂 hover 浮动；给普通卡片加 `backdrop-filter`。
 - 同一状态在不同页面用不同 Badge variant。
 - 用 `window.confirm` / `window.alert`；破坏性操作必须 `AlertDialog`。
 - 用 `disabled` 按钮却不说明原因。
@@ -394,7 +409,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ## Dark Mode & Accessibility
 
-- 所有颜色走 CSS 变量（`.dark` 下同色相提亮）；语义色直接用 Badge variant 或 `text-success / text-warning / text-destructive`。
+- 暗色是默认与首要验收主题；所有颜色走 CSS 变量（浅色 `:root`、暗色 `.dark` 成对维护），文字与背景对比度以 WCAG AA 为底线（正文 ≥ 4.5:1，大号标题 ≥ 3:1）。
+- 原生控件（iframe 预览、二维码）有意保留白底：`bg-white` 只允许出现在这两处，并需配浅色边框/内边距避免显得突兀。
 - `focus-visible` 环不得移除；可点击的非按钮容器（如项目卡链接）必须自己补 `focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none`。
 - 滚动换字的第二层文案必须 `aria-hidden="true"`（读屏只读一份）；进度条当前步骤用 `aria-current="step"`。
 - 尊重 `prefers-reduced-motion`：全局规则已把动画压为瞬时，勿另写绕过；依赖位移表达含义的动效（滚动换字、进度光带）还需用 `motion-safe:` 或 `motion-reduce:` 提供静态形态。

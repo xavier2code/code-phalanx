@@ -5,8 +5,8 @@ import { Button } from "@/components/ui/button";
 import { runThemeTransition } from "@/lib/theme-transition";
 
 export function ThemeToggle() {
-  const { resolvedTheme, setTheme } = useTheme();
-  const isDark = resolvedTheme === "dark";
+  const { theme, setTheme } = useTheme();
+  const isDark = theme !== "light";
   return (
     <Button
       variant="ghost"

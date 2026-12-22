@@ -35,7 +35,7 @@ export default function PlatformSkills() {
   const list = custom.data?.skills ?? [];
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <PageHeader title="技能" description="查看和配置平台技能，对所有项目生效；项目自己的技能在项目详情内管理。平台技能变更从下一次生成开始生效。" />
       <Card>
         <CardHeader>
