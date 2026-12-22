@@ -53,6 +53,10 @@ export interface Run {
   projectId: string;
   status: string;
   prompt: string;
+  /** 本次运行勾选的材料；「重试 / 以此为基础再改」回填创作区用 */
+  materialIds?: string[];
+  /** 非空 = 这是一次「从历史版本恢复」的运行（不调模型，只重放源码并重新发布） */
+  restoreFromVersionId?: string | null;
   provider: string;
   model: string;
   errorCode: string | null;

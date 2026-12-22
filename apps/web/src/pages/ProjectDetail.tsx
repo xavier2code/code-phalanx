@@ -161,6 +161,7 @@ export default function ProjectDetail() {
   const viewingRunId = viewingRunParam || null;
   const autoOpenedRef = useRef<string | null>(null);
   const lastProjectIdRef = useRef<string | null>(null);
+  const composeRef = useRef<HTMLDivElement | null>(null);
 
   // 切换项目：重置本地状态并恢复该项目未提交的草稿（每个项目只恢复一次）
   useEffect(() => {
@@ -185,7 +186,7 @@ export default function ProjectDetail() {
     }
     if (draft.prompt) setPrompt(draft.prompt);
     if (draft.materialIds.length > 0) setSelected(new Set(draft.materialIds));
-    toast.info("已恢复上次未提交的内容", {
+    toast.info("已恢复上次的内容", {
       id: DRAFT_TOAST_ID,
       action: {
         label: "丢弃",
@@ -283,9 +284,8 @@ export default function ProjectDetail() {
         },
       }),
     onSuccess: ({ run }) => {
-      setPrompt("");
-      setSelected(new Set());
-      clearDraft(id);
+      // 提示词与勾选**故意不清空**：迭代就是在上一版提示词上改，失败时也不必重打一遍。
+      // 草稿仍由防抖 effect 继续写回 localStorage；需要重来时用户点「清空」。
       toast.dismiss(DRAFT_TOAST_ID);
       autoOpenedRef.current = run.id;
       setViewingRunParam(run.id);
@@ -371,6 +371,23 @@ export default function ProjectDetail() {
       else next.add(mid);
       return next;
     });
+  };
+
+  const clearCompose = () => {
+    setPrompt("");
+    setSelected(new Set());
+    clearDraft(id);
+    toast.dismiss(DRAFT_TOAST_ID);
+  };
+
+  /** 把某次运行的提示词与材料回填到创作区：失败重试 / 基于上一版再改都不必重打 */
+  const fillComposeFromRun = (r: Run) => {
+    setPrompt(r.prompt);
+    // 失效或已删除的材料由下面的「恢复勾选与就绪材料取交集」effect 剔除
+    setSelected(new Set(r.materialIds ?? []));
+    setMaterialsOpen(true);
+    composeRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    toast.info("已填入创作区，可修改后重新生成");
   };
 
   if (project.isLoading) {
@@ -518,7 +535,7 @@ export default function ProjectDetail() {
       </div>
 
       <section className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)]">
-        <div className="space-y-4">
+        <div className="space-y-4" ref={composeRef}>
           <Card>
             <CardHeader>
               <CardTitle className="text-base">创作区</CardTitle>
@@ -722,6 +739,11 @@ export default function ProjectDetail() {
                     >
                       {startRun.isPending && <Loader2 className="animate-spin" />}
                       {startRun.isPending ? "提交中…" : "开始生成"}
+                    </Button>
+                  )}
+                  {canEdit && !archived && (prompt.trim() || selected.size > 0) && (
+                    <Button type="button" variant="ghost" size="sm" onClick={clearCompose}>
+                      清空
                     </Button>
                   )}
                   {startRun.isError && (
@@ -982,6 +1004,16 @@ export default function ProjectDetail() {
                       >
                         {isViewed ? "收起过程" : activeRun ? "查看进度" : "查看过程"}
                       </Button>
+                      {!activeRun && canEdit && !archived && !r.restoreFromVersionId && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => fillComposeFromRun(r)}
+                        >
+                          {r.status === "succeeded" ? "以此为基础再改" : "重试"}
+                        </Button>
+                      )}
                     </div>
                     <p className="truncate text-xs text-muted-foreground" title={r.prompt}>{r.prompt}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
