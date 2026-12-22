@@ -267,10 +267,18 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ## Motion
 
-- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）。
-- 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。
+- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）；列表错峰、弹层与标签滑块统一用 `--ease-spring`（`ease-spring`）。
+- 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。所有新增入场 / 位移动画只在 `@media (prefers-reduced-motion: no-preference)` 下挂类，base 样式即最终可见态。
+- 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
+- 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
+- 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `backdrop-blur-xs duration-300 ease-spring`，内容 `duration-300 ease-spring` + `shadow-(--shadow-lift)`；`Select` 内容 `duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用 `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、标题逐行升起、流光、卡片聚光）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
+- GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
+  - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
+  - `MarchDecor`（原生 48×12、`h-3`、`image-rendering: pixelated`）只用于「进行中」指示：`RunStream` 活跃状态行、顶栏 `ActiveRunsIndicator`（替代旋转 `Loader2`）与登录 / 注册页底部；不要放到标题、按钮文字旁或静态卡片里。
+  - reduced-motion 下 `.decor-gif` 隐藏、`.decor-static` 显示静态替代（`EmptyDecor` 用 `BrandMark`，`MarchDecor` 用四个渐淡方块）；GIF 均为 `alt=""` + `aria-hidden`，不承载语义。
 
 ## Components
 
@@ -280,8 +288,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 允许使用图标的情形：
   - 纯图标按钮（没有可见文字，必须同时有 `aria-label`）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭；
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
-  - 进行中：`Loader2` + `animate-spin`（提交类按钮 pending 时只保留它，文案同步改「…中」）；
-  - 展开 / 收起方向：`ChevronDown` / `ChevronUp`（折叠面板、Radix `Select` 默认箭头）；
+  - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
+  - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
   - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页顶栏直接使用 `BrandMark`）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
 - 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
@@ -327,7 +335,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + `ChevronUp/Down`）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
+- 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
 - 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`，`max-h-[90vh] overflow-y-auto`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；有附带文件时在下方展示 `rounded-lg border` 清单（标题「附带文件（N 个，随技能目录提供给模型；当前仅支持上传与查看清单）」，`aria-label="技能附带文件"`，每行 `font-mono` 路径 + 右对齐 `tabular-nums` 大小，`max-h-32` 可滚动）；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。
 - 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
 - 生成向导用 `PromptLibraryDialog`：「生成向导 / 模板库」分段切换；向导字段为目标受众、场景、核心卖点（每行一条）、页面结构（每行一段）、视觉风格与额外约束，底部只读提示词预览带字数，主按钮「填入创作区」。项目模板卡显示名称、「项目共享」Badge 与最多三行摘要；使用不自动提交，删除走 `AlertDialog`。
@@ -381,6 +389,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 用 `disabled` 按钮却不说明原因。
 - 随意加字号档位或加 `letter-spacing` 造层级。
 - 给带文字的按钮、导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀加装饰图标；图标只用于必须区分的场景（见 Icons）。
+- 引入外部图库 / 随机网络表情包 / 与靛蓝像素品牌无关的 GIF；把 `MarchDecor` 或其他动图放到标题、按钮文案、静态卡片或数据表格里。GIF 只用于空态 / 预览占位 / 进行中指示，且 reduced-motion 下必须有静态替代。
 
 ## Dark Mode & Accessibility
 
