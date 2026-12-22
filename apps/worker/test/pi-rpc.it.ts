@@ -17,6 +17,7 @@
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { compactionEndLabel, type CompactionPayload } from "@phalanx/shared";
 import { PiEventNormalizer, type RunRecorder } from "../src/events";
 import { PiRpc } from "../src/rpc";
 
@@ -356,6 +357,21 @@ async function scenarioCompaction(): Promise<void> {
     const sessionFile = entries.find((f) => f.endsWith(".jsonl"));
     const jsonl = sessionFile ? await readFile(path.join(ws, ".pi-sessions", sessionFile), "utf8") : "";
     check(/"type":\s*"compaction"/.test(jsonl), "会话 JSONL 追加了 compaction 条目");
+
+    // 与 GET /projects/:id/runs 的 compacted 判定同口径：存在未中止、无错误的 end 事件
+    const compacted = h.events.some((e) => {
+      if (e.kind !== "compaction") return false;
+      const p = e.payload as Record<string, any>;
+      return p.state === "end" && !p.aborted && !p.errorMessage;
+    });
+    check(compacted === true, "该运行应被标记为「整理过历史」（compacted=true）");
+    // 文案：面向非技术用户，说明早期内容被整理成摘要并给出前后规模
+    const label = compactionEndLabel(end as CompactionPayload);
+    check(
+      typeof label === "string" && label.includes("整理成摘要") && /→/.test(label),
+      "压缩完成文案口语化且含前后规模",
+      label,
+    );
   } finally {
     await h.close();
   }

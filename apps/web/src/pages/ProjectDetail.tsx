@@ -1,5 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isTerminalRunStatus, LIMITS, previewPath, type ProviderPreset } from "@phalanx/shared";
+import {
+  COMPACTED_BADGE_REASON,
+  isTerminalRunStatus,
+  LIMITS,
+  previewPath,
+  type ProviderPreset,
+} from "@phalanx/shared";
 import {
   Activity,
   Archive,
@@ -958,7 +964,7 @@ export default function ProjectDetail() {
                       <div className="flex items-center gap-2">
                         <Badge variant={st.variant}>{st.label}</Badge>
                         {r.compacted && (
-                          <ReasonTip reason="本轮生成时对话较长，平台已把早期内容整理成摘要后再继续；之后的迭代会基于摘要，较早的细节可能被概括">
+                          <ReasonTip reason={COMPACTED_BADGE_REASON}>
                             <Badge variant="warning">
                               <TriangleAlert />
                               整理过历史

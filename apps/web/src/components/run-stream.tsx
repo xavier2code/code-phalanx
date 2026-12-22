@@ -1,4 +1,9 @@
-import { isTerminalRunStatus } from "@phalanx/shared";
+import {
+  compactionEndLabel as sharedCompactionEndLabel,
+  compactionStartLabel,
+  isTerminalRunStatus,
+  type CompactionPayload,
+} from "@phalanx/shared";
 import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -19,29 +24,6 @@ const ACTIVITY_LIMIT = 5;
 interface ActivityItem {
   label: string;
   detail?: string;
-}
-
-const COMPACTION_START_LABELS: Record<string, string> = {
-  threshold: "对话比较长了，正在把早期内容整理成摘要，请稍候…",
-  overflow: "内容超出了模型一次能读的长度，正在整理成摘要后继续…",
-  manual: "正在把早期对话整理成摘要…",
-};
-const COMPACTION_START_FALLBACK = "正在整理较早的对话内容…";
-
-function formatTokenCount(n: number): string {
-  return n.toLocaleString("zh-CN");
-}
-
-function compactionEndLabel(d: Record<string, any>): string | null {
-  if (typeof d.errorMessage === "string" && d.errorMessage) {
-    return `整理早期对话失败：${d.errorMessage}`;
-  }
-  if (d.aborted) return null;
-  const before = typeof d.tokensBefore === "number" ? d.tokensBefore : null;
-  const after = typeof d.estimatedTokensAfter === "number" ? d.estimatedTokensAfter : null;
-  return before !== null && after !== null
-    ? `对话较长，已把早期内容整理成摘要（约 ${formatTokenCount(before)} → ${formatTokenCount(after)} tokens），继续生成`
-    : "对话较长，已把早期内容整理成摘要，继续生成";
 }
 
 function formatElapsed(ms: number): string {
@@ -68,7 +50,7 @@ interface RunStreamProps {
 export function RunStream({ run, onDone }: RunStreamProps) {
   const [status, setStatus] = useState(run.status);
   const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
-  const [compaction, setCompaction] = useState<string | null>(null);
+  const [compaction, setCompaction] = useState<CompactionPayload["reason"] | null>(null);
   const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [text, setText] = useState("");
   const [thinking, setThinking] = useState("");
@@ -195,10 +177,12 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       const d = parse(e);
       if (d.state === "start") {
         stopThinking();
-        setCompaction(typeof d.reason === "string" ? d.reason : "");
+        setCompaction(
+          d.reason === "threshold" || d.reason === "overflow" || d.reason === "manual" ? d.reason : undefined,
+        );
       } else if (d.state === "end") {
         setCompaction(null);
-        const label = compactionEndLabel(d);
+        const label = sharedCompactionEndLabel(d as CompactionPayload);
         if (label) pushActivity({ label });
       }
     });
@@ -342,7 +326,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       {active && compaction !== null && (
         <Alert>
           <AlertDescription>
-            {COMPACTION_START_LABELS[compaction] ?? COMPACTION_START_FALLBACK}
+            {compactionStartLabel(compaction as CompactionPayload["reason"])}
           </AlertDescription>
         </Alert>
       )}
