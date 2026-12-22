@@ -20,6 +20,18 @@ import type { ProjectSkillDetail } from "@/lib/types";
 
 const MAX_KB = Math.round(LIMITS.maxSkillBytes / 1024);
 
+function formatBytes(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    const mb = bytes / (1024 * 1024);
+    return `${Number.isInteger(mb) ? mb : mb.toFixed(1)}MB`;
+  }
+  if (bytes >= 1024) {
+    const kb = bytes / 1024;
+    return `${Number.isInteger(kb) ? kb : kb.toFixed(1)}KB`;
+  }
+  return `${bytes}B`;
+}
+
 interface SkillDialogProps {
   projectId: string;
   skillId: string;
@@ -45,7 +57,7 @@ export function SkillDialog({ projectId, skillId, canEdit, archived, onClose }: 
         if (!open) onClose();
       }}
     >
-      <DialogContent className="sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{editable ? "编辑技能" : "查看技能"}</DialogTitle>
           <DialogDescription>
@@ -138,6 +150,28 @@ function SkillEditor({ projectId, skill, editable, onClose }: SkillEditorProps) 
       <p className="text-xs leading-relaxed text-muted-foreground">
         开头必须是 --- 包起来的 frontmatter（含 name 与 description），后面是技能正文；name 只能包含小写字母、数字和连字符。
       </p>
+      {skill.files.length > 0 && (
+        <div className="rounded-lg border border-border/70">
+          <p className="border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
+            附带文件（{skill.files.length} 个，随技能目录提供给模型；当前仅支持上传与查看清单）
+          </p>
+          <ul aria-label="技能附带文件" className="max-h-32 overflow-y-auto px-3 py-1.5">
+            {skill.files.map((file) => (
+              <li
+                key={file.path}
+                className="flex items-center justify-between gap-3 py-1 font-mono text-xs"
+              >
+                <span className="truncate text-foreground" title={file.path}>
+                  {file.path}
+                </span>
+                <span className="shrink-0 text-muted-foreground tabular-nums">
+                  {formatBytes(file.sizeBytes)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       {save.isError && (
         <p role="alert" className="text-sm text-destructive">
           {errorMessage(save.error)}

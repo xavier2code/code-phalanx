@@ -506,7 +506,7 @@ export default function ProjectDetail() {
           {skills.data && skills.data.skills.length === 0 && (
             <p className="pt-3 text-xs text-muted-foreground">
               {canEdit
-                ? "上传自己的 SKILL.md，为模型补充领域做法与输出约定；下一次生成生效"
+                ? "上传 SKILL.md 或含脚本、参考文档、素材的技能包（文件夹 / .zip），为模型补充领域做法；下一次生成生效"
                 : "项目还没有上传自定义技能"}
             </p>
           )}
@@ -527,7 +527,14 @@ export default function ProjectDetail() {
                 return (
                   <li key={sk.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/60">
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-mono text-sm font-medium">{sk.name}</p>
+                      <div className="flex items-baseline gap-2">
+                        <p className="truncate font-mono text-sm font-medium">{sk.name}</p>
+                        {sk.fileCount > 1 && (
+                          <span className="shrink-0 text-xs text-muted-foreground">
+                            {sk.fileCount} 个文件
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
                         {sk.description}
                       </p>
@@ -554,7 +561,7 @@ export default function ProjectDetail() {
                             <AlertDialogHeader>
                               <AlertDialogTitle>删除技能</AlertDialogTitle>
                               <AlertDialogDescription>
-                                确定删除技能「{sk.name}」？之后的生成将不再加载它。
+                                确定删除技能「{sk.name}」？其附带文件也会一并删除，之后的生成将不再加载它。
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

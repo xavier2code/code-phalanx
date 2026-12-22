@@ -1,9 +1,14 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { LIMITS } from "@phalanx/shared";
+import { LIMITS, SKILL_MANIFEST_FILENAME, normalizeSkillBundle } from "@phalanx/shared";
 import { CircleCheck, CircleX, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
-import { apiUpload, errorMessage } from "@/lib/api";
+import {
+  apiUpload,
+  apiUploadBundle,
+  errorMessage,
+  type UploadBundleEntry,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 interface UploadItem {
@@ -15,24 +20,92 @@ interface UploadItem {
   retryable?: boolean;
 }
 
+type UploadPayload =
+  | { kind: "single"; file: File }
+  | { kind: "bundle"; entries: UploadBundleEntry[] };
+
 interface SkillUploaderProps {
   projectId: string;
   /** 项目已归档时为只读，不显示上传区 */
   disabled?: boolean;
 }
 
-const MAX_KB = Math.round(LIMITS.maxSkillBytes / 1024);
 const DONE_LINGER_MS = 1800;
 
-/** 技能上传区：点击 / 拖拽多选 .md，逐个排队上传并显示进度；失败可重试或移除。 */
+function formatLimit(bytes: number): string {
+  if (bytes >= 1024 * 1024) return `${Math.round(bytes / (1024 * 1024))}MB`;
+  return `${Math.round(bytes / 1024)}KB`;
+}
+
+function newItemId(): string {
+  return `sk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function validateSingleFile(file: File): string | undefined {
+  const lower = file.name.toLowerCase();
+  if (lower.endsWith(".md")) {
+    if (file.size === 0) return "文件内容为空";
+    if (file.size > LIMITS.maxSkillBytes) return `SKILL.md 不能超过 ${formatLimit(LIMITS.maxSkillBytes)}`;
+    return undefined;
+  }
+  if (lower.endsWith(".zip")) {
+    if (file.size === 0) return "压缩包内容为空";
+    if (file.size > LIMITS.maxSkillArchiveBytes) {
+      return `压缩包不能超过 ${formatLimit(LIMITS.maxSkillArchiveBytes)}`;
+    }
+    return undefined;
+  }
+  return "只支持 .md（单个 SKILL.md）或 .zip（技能包）";
+}
+
+/** 文件夹上传前的即时校验：路径 / 根 SKILL.md / 数量 / 大小；通过后按规范化路径顺序发给服务端 */
+function validateFolder(
+  raw: Array<{ file: File; path: string }>,
+): { payload: UploadPayload; error?: never } | { payload?: never; error: string } {
+  const normalized = normalizeSkillBundle(raw.map((e) => ({ path: e.path, data: e.file })));
+  if (!normalized.ok) return { error: normalized.error };
+  const files = normalized.files;
+  if (files.length > LIMITS.maxSkillFiles) {
+    return { error: `技能文件夹最多 ${LIMITS.maxSkillFiles} 个文件（含 SKILL.md）` };
+  }
+  let total = 0;
+  for (const entry of files) {
+    total += entry.data.size;
+    if (entry.path === SKILL_MANIFEST_FILENAME) {
+      if (entry.data.size === 0) return { error: "SKILL.md 内容为空" };
+      if (entry.data.size > LIMITS.maxSkillBytes) {
+        return { error: `SKILL.md 不能超过 ${formatLimit(LIMITS.maxSkillBytes)}` };
+      }
+      continue;
+    }
+    if (entry.data.size === 0) return { error: `文件「${entry.path}」内容为空` };
+    if (entry.data.size > LIMITS.maxSkillFileBytes) {
+      return {
+        error: `文件「${entry.path}」超过 ${formatLimit(LIMITS.maxSkillFileBytes)} 限制`,
+      };
+    }
+  }
+  if (total > LIMITS.maxSkillBundleBytes) {
+    return { error: `技能文件夹总大小不能超过 ${formatLimit(LIMITS.maxSkillBundleBytes)}` };
+  }
+  return {
+    payload: {
+      kind: "bundle",
+      entries: files.map((f) => ({ file: f.data, path: f.path })),
+    },
+  };
+}
+
+/** 技能上传区：支持 .md / .zip / 整个文件夹，排队上传并显示进度；失败可重试或移除。 */
 export function SkillUploader({ projectId, disabled = false }: SkillUploaderProps) {
   const qc = useQueryClient();
   const [items, setItems] = useState<UploadItem[]>([]);
   const [dragOver, setDragOver] = useState(false);
   const itemsRef = useRef<UploadItem[]>([]);
-  const filesRef = useRef(new Map<string, File>());
+  const payloadsRef = useRef(new Map<string, UploadPayload>());
   const timersRef = useRef<Set<number>>(new Set());
   const processingRef = useRef(false);
+  const folderInputRef = useRef<HTMLInputElement | null>(null);
 
   const commit = (next: UploadItem[]) => {
     itemsRef.current = next;
@@ -53,7 +126,7 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
 
   // 切换到另一个项目时清空队列展示；旧项目在途的上传仍会按闭包里的 projectId 完成并刷新旧项目缓存
   useEffect(() => {
-    filesRef.current.clear();
+    payloadsRef.current.clear();
     itemsRef.current = [];
     setItems([]);
     setDragOver(false);
@@ -68,17 +141,24 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
       for (;;) {
         const next = itemsRef.current.find((it) => it.status === "queued");
         if (!next) break;
-        const file = filesRef.current.get(next.id);
-        if (!file) {
+        const payload = payloadsRef.current.get(next.id);
+        if (!payload) {
           patchItem(next.id, { status: "error", error: "文件已失效，请重新选择", retryable: false });
           continue;
         }
         patchItem(next.id, { status: "uploading", progress: 0 });
         try {
-          await apiUpload<{ skill: unknown }>(`/api/projects/${projectId}/skills`, file, {
-            onProgress: (progress) => patchItem(next.id, { progress }),
-          });
-          filesRef.current.delete(next.id);
+          const onProgress = (progress: number) => patchItem(next.id, { progress });
+          if (payload.kind === "single") {
+            await apiUpload<{ skill: unknown }>(`/api/projects/${projectId}/skills`, payload.file, {
+              onProgress,
+            });
+          } else {
+            await apiUploadBundle<{ skill: unknown }>(`/api/projects/${projectId}/skills`, payload.entries, {
+              onProgress,
+            });
+          }
+          payloadsRef.current.delete(next.id);
           patchItem(next.id, { status: "done", progress: 100 });
           void qc.invalidateQueries({ queryKey: ["skills", projectId] });
           void qc.invalidateQueries({ queryKey: ["project", projectId] });
@@ -97,16 +177,13 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
     }
   };
 
-  const enqueue = (fileList: FileList | File[]) => {
+  const enqueueFiles = (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
     if (files.length === 0) return;
     const next: UploadItem[] = files.map((f) => {
-      const id = `sk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
-      let error: string | undefined;
-      if (!f.name.toLowerCase().endsWith(".md")) error = "只支持 .md 文件（SKILL.md 格式）";
-      else if (f.size === 0) error = "文件内容为空";
-      else if (f.size > LIMITS.maxSkillBytes) error = `超过 ${MAX_KB}KB 限制`;
-      if (!error) filesRef.current.set(id, f);
+      const id = newItemId();
+      const error = validateSingleFile(f);
+      if (!error) payloadsRef.current.set(id, { kind: "single", file: f });
       return {
         id,
         name: f.name,
@@ -120,14 +197,44 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
     void processQueue();
   };
 
+  const enqueueFolder = (fileList: FileList | File[]) => {
+    const raw = Array.from(fileList)
+      .map((file) => ({ file, path: file.webkitRelativePath || file.name }))
+      .filter((e) => e.path.length > 0);
+    if (raw.length === 0) return;
+    const folderLabel = `${raw[0]!.path.split("/")[0] || raw[0]!.file.name}/`;
+    const id = newItemId();
+    const checked = validateFolder(raw);
+    if (!checked.payload) {
+      commit([
+        ...itemsRef.current,
+        {
+          id,
+          name: folderLabel,
+          status: "error",
+          progress: 0,
+          error: checked.error,
+          retryable: false,
+        },
+      ]);
+      return;
+    }
+    payloadsRef.current.set(id, checked.payload);
+    commit([
+      ...itemsRef.current,
+      { id, name: folderLabel, status: "queued", progress: 0, retryable: true },
+    ]);
+    void processQueue();
+  };
+
   const retryItem = (id: string) => {
-    if (!filesRef.current.has(id)) return;
+    if (!payloadsRef.current.has(id)) return;
     patchItem(id, { status: "queued", progress: 0, error: undefined });
     void processQueue();
   };
 
   const removeItem = (id: string) => {
-    filesRef.current.delete(id);
+    payloadsRef.current.delete(id);
     commit(itemsRef.current.filter((it) => it.id !== id));
   };
 
@@ -148,7 +255,7 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
     e.preventDefault();
     e.stopPropagation();
     setDragOver(false);
-    if (e.dataTransfer.files.length > 0) enqueue(e.dataTransfer.files);
+    if (e.dataTransfer.files.length > 0) enqueueFiles(e.dataTransfer.files);
   };
 
   if (disabled) {
@@ -176,25 +283,59 @@ export function SkillUploader({ projectId, disabled = false }: SkillUploaderProp
           dragOver && "border-primary bg-primary/5",
         )}
       >
-        <span className="text-sm font-medium">点击选择，或把技能文件拖到这里上传</span>
+        <span className="text-sm font-medium">点击选择，或把 SKILL.md / 技能包拖到这里上传</span>
         <span className="text-xs text-muted-foreground">
-          SKILL.md 格式的 .md 文件（开头 --- 内含 name 与 description），单个不超过 {MAX_KB}KB，最多{" "}
-          {LIMITS.maxSkillsPerProject} 个
+          支持单个 SKILL.md（.md）或技能包（.zip），每个项目最多 {LIMITS.maxSkillsPerProject} 个
+        </span>
+        <span className="text-xs text-muted-foreground">
+          SKILL.md ≤ {formatLimit(LIMITS.maxSkillBytes)}；技能包总计 ≤{" "}
+          {formatLimit(LIMITS.maxSkillBundleBytes)}、单个附带文件 ≤{" "}
+          {formatLimit(LIMITS.maxSkillFileBytes)}、最多 {LIMITS.maxSkillFiles} 个文件
         </span>
         <input
           id={inputId}
           type="file"
           multiple
-          accept=".md,text/markdown"
+          accept=".md,.zip,text/markdown,application/zip"
           className="sr-only"
           onChange={(e) => {
             // 先拷贝：把 input.value 置空会同步清空 FileList
             const files = e.target.files ? Array.from(e.target.files) : [];
             e.target.value = "";
-            if (files.length > 0) enqueue(files);
+            if (files.length > 0) enqueueFiles(files);
           }}
         />
       </label>
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-muted-foreground">
+          含脚本、参考文档或素材的标准技能目录：可直接选择整个文件夹上传，会保留目录结构
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => folderInputRef.current?.click()}
+        >
+          选择技能文件夹
+        </Button>
+        <input
+          ref={(el) => {
+            folderInputRef.current = el;
+            if (el) el.setAttribute("webkitdirectory", "");
+          }}
+          type="file"
+          multiple
+          className="sr-only"
+          tabIndex={-1}
+          aria-hidden="true"
+          onChange={(e) => {
+            const files = e.target.files ? Array.from(e.target.files) : [];
+            e.target.value = "";
+            if (files.length > 0) enqueueFolder(files);
+          }}
+        />
+      </div>
 
       {items.length > 0 && (
         <ul className="space-y-1.5" aria-label="技能上传队列">
