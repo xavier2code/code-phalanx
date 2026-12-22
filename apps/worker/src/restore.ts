@@ -65,15 +65,16 @@ export async function restoreSiteFromVersion(run: RunRow): Promise<{
   try {
     // 2. 从模板播种一份干净的 site/：拿到 node_modules 与构建配置
     await seedSite(run.projectId);
-    // 3. 解压覆盖（一次性容器：断网、只读根、加固 flag；zip 由 worker 自己生成，不含 node_modules/dist）
-    await cp(sourceZip, path.join(tmp, "source.zip"));
+    // 3. 解压覆盖（一次性容器：断网、只读根、加固 flag）。
+    //    source.zip 以独立只读 bind mount 挂进来：解压容器对源码包只有读权限
     await runOneShot({
       projectId: run.projectId,
       containerWorkdir: "/workspace/site",
-      command: ["sh", "-lc", "unzip -oq /workspace/.pi-run/restore/source.zip -d /workspace/site"],
+      command: ["sh", "-lc", "unzip -oq /restore/source.zip -d /workspace/site"],
       user: "1000:1000",
       memoryMb: 512,
       timeoutMs: 2 * 60 * 1000,
+      readOnlyMounts: [{ host: sourceZip, container: "/restore/source.zip" }],
     });
     await fixOwnership(run.projectId);
 

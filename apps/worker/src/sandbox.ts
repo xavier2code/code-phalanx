@@ -56,7 +56,14 @@ export async function runOneShot(opts: {
   user?: string;
   memoryMb?: number;
   timeoutMs?: number;
+  /** 额外的只读 bind mount（宿主机绝对路径 → 容器内路径），如 restore 的源码包 */
+  readOnlyMounts?: Array<{ host: string; container: string }>;
 }): Promise<{ stdout: string; stderr: string }> {
+  const extraMounts: string[] = [];
+  for (const m of opts.readOnlyMounts ?? []) {
+    // 只读：解压容器对源码包不该有写权限
+    extraMounts.push("-v", `${m.host}:${m.container}:ro`);
+  }
   const args = [
     "run",
     "--rm",
@@ -68,6 +75,7 @@ export async function runOneShot(opts: {
     ...(opts.user ? ["--user", opts.user] : []),
     "-v",
     `${workspaceDir(opts.projectId)}:/workspace`,
+    ...extraMounts,
     "-w",
     opts.containerWorkdir,
     env.RUNNER_IMAGE,

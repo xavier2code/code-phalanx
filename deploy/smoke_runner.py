@@ -85,7 +85,7 @@ def chown_to_runner(ws):
 def mk_ws(name, scenario_settings):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
-    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-run/restore", ".pi-sessions"]:
+    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
         os.makedirs(os.path.join(ws, d))
     with open(os.path.join(ws, "inputs/01-doc.md"), "w") as f:
         f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
@@ -236,10 +236,15 @@ def main():
     # 先用模板构建一次，再用 zipfile 打一个 source.zip（与 publishVersion 同样的排除项），模拟一个历史版本
     ok, err = build_one_shot(ws)
     check(ok, "先构建一次以产出 dist", err)
-    restore_dir = os.path.join(ws, ".pi-run/restore")
+    # 打包到工作区外的临时目录，再以只读 bind mount 挂进容器：
+    # 1) mk_ws 已把整个工作区 chown 给 runner，CI 的非 root 进程不能再往 .pi-run/ 里写；
+    # 2) 与 restore.ts 一致——源码包是受信任产物，解压容器对它只该有读权限
+    restore_dir = os.path.join(ROOT, "restore-src")
+    shutil.rmtree(restore_dir, ignore_errors=True)
     os.makedirs(restore_dir, exist_ok=True)
     site_abs = os.path.join(ws, "site")
-    with zipfile.ZipFile(os.path.join(restore_dir, "source.zip"), "w", zipfile.ZIP_DEFLATED) as zf:
+    source_zip = os.path.join(restore_dir, "source.zip")
+    with zipfile.ZipFile(source_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         for dirpath, dirnames, filenames in os.walk(site_abs):
             dirnames[:] = [d for d in dirnames if d not in ("node_modules", "dist", ".vite")]
             for fn in filenames:
@@ -249,8 +254,9 @@ def main():
     # 清空 site/src，确认解压真的把文件放回来了
     shutil.rmtree(os.path.join(ws, "site/src"), ignore_errors=True)
     r = run(["docker", "run", "--rm", *hardened("oneShot"), "--memory", "512m",
-             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-w", "/workspace/site", IMAGE,
-             "sh", "-lc", "unzip -oq /workspace/.pi-run/restore/source.zip -d /workspace/site"], 120)
+             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-v", f"{source_zip}:/restore/source.zip:ro",
+             "-w", "/workspace/site", IMAGE,
+             "sh", "-lc", "unzip -oq /restore/source.zip -d /workspace/site"], 120)
     check(r.returncode == 0, "unzip 在 --network none --read-only --user 1000 下成功", (r.stdout + r.stderr)[-300:])
     check(os.path.isfile(os.path.join(ws, "site/src/App.tsx")), "source.zip 里的 src/App.tsx 解回来了")
     ok, err = build_one_shot(ws)
