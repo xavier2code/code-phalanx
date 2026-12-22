@@ -27,6 +27,7 @@ export async function memberRoutes(app: FastifyInstance) {
         userId: users.id,
         name: users.name,
         email: users.email,
+        image: users.image,
         role: projectMembers.role,
         invitedBy: projectMembers.invitedBy,
         createdAt: projectMembers.createdAt,

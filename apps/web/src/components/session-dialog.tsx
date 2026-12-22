@@ -65,7 +65,7 @@ export function SessionDialog({ projectId, canEdit, archived, hasActiveRun, hasC
     : archived
       ? "项目已归档，恢复后才能管理会话"
       : !hasCredential
-        ? "请先在「模型与 Key」里配置默认 Key"
+        ? "请先在「设置 → 模型与 Key」里配置默认 Key"
         : active
           ? "已有一项会话操作正在进行"
           : undefined;

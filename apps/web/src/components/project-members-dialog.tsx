@@ -3,6 +3,7 @@ import { Loader2, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
+import { UserAvatar } from "@/components/user-avatar";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -187,12 +188,7 @@ export function ProjectMembersDialog({
                 const roleMeta = projectRoleMeta(m.role);
                 return (
                   <li key={m.userId} className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0">
-                    <span
-                      className="flex size-8 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-medium text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      {m.name.slice(0, 1).toUpperCase()}
-                    </span>
+                    <UserAvatar name={m.name} image={m.image} size="sm" />
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
                         <span className="truncate">{m.name}</span>

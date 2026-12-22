@@ -25,7 +25,7 @@ async function credentialFor(user: SessionUser, credentialId?: string) {
         .select()
         .from(providerCredentials)
         .where(and(eq(providerCredentials.userId, user.id), eq(providerCredentials.isDefault, true)));
-  if (!credential) throw new HttpError(400, "no_model_key", "请先在「模型与 Key」里配置并设为默认");
+  if (!credential) throw new HttpError(400, "no_model_key", "请先在「设置 → 模型与 Key」里配置并设为默认");
   if (!credential.defaultModel) throw new HttpError(400, "no_default_model", "默认模型 Key 还没有指定模型");
   return credential;
 }

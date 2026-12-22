@@ -96,9 +96,43 @@ export interface ProjectMember {
   userId: string;
   name: string;
   email: string;
+  image?: string | null;
   role: ProjectRole;
   invitedBy: string | null;
   createdAt: string;
+}
+
+export interface UserProfile {
+  id: string;
+  name: string;
+  email: string;
+  image: string | null;
+  bio: string;
+  role: string;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UserStats {
+  range: { from: string; to: string; timezone: string };
+  year: {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadTokens: number;
+    cacheWriteTokens: number;
+    totalTokens: number;
+    costUsd: number;
+  };
+  /** 近一年单日 Token 消耗最高的一天；没有消耗时为 null */
+  dailyPeak: { date: string; tokens: number } | null;
+  streak: { current: number; todayActive: boolean; lastActiveDate: string | null };
+  totalActiveDays: number;
+}
+
+export interface UserProfilePayload {
+  profile: UserProfile;
+  stats: UserStats;
 }
 
 export interface DlpHit {

@@ -25,6 +25,7 @@ export const auth = betterAuth({
     additionalFields: {
       role: { type: "string", defaultValue: "member", input: false },
       status: { type: "string", defaultValue: "active", input: false },
+      bio: { type: "string", defaultValue: "", input: false },
     },
   },
 });
@@ -33,6 +34,8 @@ export interface SessionUser {
   id: string;
   email: string;
   name: string;
+  image: string | null;
+  bio: string;
   role: "member" | "admin";
   status: string;
 }

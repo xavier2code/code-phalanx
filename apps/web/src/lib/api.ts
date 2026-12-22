@@ -119,6 +119,9 @@ export interface SessionUser {
   id: string;
   email: string;
   name: string;
+  /** 头像地址（带版本号 query，由 /api/settings/avatar 管理）；未设置为 null */
+  image: string | null;
+  bio: string;
   role: "member" | "admin";
   status: string;
 }

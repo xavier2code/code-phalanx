@@ -14,6 +14,7 @@ import { ActiveRunsIndicator } from "@/components/active-runs";
 import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { UserAvatar } from "@/components/user-avatar";
 import { Button } from "@/components/ui/button";
 import { fetchSession, signOut } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
@@ -110,7 +111,7 @@ function Layout() {
               项目
             </NavLink>
             <NavLink to="/settings" className={linkClass}>
-              模型与 Key
+              设置
             </NavLink>
             <NavLink to="/skills" className={linkClass}>
               平台技能
@@ -128,12 +129,21 @@ function Layout() {
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
             <ActiveRunsIndicator />
-            <div className="hidden min-w-0 text-right sm:block">
-              <div className="truncate text-xs leading-tight font-medium">{user?.name}</div>
-              <div className="truncate text-[11px] leading-tight text-muted-foreground">
-                {user?.email}
-              </div>
-            </div>
+            <NavLink
+              to="/settings"
+              title="个人设置"
+              className="flex min-w-0 items-center gap-2 rounded-md px-1 py-1 transition-colors hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
+              <span className="hidden min-w-0 text-right sm:block">
+                <span className="block truncate text-xs leading-tight font-medium">
+                  {user?.name}
+                </span>
+                <span className="block truncate text-[11px] leading-tight text-muted-foreground">
+                  {user?.email}
+                </span>
+              </span>
+            </NavLink>
             <ThemeToggle />
             <Button
               variant="ghost"

@@ -35,10 +35,22 @@ export const users = pgTable("users", {
   email: text("email").notNull().unique(),
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
+  bio: text("bio").notNull().default(""),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+});
+
+// 头像二进制独立存表，不随 session / 用户列表查询带出；users.image 保存带版本号的地址
+export const userAvatars = pgTable("user_avatars", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  mimeType: text("mime_type").notNull(),
+  data: bytea("data").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
 export const sessions = pgTable(

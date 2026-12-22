@@ -4,6 +4,7 @@ import { CircleCheck, CircleX, Loader2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
+import { ProfileSettingsPanel } from "@/components/profile-settings";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,7 +36,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { Credential } from "@/lib/types";
 
@@ -49,6 +52,8 @@ const THINKING_DEFAULT = "__model_default__";
 
 export default function Settings() {
   const qc = useQueryClient();
+  const [tabParam, setTabParam] = useUrlState("tab", "profile");
+  const tab: "profile" | "keys" = tabParam === "keys" ? "keys" : "profile";
 
   const providers = useQuery({
     queryKey: ["providers"],
@@ -56,10 +61,12 @@ export default function Settings() {
       apiFetch<{ providers: ProviderPreset[]; allowCustomBaseUrl: boolean }>(
         "/api/settings/providers",
       ),
+    enabled: tab === "keys",
   });
   const credentials = useQuery({
     queryKey: ["credentials"],
     queryFn: () => apiFetch<{ credentials: Credential[] }>("/api/settings/credentials"),
+    enabled: tab === "keys",
   });
 
   const [provider, setProvider] = useState("anthropic");
@@ -212,15 +219,39 @@ export default function Settings() {
   return (
     <div className="space-y-5">
       <PageHeader
-        title="模型与 Key"
-        description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
+        title="设置"
+        description={
+          tab === "keys"
+            ? "平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
+            : "管理头像、昵称与个人简介，查看近一年的 Token 消耗与活跃情况。"
+        }
         actions={
-          <Button size="sm" onClick={() => { resetCreate(); setCreateOpen(true); }} rolling>
-            添加 Key
-          </Button>
+          tab === "keys" ? (
+            <Button size="sm" onClick={() => { resetCreate(); setCreateOpen(true); }} rolling>
+              添加 Key
+            </Button>
+          ) : undefined
         }
       />
 
+      <SegmentedTabs
+        ariaLabel="设置分区"
+        value={tab}
+        onChange={(value) => setTabParam(value === "keys" ? "keys" : "")}
+        items={[
+          { value: "profile", label: "个人资料" },
+          { value: "keys", label: "模型与 Key" },
+        ]}
+      />
+
+      {tab === "profile" && (
+        <div className="tab-panel">
+          <ProfileSettingsPanel />
+        </div>
+      )}
+
+      {tab === "keys" && (
+      <div className="tab-panel space-y-5">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">已配置的 Key</CardTitle>
@@ -535,6 +566,8 @@ export default function Settings() {
           </form>
         </DialogContent>
       </Dialog>
+      </div>
+      )}
     </div>
   );
 }
