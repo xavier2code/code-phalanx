@@ -133,8 +133,15 @@ export async function fetchSession(): Promise<{ user: SessionUser } | null> {
   return data?.user ? { user: data.user } : null;
 }
 
-export async function signInWithPassword(email: string, password: string): Promise<void> {
-  await apiFetch("/api/auth/sign-in/email", { method: "POST", json: { email, password } });
+export async function signInWithPassword(
+  email: string,
+  password: string,
+  rememberMe = true,
+): Promise<void> {
+  await apiFetch("/api/auth/sign-in/email", {
+    method: "POST",
+    json: { email, password, rememberMe },
+  });
 }
 
 export async function signOut(): Promise<void> {

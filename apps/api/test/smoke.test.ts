@@ -1743,3 +1743,50 @@ test("API smoke：个人资料、头像上传与个人活跃用量统计", async
   assert.equal(otherStats.streak.lastActiveDate, yesterdayKey);
   assert.equal(otherStats.totalActiveDays, 2);
 });
+
+test("API smoke：登录「记住我」——勾选持久 cookie，未勾选浏览器会话 cookie", async () => {
+  const code = `smoke-remember-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await db.execute(
+    sql`insert into invites (code, note, expires_at) values (${code}, 'smoke', now() + interval '1 day')`,
+  );
+  const email = `remember-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.invalid`;
+  const password = "smoke-test-password-123";
+  const reg = await app.inject({
+    method: "POST",
+    url: "/api/register",
+    payload: { name: "Remember", email, password, inviteCode: code },
+    headers: { origin: APP },
+  });
+  assert.equal(reg.statusCode, 201, `register ${reg.statusCode}: ${reg.body}`);
+
+  const cookiesOf = (res: LightMyRequestResponse): string[] => {
+    const raw = res.headers["set-cookie"];
+    return Array.isArray(raw) ? raw : raw ? [raw] : [];
+  };
+  const signIn = (rememberMe: boolean) =>
+    app.inject({
+      method: "POST",
+      url: "/api/auth/sign-in/email",
+      payload: { email, password, rememberMe },
+      headers: { origin: APP },
+    });
+
+  const remembered = await signIn(true);
+  assert.equal(remembered.statusCode, 200, remembered.body);
+  const rememberedCookies = cookiesOf(remembered);
+  const rememberedSession = rememberedCookies.find((c) => c.includes("session_token"));
+  assert.ok(rememberedSession, `缺少会话 cookie: ${JSON.stringify(rememberedCookies)}`);
+  assert.match(rememberedSession, /Max-Age=2592000/i, "记住我应写 30 天持久 cookie");
+  assert.equal(rememberedCookies.some((c) => c.includes("dont_remember")), false);
+
+  const sessionOnly = await signIn(false);
+  assert.equal(sessionOnly.statusCode, 200, sessionOnly.body);
+  const sessionOnlyCookies = cookiesOf(sessionOnly);
+  const sessionOnlySession = sessionOnlyCookies.find((c) => c.includes("session_token"));
+  assert.ok(sessionOnlySession, `缺少会话 cookie: ${JSON.stringify(sessionOnlyCookies)}`);
+  assert.doesNotMatch(sessionOnlySession, /Max-Age=/i, "不记住时应写浏览器会话 cookie");
+  assert.ok(
+    sessionOnlyCookies.some((c) => c.includes("dont_remember")),
+    `缺少 dont_remember cookie: ${JSON.stringify(sessionOnlyCookies)}`,
+  );
+});

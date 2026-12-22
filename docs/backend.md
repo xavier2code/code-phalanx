@@ -58,7 +58,7 @@ erDiagram
 |---|---|---|
 | `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
 | `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
-| `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。 |
+| `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。`session.expiresIn = 30 天`、`updateAge = 1 天`：勾选「记住我」时写 30 天持久 cookie；未勾选时 better-auth 写浏览器会话 cookie（无 `Max-Age`，服务端 1 天过期）并附带 `dont_remember` cookie。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
 | `verifications` | `identifier`、`value`、`expires_at` | better-auth 预留（邮箱验证等），MVP 未启用。 |
 
@@ -229,7 +229,7 @@ data/
 
 | 方法 & 路径 | 状态 | 说明 |
 |---|---|---|
-| `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管 |
+| `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管。`sign-in/email` 接受 `rememberMe`（默认 `true`）：`true` 种 30 天持久会话 cookie，`false` 种浏览器会话 cookie（服务端 1 天过期） |
 | `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
 | `GET /api/health` | 已实现 | 存活探针 |
 | `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role`；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |

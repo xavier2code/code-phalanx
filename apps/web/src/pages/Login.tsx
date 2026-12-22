@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { errorMessage, signInWithPassword } from "@/lib/api";
@@ -16,9 +17,10 @@ export default function Login() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [remember, setRemember] = useState(true);
 
   const login = useMutation({
-    mutationFn: () => signInWithPassword(email, password),
+    mutationFn: () => signInWithPassword(email, password, remember),
     onSuccess: async () => {
       await qc.invalidateQueries({ queryKey: ["session"] });
       navigate(from, { replace: true });
@@ -31,7 +33,7 @@ export default function Login() {
   };
 
   return (
-    <AuthShell title="登录 Code Phalanx" description="用邀请注册的邮箱和密码登录">
+    <AuthShell title="登录">
       <form onSubmit={onSubmit} className="space-y-4">
         <div className="space-y-1.5">
           <Label htmlFor="email">邮箱</Label>
@@ -55,6 +57,19 @@ export default function Login() {
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
+        </div>
+        <div className="flex items-center gap-2">
+          <Checkbox
+            id="remember"
+            checked={remember}
+            onCheckedChange={(checked) => setRemember(checked === true)}
+          />
+          <Label
+            htmlFor="remember"
+            className="cursor-pointer text-sm font-normal text-muted-foreground"
+          >
+            记住我
+          </Label>
         </div>
         {login.isError && (
           <p role="alert" className="text-sm text-destructive">

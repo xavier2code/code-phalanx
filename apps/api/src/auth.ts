@@ -21,6 +21,11 @@ export const auth = betterAuth({
     enabled: true,
     minPasswordLength: 10,
   },
+  session: {
+    // 勾选「记住我」时 cookie 持久 30 天；未勾选则由 better-auth 写浏览器会话 cookie（服务端 1 天过期）
+    expiresIn: 60 * 60 * 24 * 30,
+    updateAge: 60 * 60 * 24,
+  },
   user: {
     additionalFields: {
       role: { type: "string", defaultValue: "member", input: false },
