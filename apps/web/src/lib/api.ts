@@ -35,10 +35,15 @@ export async function apiFetch<T>(
   return data as T;
 }
 
-/** 单文件上传（multipart 字段名 file）。用 XHR 而非 fetch 以拿到上传进度百分比。 */
-export function apiUpload<T>(
+export interface UploadBundleEntry {
+  file: File;
+  /** 相对路径（保留顶层文件夹名，由服务端统一规范化/剥离） */
+  path: string;
+}
+
+function xhrUpload<T>(
   path: string,
-  file: File,
+  form: FormData,
   opts?: { onProgress?: (percent: number) => void },
 ): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -75,10 +80,34 @@ export function apiUpload<T>(
     };
     xhr.onerror = () => reject(new ApiError(0, "network_error", "网络异常，上传失败，请重试"));
     xhr.onabort = () => reject(new ApiError(0, "aborted", "上传已取消"));
-    const form = new FormData();
-    form.append("file", file);
     xhr.send(form);
   });
+}
+
+/** 单文件上传（multipart 字段名 file）。用 XHR 而非 fetch 以拿到上传进度百分比。 */
+export function apiUpload<T>(
+  path: string,
+  file: File,
+  opts?: { onProgress?: (percent: number) => void },
+): Promise<T> {
+  const form = new FormData();
+  form.append("file", file);
+  return xhrUpload<T>(path, form, opts);
+}
+
+/** 多文件上传（multipart 字段 files + paths JSON 数组，顺序对应）；用于整个技能文件夹。 */
+export function apiUploadBundle<T>(
+  path: string,
+  entries: UploadBundleEntry[],
+  opts?: { onProgress?: (percent: number) => void },
+): Promise<T> {
+  const form = new FormData();
+  form.append("paths", JSON.stringify(entries.map((e) => e.path)));
+  for (const entry of entries) {
+    const filename = entry.path.split("/").pop() || entry.file.name;
+    form.append("files", entry.file, filename);
+  }
+  return xhrUpload<T>(path, form, opts);
 }
 
 export function errorMessage(err: unknown): string {

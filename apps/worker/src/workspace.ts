@@ -13,15 +13,18 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { decryptSecret } from "@phalanx/shared/crypto";
+import { SKILL_MANIFEST_FILENAME, inspectSkillEntryPath, isValidSkillName } from "@phalanx/shared";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
   agentDir,
   artifactsDir,
   inputsDir,
+  platformSkillsDir,
   runTmpDir,
   sessionsDir,
   siteDir,
+  skillsDir,
   storageDir,
   workspaceDir,
 } from "./paths";
@@ -36,16 +39,25 @@ export interface RunRow {
   prompt: string;
   materialIds: string[];
   agentSessionId: string;
-  parentRunId: string | null;
-  parentEntryId: string | null;
-  startEntryId: string | null;
-  endEntryId: string | null;
-  baseVersionId: string | null;
-  provider: string;
-  model: string;
+  /** Pi 分支字段对 generate 可选；main 的 restore/session 操作不经过对话树。 */
+  parentRunId?: string | null;
+  parentEntryId?: string | null;
+  startEntryId?: string | null;
+  endEntryId?: string | null;
+  baseVersionId?: string | null;
+  /** restore 运行不调模型，这两项为 null */
+  provider: string | null;
+  model: string | null;
   thinkingLevel: string | null;
   credentialId: string | null;
+  /** generate = 调模型生成；restore = 重放历史版本源码并重新发布 */
+  kind: "generate" | "restore";
+  /** restore 运行的来源版本 id */
+  restoreFromVersionId: string | null;
 }
+
+/** generate 运行：provider / model 由 API 写入，非空 */
+export type GenerateRunRow = RunRow & { provider: string; model: string };
 
 export interface CredentialRow {
   id: string;
@@ -62,6 +74,18 @@ export interface MaterialForRun {
   mdKey: string;
 }
 
+export interface SkillFileForRun {
+  /** 技能目录内的相对路径（不含根目录 SKILL.md） */
+  path: string;
+  data: Buffer;
+}
+
+export interface SkillForRun {
+  name: string;
+  content: string;
+  files: SkillFileForRun[];
+}
+
 async function exists(target: string): Promise<boolean> {
   try {
     await access(target);
@@ -73,6 +97,8 @@ async function exists(target: string): Promise<boolean> {
 
 export async function prepareProjectWorkspace(projectId: string): Promise<void> {
   await mkdir(inputsDir(projectId), { recursive: true });
+  await mkdir(skillsDir(projectId), { recursive: true });
+  await mkdir(platformSkillsDir(projectId), { recursive: true });
   await mkdir(sessionsDir(projectId), { recursive: true });
   await mkdir(siteDir(projectId), { recursive: true });
   await mkdir(artifactsDir(projectId), { recursive: true });
@@ -101,10 +127,59 @@ export async function syncInputs(projectId: string, materials: MaterialForRun[])
   }
 }
 
-export async function writeAgentDir(run: RunRow, credential: CredentialRow): Promise<void> {
+/**
+ * 把项目自定义技能写成 `<workspace>/skills/<name>/` 整棵目录（SKILL.md + 附带文件），
+ * 交给 pi 的 --skill 整目录加载。每轮整体重建，避免已删除或改名的文件残留；
+ * name 与文件相对路径已在 API 校验，这里写入前再防一次路径穿越。
+ */
+async function writeSkillTree(dir: string, skills: SkillForRun[], scope: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const skill of skills) {
+    if (!isValidSkillName(skill.name)) {
+      throw new Error(`${scope}技能名称不合法：${skill.name}`);
+    }
+    const skillDir = path.join(dir, skill.name);
+    const skillRoot = path.resolve(skillDir);
+    await mkdir(skillDir, { recursive: true });
+    await writeFile(path.join(skillDir, SKILL_MANIFEST_FILENAME), skill.content);
+    for (const file of skill.files) {
+      const checked = inspectSkillEntryPath(file.path);
+      const base = file.path.split("/").pop()?.toLowerCase() ?? "";
+      if (
+        checked.kind !== "file" ||
+        checked.path !== file.path ||
+        base === SKILL_MANIFEST_FILENAME.toLowerCase()
+      ) {
+        throw new Error(`${scope}技能「${skill.name}」包含不合法的文件路径：${file.path}`);
+      }
+      const target = path.resolve(skillRoot, ...file.path.split("/"));
+      if (!target.startsWith(`${skillRoot}${path.sep}`)) {
+        throw new Error(`${scope}技能「${skill.name}」的文件路径越界：${file.path}`);
+      }
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.data);
+    }
+  }
+}
+
+/** 项目技能每轮整体重建，避免已删除或改名的文件残留。 */
+export async function syncSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
+  await writeSkillTree(skillsDir(projectId), skills, "项目");
+}
+
+/** 平台技能写入各项目独立目录；与项目技能分目录传给 pi，内置 > 平台 > 项目。 */
+export async function syncPlatformSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
+  await writeSkillTree(platformSkillsDir(projectId), skills, "平台");
+}
+
+export async function writeAgentDir(
+  run: GenerateRunRow,
+  credential: CredentialRow,
+): Promise<void> {
   const dir = agentDir(run.projectId);
   await rm(dir, { recursive: true, force: true });
-  await mkdir(path.join(dir, "skills", "build-site"), { recursive: true });
+  await mkdir(dir, { recursive: true });
 
   const apiKey = decryptSecret(credential.apiKeyEnc, env.CREDENTIALS_ENC_KEY);
 
@@ -160,10 +235,6 @@ export async function writeAgentDir(run: RunRow, credential: CredentialRow): Pro
     path.join(env.RUNNER_ASSETS_DIR, "resources", "APPEND_SYSTEM.md"),
     path.join(dir, "APPEND_SYSTEM.md"),
   );
-  await cp(
-    path.join(env.RUNNER_ASSETS_DIR, "resources", "skills", "build-site", "SKILL.md"),
-    path.join(dir, "skills", "build-site", "SKILL.md"),
-  );
 }
 
 export async function chownRecursive(target: string): Promise<void> {
@@ -181,6 +252,7 @@ export async function chownRecursive(target: string): Promise<void> {
  * 只把 worker（root）本轮新建的目录交给 runner 用户：
  * - 工作区根：只 chown 这一层，不递归
  * - inputs/：syncInputs 每轮 rm 后重建
+ * - skills/ 与 platform-skills/：每轮 rm 后重建（agent 只读）
  * - .pi-sessions/：pi（uid 1000）要在里面建会话子目录
  * - .pi-run/：writeAgentDir 每轮重建，pi 要往 agent 目录写 models-store.json 等
  * site/ 在 seedSite 时已整体交给 1000，之后由 agent 自己写；再递归它要遍历数万个
@@ -188,7 +260,7 @@ export async function chownRecursive(target: string): Promise<void> {
  */
 export async function fixOwnership(projectId: string): Promise<void> {
   await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
-  for (const dir of [inputsDir(projectId), sessionsDir(projectId), artifactsDir(projectId), runTmpDir(projectId)]) {
+  for (const dir of [inputsDir(projectId), skillsDir(projectId), platformSkillsDir(projectId), sessionsDir(projectId), artifactsDir(projectId), runTmpDir(projectId)]) {
     try {
       await chownRecursive(dir);
     } catch (err) {

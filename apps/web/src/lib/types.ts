@@ -1,5 +1,9 @@
 import type { RunFile, RunSessionEntry } from "@phalanx/shared";
 
+export type ProjectRole = "owner" | "editor" | "viewer";
+/** admin 对任意项目拥有全部权限，但不是项目成员角色 */
+export type ProjectAccessRole = ProjectRole | "admin";
+
 export interface Project {
   id: string;
   ownerId: string;
@@ -10,8 +14,94 @@ export interface Project {
   currentVersionId: string | null;
   workspaceVersionId: string | null;
   archivedAt: string | null;
+  sessionStats?: SessionStats | null;
+  sessionStatsUpdatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface SessionStats {
+  sessionId: string | null;
+  userMessages: number;
+  assistantMessages: number;
+  toolCalls: number;
+  totalMessages: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+  cost: number;
+  contextUsage: { tokens: number | null; contextWindow: number | null; percent: number | null } | null;
+  lastCompaction?: { tokensBefore: number; estimatedTokensAfter: number };
+  contextEstimated?: boolean;
+}
+
+export interface SessionOperation {
+  id: string;
+  kind: "compact" | "reset";
+  status: "queued" | "running" | "succeeded" | "failed";
+  result?: { stats?: SessionStats } | null;
+  error: string | null;
+  costUsd: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface PromptTemplate {
+  id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSkillFile {
+  /** 技能目录内的相对路径（不含根目录 SKILL.md） */
+  path: string;
+  sizeBytes: number;
+}
+
+export interface ProjectSkill {
+  id: string;
+  /** frontmatter 里的 name（唯一，也是 /workspace/skills/<name>/ 的目录名） */
+  name: string;
+  description: string;
+  /** 技能目录文件总数（含根目录 SKILL.md） */
+  fileCount: number;
+  uploadedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectSkillDetail extends ProjectSkill {
+  /** SKILL.md 全文（仅单个技能详情接口返回；列表不回传正文） */
+  content: string;
+  /** 除 SKILL.md 外的附带文件清单（仅路径与大小，不含内容） */
+  files: ProjectSkillFile[];
+}
+
+export interface BuiltinSkill {
+  id: string;
+  name: string;
+  description: string;
+  content: string;
+  files: ProjectSkillFile[];
+  fileCount: number;
+  builtin: true;
+  updatedAt: null;
+}
+
+export interface ProjectWithRole extends Project {
+  /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */
+  role: ProjectAccessRole;
+}
+
+export interface ProjectMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: ProjectRole;
+  invitedBy: string | null;
+  createdAt: string;
 }
 
 export interface DlpHit {
@@ -38,8 +128,14 @@ export interface Run {
   projectId: string;
   status: string;
   prompt: string;
-  provider: string;
-  model: string;
+  /** 本次运行勾选的材料；「重试 / 以此为基础再改」回填创作区用 */
+  materialIds?: string[];
+  /** generate = 调模型生成（默认）；restore = 把历史版本源码放回工作区并重新发布，不调模型 */
+  kind?: "generate" | "restore";
+  /** 非空 = 这是一次「从历史版本恢复」的运行 */
+  restoreFromVersionId?: string | null;
+  provider: string | null;
+  model: string | null;
   errorCode: string | null;
   errorMessage: string | null;
   versionId: string | null;
@@ -52,6 +148,10 @@ export interface Run {
   outputTokens: number;
   costUsd: string;
   durationMs: number | null;
+  /** 本轮运行发生过上下文压缩（早期内容被整理成摘要） */
+  compacted?: boolean;
+  /** 发起人姓名（GET /api/projects/:id/runs 附带） */
+  userName?: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -68,6 +168,10 @@ export interface Version {
   sourceKey: string;
   fileCount: number;
   totalBytes: number;
+  /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'） */
+  restoredFromVersionId?: string | null;
+  /** 生成者姓名（GET /api/projects/:id/versions 附带） */
+  createdByName?: string | null;
   createdAt: string;
 }
 
@@ -76,6 +180,26 @@ export interface RunDetails {
   entries: RunSessionEntry[];
   files: RunFile[];
   finalResponse: string | null;
+}
+
+export interface ProjectShare {
+  id: string;
+  projectId: string;
+  versionId: string;
+  versionNo?: number;
+  url: string;
+  hasPassword: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  visitCount: number;
+  lastVisitedAt: string | null;
+  createdAt: string;
+  status: "active" | "expired" | "revoked";
+}
+
+export interface ShareVisitDay {
+  day: string;
+  visits: number;
 }
 
 export interface Credential {
@@ -167,4 +291,29 @@ export interface AdminUsage {
   summary: UsageSummary;
   byUser: UsageUserRow[];
   byDay: UsageDayRow[];
+}
+
+export interface SystemResources {
+  collectedAt: string;
+  uptimeSec: number;
+  cpu: {
+    cores: number;
+    usagePercent: number | null;
+    loadAvg: [number, number, number];
+  };
+  memory: {
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usagePercent: number | null;
+    swapTotalBytes: number;
+    swapUsedBytes: number;
+    swapUsagePercent: number | null;
+  };
+  disk: {
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usagePercent: number | null;
+  } | null;
 }

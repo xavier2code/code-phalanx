@@ -1,16 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { THINKING_LEVELS, type ProviderPreset } from "@phalanx/shared";
-import {
-  CircleCheck,
-  CircleX,
-  KeyRound,
-  Loader2,
-  PlugZap,
-  Plus,
-  Save,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { CircleCheck, CircleX, Loader2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -74,6 +64,8 @@ export default function Settings() {
 
   const [provider, setProvider] = useState("anthropic");
   const [createOpen, setCreateOpen] = useState(false);
+  const [createStep, setCreateStep] = useState<"credentials" | "model">("credentials");
+  const [modelSource, setModelSource] = useState<"live" | "catalog" | null>(null);
   const [modelOptions, setModelOptions] = useState<string[]>([]);
   const [modelsWarning, setModelsWarning] = useState<string | null>(null);
   const [label, setLabel] = useState("");
@@ -91,10 +83,7 @@ export default function Settings() {
   >({});
 
   const preset = providers.data?.providers.find((p) => p.id === provider);
-  const availableModels =
-    modelOptions.length > 0
-      ? modelOptions
-      : (preset?.catalogModels ?? preset?.suggestedModels ?? []);
+  const availableModels = modelOptions;
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["credentials"] });
 
@@ -117,6 +106,10 @@ export default function Settings() {
       setLabel("");
       setApiKey("");
       setCreateOpen(false);
+      setCreateStep("credentials");
+      setModelOptions([]);
+      setModelSource(null);
+      setModelsWarning(null);
       refresh();
       if (submitActionRef.current === "test") testConnection.mutate(credential.id);
     },
@@ -182,8 +175,10 @@ export default function Settings() {
       ),
     onSuccess: (res) => {
       setModelOptions(res.models);
-      setModelsWarning(res.warning ?? null);
-      if (!res.models.includes(defaultModel)) setDefaultModel(res.models[0] ?? "");
+      setModelSource(res.source);
+      setModelsWarning(res.warning ?? (res.source === "catalog" ? "未能在线验证 Key，以下仅为预置模型目录；请确认模型 ID 可用。" : null));
+      setDefaultModel(res.models[0] ?? "");
+      setCreateStep("model");
     },
     onError: (err) => {
       setModelsWarning(errorMessage(err));
@@ -192,7 +187,23 @@ export default function Settings() {
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (createStep === "credentials") {
+      if (apiKey.trim() && (provider !== "custom" || baseUrl.trim())) fetchModels.mutate();
+      return;
+    }
+    if (!defaultModel.trim()) return;
     create.mutate();
+  };
+
+  const resetCreate = () => {
+    setCreateStep("credentials");
+    setModelOptions([]);
+    setModelSource(null);
+    setModelsWarning(null);
+    setApiKey("");
+    setDefaultModel("");
+    setLabel("");
+    setShowAdvanced(false);
   };
 
   const providerName = (id: string) =>
@@ -204,8 +215,7 @@ export default function Settings() {
         title="模型与 Key"
         description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
         actions={
-          <Button size="sm" onClick={() => setCreateOpen(true)} rolling>
-            <Plus />
+          <Button size="sm" onClick={() => { resetCreate(); setCreateOpen(true); }} rolling>
             添加 Key
           </Button>
         }
@@ -213,10 +223,7 @@ export default function Settings() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
-            已配置的 Key
-          </CardTitle>
+          <CardTitle className="text-base">已配置的 Key</CardTitle>
         </CardHeader>
         <CardContent>
           {credentials.isLoading && (
@@ -285,11 +292,7 @@ export default function Settings() {
                         onClick={() => testConnection.mutate(c.id)}
                         disabled={testing[c.id]}
                       >
-                        {testing[c.id] ? (
-                          <Loader2 className="animate-spin" />
-                        ) : (
-                          <PlugZap />
-                        )}
+                        {testing[c.id] && <Loader2 className="animate-spin" />}
                         {testing[c.id] ? "测试中…" : "测试连接"}
                       </Button>
                       {!c.isDefault && (
@@ -300,7 +303,6 @@ export default function Settings() {
                           onClick={() => setDefault.mutate(c.id)}
                           disabled={setDefault.isPending}
                         >
-                          <Star />
                           设为默认
                         </Button>
                       )}
@@ -313,7 +315,6 @@ export default function Settings() {
                             disabled={remove.isPending}
                             className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           >
-                            <Trash2 />
                             删除
                           </Button>
                         </AlertDialogTrigger>
@@ -330,7 +331,6 @@ export default function Settings() {
                               variant="destructive"
                               onClick={() => remove.mutate(c.id)}
                             >
-                              <Trash2 />
                               删除
                             </AlertDialogAction>
                           </AlertDialogFooter>
@@ -345,7 +345,7 @@ export default function Settings() {
         </CardContent>
       </Card>
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog open={createOpen} onOpenChange={(open) => { setCreateOpen(open); if (!open) resetCreate(); }}>
         <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle>添加模型 Key</DialogTitle>
@@ -354,6 +354,12 @@ export default function Settings() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
+            <div className="flex items-center gap-2 text-xs text-muted-foreground sm:col-span-2">
+              <Badge variant={createStep === "credentials" ? "default" : "outline"}>1. 供应商与 Key</Badge>
+              <span aria-hidden>→</span>
+              <Badge variant={createStep === "model" ? "default" : "outline"}>2. 选择模型</Badge>
+            </div>
+            {createStep === "credentials" && (
             <div className="space-y-1.5">
               <Label htmlFor="provider">模型供应商</Label>
               <Select
@@ -361,9 +367,9 @@ export default function Settings() {
                 onValueChange={(value) => {
                   setProvider(value);
                   setModelOptions([]);
+                  setModelSource(null);
                   setModelsWarning(null);
-                  const next = providers.data?.providers.find((p) => p.id === value);
-                  setDefaultModel(next?.suggestedModels[0] ?? "");
+                  setDefaultModel("");
                 }}
               >
                 <SelectTrigger
@@ -382,7 +388,9 @@ export default function Settings() {
                 </SelectContent>
               </Select>
             </div>
+            )}
 
+            {createStep === "model" && (
             <div className="sm:col-span-2">
               <Button
                 type="button"
@@ -394,8 +402,9 @@ export default function Settings() {
                 {showAdvanced ? "收起高级选项" : "高级选项（备注、思考强度、默认设置）"}
               </Button>
             </div>
+            )}
 
-            {showAdvanced && (
+            {createStep === "model" && showAdvanced && (
               <div className="space-y-1.5">
                 <Label htmlFor="label">备注名称（可选）</Label>
                 <Input
@@ -408,7 +417,7 @@ export default function Settings() {
               </div>
             )}
 
-            {provider === "custom" && (
+            {createStep === "credentials" && provider === "custom" && (
               <>
                 <div className="space-y-1.5">
                   <Label htmlFor="baseUrl">Base URL</Label>
@@ -438,69 +447,32 @@ export default function Settings() {
               </>
             )}
 
+            {createStep === "model" && (
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="defaultModel">默认模型</Label>
               {availableModels.length > 0 ? (
                 <Select value={defaultModel} onValueChange={setDefaultModel}>
-                  <SelectTrigger id="defaultModel" className="w-full">
-                    <SelectValue placeholder="选择模型" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {availableModels.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
+                  <SelectTrigger id="defaultModel" className="w-full"><SelectValue placeholder="选择模型" /></SelectTrigger>
+                  <SelectContent>{availableModels.map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                 </Select>
               ) : (
-                <Input
-                  id="defaultModel"
-                  required
-                  value={defaultModel}
-                  onChange={(e) => setDefaultModel(e.target.value)}
-                  placeholder="自定义端点可手动填写模型 ID"
-                />
+                <Input id="defaultModel" required value={defaultModel} onChange={(e) => setDefaultModel(e.target.value)} placeholder="在线列表为空时，手动填写模型 ID" />
               )}
-              <p className="text-xs text-muted-foreground">
-                内置供应商可直接从目录选择；填写 API Key 后可在下方在线刷新完整列表
-              </p>
+              <p className="text-xs text-muted-foreground">{modelSource === "live" ? `已在线获取 ${availableModels.length} 个模型，Key 尚未保存。` : "列表来自预置目录，未能证明 Key 或模型可用；保存后请测试连接。"}</p>
+              {modelsWarning && <p className="text-xs break-words text-amber-600">{modelsWarning}</p>}
             </div>
+            )}
 
+            {createStep === "credentials" && (
             <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="apiKey">API Key</Label>
-              <div className="flex flex-wrap gap-2">
-                <div className="min-w-0 flex-1">
-                  <Input
-                    id="apiKey"
-                    required
-                    type="password"
-                    autoComplete="off"
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                    placeholder={preset?.keyHint || "粘贴你的 API Key"}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => fetchModels.mutate()}
-                  disabled={
-                    fetchModels.isPending ||
-                    !apiKey.trim() ||
-                    (provider === "custom" && !baseUrl.trim())
-                  }
-                >
-                  {fetchModels.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
-                  {fetchModels.isPending ? "获取中…" : "在线更新模型列表"}
-                </Button>
-              </div>
-              {modelsWarning && (
-                <p className="text-xs break-words text-amber-600">{modelsWarning}</p>
-              )}
+              <Input id="apiKey" required type="password" autoComplete="off" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={preset?.keyHint || "粘贴你的 API Key"} />
+              <p className="text-xs text-muted-foreground">点击「获取模型列表」后才会使用此 Key 请求供应商；此时尚未保存到平台。</p>
+              {modelsWarning && <p className="text-xs break-words text-amber-600">{modelsWarning}</p>}
             </div>
+            )}
 
-            {showAdvanced && (
+            {createStep === "model" && showAdvanced && (
               <div className="space-y-1.5">
                 <Label htmlFor="thinkingLevel">思考强度（可选）</Label>
                 <Select
@@ -524,7 +496,7 @@ export default function Settings() {
               </div>
             )}
 
-            {showAdvanced && (
+            {createStep === "model" && showAdvanced && (
               <div className="flex items-center gap-2 self-end pb-2">
                 <Checkbox
                   id="makeDefault"
@@ -538,28 +510,26 @@ export default function Settings() {
             )}
 
             <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
-              <Button
-                type="submit"
-                disabled={create.isPending}
-                onClick={() => (submitActionRef.current = "test")}
-                rolling
-              >
-                {create.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
-                {create.isPending ? "保存中…" : "保存并测试连接"}
-              </Button>
-              <Button
-                type="submit"
-                variant="outline"
-                disabled={create.isPending}
-                onClick={() => (submitActionRef.current = "save")}
-              >
-                <Save />
-                仅保存
-              </Button>
+              {createStep === "credentials" ? (
+                <>
+                  <Button type="button" onClick={() => fetchModels.mutate()} disabled={fetchModels.isPending || !apiKey.trim() || (provider === "custom" && !baseUrl.trim())} rolling>
+                    {fetchModels.isPending && <Loader2 className="animate-spin" />}
+                    {fetchModels.isPending ? "获取中…" : "获取模型列表"}
+                  </Button>
+                  {fetchModels.isError && <p role="alert" className="text-sm text-destructive">{errorMessage(fetchModels.error)}</p>}
+                </>
+              ) : (
+                <>
+                  <Button type="button" variant="ghost" onClick={() => setCreateStep("credentials")} disabled={create.isPending}>上一步</Button>
+                  <Button type="submit" disabled={create.isPending || !defaultModel.trim()} onClick={() => (submitActionRef.current = "test")} rolling>
+                    {create.isPending && <Loader2 className="animate-spin" />}
+                    {create.isPending ? "保存中…" : "保存并测试连接"}
+                  </Button>
+                  <Button type="submit" variant="outline" disabled={create.isPending || !defaultModel.trim()} onClick={() => (submitActionRef.current = "save")}>仅保存</Button>
+                </>
+              )}
               {create.isError && (
-                <p role="alert" className="text-sm text-destructive">
-                  {errorMessage(create.error)}
-                </p>
+                <p role="alert" className="text-sm text-destructive">{errorMessage(create.error)}</p>
               )}
             </div>
           </form>

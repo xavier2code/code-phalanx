@@ -60,18 +60,27 @@ export function StepProgress({ steps, current, state, className }: StepProgressP
             <div className="flex items-baseline gap-2">
               <span
                 className={cn(
-                  "text-2xl leading-none font-light tracking-tight tabular-nums",
+                  "text-2xl leading-none font-light tracking-tight tabular-nums transition-colors duration-500",
                   NUMBER_CLASS[stepState],
                 )}
               >
                 {String(index + 1).padStart(2, "0")}
               </span>
-              <span className={cn("truncate text-xs", LABEL_CLASS[stepState])}>{label}</span>
+              <span
+                className={cn(
+                  "truncate text-xs transition-colors duration-500",
+                  LABEL_CLASS[stepState],
+                )}
+              >
+                {label}
+              </span>
               <span className="sr-only">（{STATE_LABEL[stepState]}）</span>
             </div>
             <span className="relative block h-0.5 overflow-hidden rounded-full bg-border">
-              {stepState === "done" && <span className="absolute inset-0 bg-primary" />}
-              {stepState === "error" && <span className="absolute inset-0 bg-destructive" />}
+              {stepState === "done" && <span className="bar-grow absolute inset-0 bg-primary" />}
+              {stepState === "error" && (
+                <span className="bar-grow absolute inset-0 bg-destructive" />
+              )}
               {stepState === "active" && (
                 <>
                   <span className="absolute inset-0 bg-primary/15" />

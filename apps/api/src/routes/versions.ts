@@ -3,10 +3,10 @@ import { stat } from "node:fs/promises";
 import { and, desc, eq } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { projects, versions } from "@phalanx/db/schema";
+import { projects, users, versions } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
-import { loadVisibleProject } from "../lib/access";
+import { loadEditableProject, loadVisibleProject } from "../lib/access";
 import { HttpError } from "../lib/errors";
 import { absStoragePath } from "../lib/storage";
 
@@ -16,11 +16,12 @@ export async function versionRoutes(app: FastifyInstance) {
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await loadVisibleProject(user, projectId);
     const rows = await db
-      .select()
+      .select({ version: versions, createdByName: users.name })
       .from(versions)
+      .leftJoin(users, eq(users.id, versions.createdBy))
       .where(eq(versions.projectId, projectId))
       .orderBy(desc(versions.versionNo));
-    return { versions: rows };
+    return { versions: rows.map((r) => ({ ...r.version, createdByName: r.createdByName })) };
   });
 
   app.post("/projects/:id/versions/:versionId/activate", async (req) => {
@@ -28,7 +29,7 @@ export async function versionRoutes(app: FastifyInstance) {
     const params = req.params as { id: string; versionId: string };
     const projectId = z.uuid().parse(params.id);
     const versionId = z.uuid().parse(params.versionId);
-    await loadVisibleProject(user, projectId);
+    await loadEditableProject(user, projectId);
 
     const [version] = await db
       .select({ id: versions.id, projectId: versions.projectId })

@@ -92,6 +92,17 @@ export function materialStatusMeta(status: string): StatusMeta {
   return MATERIAL_STATUS_META[status] ?? { label: status, variant: "secondary" };
 }
 
+export const PROJECT_ROLE_META: Record<string, StatusMeta> = {
+  owner: { label: "所有者", variant: "default" },
+  editor: { label: "可编辑", variant: "secondary" },
+  viewer: { label: "只读", variant: "outline" },
+  admin: { label: "管理员", variant: "info" },
+};
+
+export function projectRoleMeta(role: string): StatusMeta {
+  return PROJECT_ROLE_META[role] ?? { label: role, variant: "secondary" };
+}
+
 export interface InviteState extends StatusMeta {
   key: "active" | "used" | "revoked" | "expired";
 }

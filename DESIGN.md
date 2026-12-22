@@ -12,7 +12,7 @@ colors:
   brand:
     primary: var(--primary)                  # light oklch(0.52 0.19 260) / dark oklch(0.72 0.16 258)
     primary-foreground: var(--primary-foreground)
-    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册左侧品牌区
+    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝，仅登录 / 注册全屏 hero 底色与遮罩
     secondary: var(--secondary)
     secondary-foreground: var(--secondary-foreground)
     accent: var(--accent)
@@ -129,6 +129,18 @@ components:
   dialog:
     component: Dialog
     usage: "非破坏性编辑（如编辑项目信息）用 Dialog；破坏性确认仍用 AlertDialog"
+  project-members-dialog:
+    component: ProjectMembersDialog
+    usage: "项目成员弹窗：按注册邮箱添加（可编辑 / 只读）、改角色、移除；仅 owner / admin 可管理，其余成员只读查看"
+  share-dialog:
+    component: ShareDialog
+    usage: "分享弹窗：版本 / 有效期 / 可选数字密码、创建后二维码、复制、撤销与按天访问统计；editor+ 可创建和撤销，viewer 只读查看"
+  prompt-library-dialog:
+    component: PromptLibraryDialog
+    usage: "模板与生成向导：结构化字段生成提示词、内置类型、项目共享模板保存 / 编辑 / 删除；填入创作区前不发起生成"
+  session-dialog:
+    component: SessionDialog
+    usage: "会话弹窗：上下文占用、消息 / token / 费用、整理重点、手动整理与重置；操作期间轮询状态"
   search-input:
     component: SearchInput
     usage: "列表页顶部搜索框；/ 聚焦、Esc 清空并失焦；值用 useUrlState 同步进 URL"
@@ -141,6 +153,15 @@ components:
   material-uploader:
     component: MaterialUploader
     usage: "材料上传区：点击 / 拖拽多选、逐个排队上传与进度、失败重试；归档项目只读"
+  skill-uploader:
+    component: SkillUploader
+    usage: "项目 / 平台技能上传区：点击 / 拖拽 SKILL.md（.md）或技能包（.zip），或上传保留目录结构的文件夹；客户端预校验路径 / 根 SKILL.md / 数量与大小，逐个排队与进度、失败重试；通过 endpoint / listQueryKey / scopeLabel 复用平台与项目两套入口"
+  skill-dialog:
+    component: SkillDialog
+    usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
+  server-resources:
+    component: ServerResourcesPanel
+    usage: "管理页「服务器资源」Tab：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
   query-toast:
     component: Toaster (sonner)
     entry: "apps/web/src/lib/query-client.ts QueryCache.onError"
@@ -170,7 +191,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - `--primary` 靛蓝：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图。
 - `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover 与选中行底色。
-- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页左侧品牌区，改用恒定深色 `--brand-ink` 叠 `assets/auth-bg.jpg` 背景图）。
+- 主色不做大面积背景（唯一例外：`AuthShell` 登录 / 注册页全屏 hero 氛围光斑，底色用恒定深色 `--brand-ink` 叠 `assets/auth-hero.jpg` 背景图）。
 
 ### Surface
 
@@ -192,11 +213,11 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 | --- | --- | --- |
 | 成功 / 完成 / 有效 / 正常 | `success` | succeeded、ready、有效邀请、正常账号 |
 | 警告 / 风险 / 已脱敏 | `warning` | 过期邀请、DLP 脱敏提示 |
-| 进行中 / 信息 | `info` | queued 前置阶段、running、publishing、converting、管理员角色 |
+| 进行中 / 信息 | `info` | queued 前置阶段、running、publishing、converting、管理员 / admin 角色 |
 | 失败 / 拒绝 | `destructive` | failed、timed_out、aborted、解析失败、已撤销 |
-| 中性 / 结束 | `secondary` | settled、已使用、成员角色、已禁用 |
-| 弱化 / 取消 / 归档 | `outline` | canceled、已归档 |
-| 当前 / 默认标记 | `default` | 当前版本、默认 Key |
+| 中性 / 结束 | `secondary` | settled、已使用、可编辑角色、成员角色、已禁用 |
+| 弱化 / 取消 / 归档 | `outline` | canceled、已归档、只读角色 |
+| 当前 / 默认标记 | `default` | 当前版本、默认 Key、所有者角色 |
 
 规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。
 
@@ -206,6 +227,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 运行进度（`RUN_STEPS` / `runProgress` / `runStatusStep`）：`preparing` 停在第 1 步「准备」；`running` / `settled` 在第 2 步「生成」；`publishing` 在第 3 步「发布」；`succeeded` 三步全亮；`failed` / `timed_out` 在已到达的最远步骤标红；`canceled` 停在已到达步骤且不标红。
 - 材料（`materialStatusMeta`）：`pending` / `converting` info 解析中；`ready` success 已解析；`failed` destructive 解析失败。
 - 邀请（`inviteState`）：`active` success 有效；`used` secondary 已使用；`expired` warning 已过期；`revoked` destructive 已撤销。
+- 项目角色（`projectRoleMeta`）：`owner` default 所有者；`editor` secondary 可编辑；`viewer` outline 只读；`admin` info 管理员。
 - 成员：角色 `admin` info 管理员 / `member` secondary 成员；状态 `active` success 正常 / `disabled` secondary 已禁用。
 
 ## Typography
@@ -245,19 +267,34 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ## Motion
 
-- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）。
-- 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。
+- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）；列表错峰、弹层与标签滑块统一用 `--ease-spring`（`ease-spring`）。
+- 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。所有新增入场 / 位移动画只在 `@media (prefers-reduced-motion: no-preference)` 下挂类，base 样式即最终可见态。
+- 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
+- 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
+- 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `backdrop-blur-xs duration-300 ease-spring`，内容 `duration-300 ease-spring` + `shadow-(--shadow-lift)`；`Select` 内容 `duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用 `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
+- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、标题逐行升起、流光、卡片聚光）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
+- GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
+  - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
+  - `MarchDecor`（原生 48×12、`h-3`、`image-rendering: pixelated`）只用于「进行中」指示：`RunStream` 活跃状态行、顶栏 `ActiveRunsIndicator`（替代旋转 `Loader2`）与登录 / 注册页底部；不要放到标题、按钮文字旁或静态卡片里。
+  - reduced-motion 下 `.decor-gif` 隐藏、`.decor-static` 显示静态替代（`EmptyDecor` 用 `BrandMark`，`MarchDecor` 用四个渐淡方块）；GIF 均为 `alt=""` + `aria-hidden`，不承载语义。
 
 ## Components
 
 ### Icons
 
+- 默认不用图标：只在必须靠图形区分的地方使用图标。带文字的按钮、顶栏导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀、拖拽上传提示等一律不配装饰图标。
+- 允许使用图标的情形：
+  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭；
+  - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
+  - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
+  - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
+  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页顶栏直接使用 `BrandMark`）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
-- 顶栏导航、卡片 / 弹窗标题、带文字的操作按钮都要配图标：导航与卡片标题图标 `size-4 text-muted-foreground`（`sm` 以上按钮的图标由 `Button` 的 `[&_svg]` 规则自动取 16px，`xs` / `icon-xs` 取 12px，不手写尺寸）。
-- 纯装饰图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
+- 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
+- 装饰性与状态图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
 - 状态类图标用语义色（`text-success` / `text-destructive` / `text-muted-foreground`），不用主色堆装饰。
-- 提交类按钮 pending 时图标换 `Loader2` + `animate-spin`，文案同步改「…中」。
 
 ### Buttons
 
@@ -277,7 +314,9 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
-- 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。
+- 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
+- 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
+- 平台并发设置只在独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示当前值、范围与保存按钮；不再放进「用量统计」。平台技能 `/skills` 所有成员可见：内置技能只读卡 + 平台自定义技能卡，admin 显示上传 / 编辑 / 删除，member 只读；页面说明加载顺序「内置 → 平台 → 项目」。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
@@ -292,17 +331,26 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
 - 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
 - 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；文本区仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`；上下文压缩进行中显示 `Alert` 提示，结束后在操作列表追加一条「已整理历史上下文（约 X → Y tokens）」（失败则显示原因）。
-- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、仅停留底部时自动滚动；出现正文 / 工具动作 / 压缩 / 结束时自动收起为 `Brain` 图标 +「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
+- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、仅停留底部时自动滚动；出现正文 / 工具动作 / 压缩 / 结束时自动收起为「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标、查看 / 打开历史版本预览、下载源码、查看运行回放。
+- 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
+- 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`，`max-h-[90vh] overflow-y-auto`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；有附带文件时在下方展示 `rounded-lg border` 清单（标题「附带文件（N 个，随技能目录提供给模型；当前仅支持上传与查看清单）」，`aria-label="技能附带文件"`，每行 `font-mono` 路径 + 右对齐 `tabular-nums` 大小，`max-h-32` 可滚动）；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。
+- 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
+- 生成向导用 `PromptLibraryDialog`：「生成向导 / 模板库」分段切换；向导字段为目标受众、场景、核心卖点（每行一条）、页面结构（每行一段）、视觉风格与额外约束，底部只读提示词预览带字数，主按钮「填入创作区」。项目模板卡显示名称、「项目共享」Badge 与最多三行摘要；使用不自动提交，删除走 `AlertDialog`。
+- 会话弹窗用 `SessionDialog`：上下文占用用 2px 进度条与百分比，85% 以上 `bg-destructive`；消息 / 累计 token / 费用三列统计卡。整理与重置不改动站点文件，重置必须 `AlertDialog` 说明旧对话不再带入；整理后 token 若是估算值必须显示「估算」Badge，不冒充精确值。
+- 服务器资源面板用 `ServerResourcesPanel`（管理页「服务器资源」Tab）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
+- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，其下保留技能只读块；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
+- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
+- 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
+- 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
 - 时间展示用 `new Date(x).toLocaleString("zh-CN")`；元信息用 `text-xs text-muted-foreground`。
 
 ### Dialogs & Feedback
 
-- 删除材料、删除 Key、撤销邀请、禁用成员、归档项目等需确认的操作一律 `AlertDialog`：标题说明动作，描述写清后果，破坏性操作确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
+- 撤销分享链接与删除材料、删除 Key、撤销邀请、禁用成员、归档项目等需确认的操作一律 `AlertDialog`：标题说明动作，描述写清后果，破坏性操作确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
 - 需要编辑少量字段（如项目名称 / 目标）用 `components/ui/dialog.tsx` 的 `Dialog`：由父组件在打开时条件挂载、关闭即卸载，表单初值直接取自当前对象，不写同步 `useEffect`；保存中禁止关闭，成功后 toast 并失效相关查询。
 - 需要解释的禁用态 / 风险徽标用 `ReasonTip`（hover / focus 均可见）。
 - 全局错误兜底：`ErrorBoundary` 根级包整个应用、页级包 `<Outlet />` 并以 pathname 为 `resetKey`；页面内部无需再包。
@@ -314,8 +362,13 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Auth Pages
 
-- 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 图标前缀 `Input className="pl-8"`。
-- 左侧品牌区：`bg-brand-ink` 深靛蓝底，右侧 68% 叠 `assets/auth-bg.jpg`（`object-cover object-[76%_center]`），左侧与上下用 `brand-ink` 渐变过渡到底色；文字与图标恒用白色系（`text-white`、`bg-white/xx`），不随主题反色（暗色下 `--primary-foreground` 是深色，深底上不可读）。
+- 登录 / 注册统一走 `AuthShell`：全屏电影感 hero（恒定暗色，不随明暗主题切换）。根节点挂 `.dark scheme-dark`，内部一律走暗色 token 与白色系文字（`text-white/xx`），避免浅色主题下玻璃卡片与输入框失真。
+- 背景：`assets/auth-hero.jpg`（深色工作室氛围图）`bg-cover bg-center` 铺满，叠 `brand-ink` 上下渐变遮罩 + `.auth-vignette` 径向暗角 + 两团品牌色 `.auth-glow` 氛围光 + `.auth-dust` 浮尘粒子；背景 38s 缓慢漂移（`.auth-backdrop-drift`）并随指针做 ±14px 视差（`--auth-px/--auth-py`，reduced-motion 或触屏不启用）。
+- 顶栏：左侧 `BrandMark` + 白色「Code Phalanx」，右侧小字「产品演示生成平台」；无导航、无主题切换。
+- 居中 hero：三行四字标题「上传材料 / 描述目标 / 生成演示」（`.auth-hero-title`：`clamp(2.5rem, 6.4vw, 4.25rem)`、800 字重、`text-shadow` 压住照片），每行 `.auth-hero-line` 遮罩升起（`--auth-delay` 错峰）；末行「生成演示」带 `.auth-sheen` 慢速流光；副标题与能力行（`·` 分隔，`CAPABILITIES`）用 `.auth-appear` 模糊淡入。
+- 表单卡片：`Card max-w-sm` 玻璃态覆盖（`bg-card/45` + `backdrop-blur-2xl` + `border-white/12` + 顶部高光线 + `shadow-(--shadow-lift)`），外层 `.auth-rise-in` 入场、`.auth-card` 内指针聚光 `.auth-spotlight`（`--auth-mx/--auth-my`）；卡片入场动画不得带 `filter`（祖先的 filter 会截断 `backdrop-filter` 的采样背景）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`。
+- 底部文案「内部使用 · 账号由管理员发放邀请注册」；整个 hero 的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
+- 矮屏收紧：`@media (min-width: 640px) and (max-height: 840px)` 下缩小标题字号（`clamp(2.5rem, 5vw, 3.5rem)`）并收紧 `.auth-main` / `.auth-hero-copy` / `.auth-hero-capabilities` / `.auth-card-wrap` / `.auth-footer` 间距，保证 1280×800 登录表单完整落在首屏。
 
 ## Do's and Don'ts
 
@@ -335,6 +388,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 用 `window.confirm` / `window.alert`；破坏性操作必须 `AlertDialog`。
 - 用 `disabled` 按钮却不说明原因。
 - 随意加字号档位或加 `letter-spacing` 造层级。
+- 给带文字的按钮、导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀加装饰图标；图标只用于必须区分的场景（见 Icons）。
+- 引入外部图库 / 随机网络表情包 / 与靛蓝像素品牌无关的 GIF；把 `MarchDecor` 或其他动图放到标题、按钮文案、静态卡片或数据表格里。GIF 只用于空态 / 预览占位 / 进行中指示，且 reduced-motion 下必须有静态替代。
 
 ## Dark Mode & Accessibility
 
@@ -355,5 +410,5 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - 尚未引入 DataTable / 命令面板 / 帮助系统 / 快捷键；表格与三态目前按页用 `Table*` + 组件组合。
 - 运行流（`RunStream`）当前只展示状态、阶段、工具活动、文本输出与用时，思考过程与 token / 费用明细在后续「运行体验」步骤补。
-- 项目归档后服务端仅做只读约束的界面层表达（生成 / 上传 / 物料删除 / 切换版本由前端禁用），无独立权限模型。
+- 项目已支持多角色成员权限模型（`project_members`：owner / editor / viewer，见 `docs/backend.md`）；成员只能按已注册邮箱添加，尚无邀请链接、所有者转让与成员主动退出。
 - 色彩全部为 OKLCH；若外部工具不识别，以浏览器渲染结果为准。

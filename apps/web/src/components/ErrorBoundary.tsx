@@ -8,7 +8,7 @@
  *   根级使用也安全。
  */
 
-import { AlertCircle, Copy, RefreshCw, RotateCcw } from 'lucide-react'
+import { AlertCircle } from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 import { Button } from './ui/button'
@@ -110,7 +110,6 @@ export class ErrorBoundary extends Component<Props, State> {
         <div className="flex flex-wrap items-center justify-center gap-2">
           {!chunk && !root && (
             <Button size="sm" onClick={this.handleReset}>
-              <RotateCcw className="mr-1.5 h-3.5 w-3.5" />
               重试(留在当前页)
             </Button>
           )}
@@ -119,11 +118,9 @@ export class ErrorBoundary extends Component<Props, State> {
             variant={chunk || root ? 'default' : 'outline'}
             onClick={() => window.location.reload()}
           >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
             刷新页面
           </Button>
           <Button size="sm" variant="ghost" onClick={this.handleCopy}>
-            <Copy className="mr-1.5 h-3.5 w-3.5" />
             {copyState === 'ok'
               ? '已复制'
               : copyState === 'fail'

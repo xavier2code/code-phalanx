@@ -1,25 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Activity,
-  Ban,
-  ChartColumn,
-  CircleCheck,
-  Copy,
-  Plus,
-  Shield,
-  Ticket,
-  User,
-  UserCheck,
-  UserPlus,
-  UserX,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { CircleCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState, TableEmptyRow } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ReasonTip } from "@/components/reason-tip";
+import { ServerResourcesPanel } from "@/components/server-resources";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -35,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import {
   Select,
   SelectContent,
@@ -93,7 +80,7 @@ export default function Admin() {
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [usageDays, setUsageDays] = useState(30);
-  const [tab, setTab] = useState<"members" | "invites" | "usage">("members");
+  const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">("members");
 
   const usage = useQuery({
     queryKey: ["admin-usage", usageDays],
@@ -165,46 +152,25 @@ export default function Admin() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计" />
+      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计与服务器资源" />
 
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
-        <Button
-          type="button"
-          variant={tab === "members" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("members")}
-        >
-          <Users />
-          成员
-        </Button>
-        <Button
-          type="button"
-          variant={tab === "invites" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("invites")}
-        >
-          <Ticket />
-          邀请记录
-        </Button>
-        <Button
-          type="button"
-          variant={tab === "usage" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("usage")}
-        >
-          <ChartColumn />
-          用量统计
-        </Button>
-      </div>
+      <SegmentedTabs
+        ariaLabel="管理页面分区"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "members", label: "成员" },
+          { value: "invites", label: "邀请记录" },
+          { value: "usage", label: "用量统计" },
+          { value: "resources", label: "服务器资源" },
+        ]}
+      />
 
       {tab === "invites" && (
-        <>
+        <div className="tab-panel space-y-5">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <UserPlus className="size-4 text-muted-foreground" aria-hidden="true" />
-            创建邀请
-          </CardTitle>
+          <CardTitle className="text-base">创建邀请</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           <form
@@ -241,7 +207,6 @@ export default function Admin() {
               </SelectContent>
             </Select>
             <Button type="submit" disabled={create.isPending} rolling>
-              <Plus />
               {create.isPending ? "生成中…" : "生成邀请链接"}
             </Button>
             {create.isError && (
@@ -259,7 +224,6 @@ export default function Admin() {
               </span>
               <code className="min-w-0 flex-1 truncate font-mono text-xs">{lastUrl}</code>
               <Button type="button" variant="outline" size="xs" onClick={() => copyUrl(lastUrl)}>
-                <Copy />
                 复制
               </Button>
             </div>
@@ -269,10 +233,7 @@ export default function Admin() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Ticket className="size-4 text-muted-foreground" aria-hidden="true" />
-            邀请记录
-          </CardTitle>
+          <CardTitle className="text-base">邀请记录</CardTitle>
         </CardHeader>
         <CardContent>
           {invites.isLoading && (
@@ -341,7 +302,6 @@ export default function Admin() {
                                   disabled={revoke.isPending}
                                   className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                                 >
-                                  <Ban />
                                   撤销
                                 </Button>
                               </AlertDialogTrigger>
@@ -359,7 +319,6 @@ export default function Admin() {
                                     variant="destructive"
                                     onClick={() => revoke.mutate(inv.id)}
                                   >
-                                    <Ban />
                                     撤销
                                   </AlertDialogAction>
                                 </AlertDialogFooter>
@@ -408,17 +367,14 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
-        </>
+        </div>
       )}
 
       {tab === "members" && (
-        <>
+        <div className="tab-panel space-y-5">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Users className="size-4 text-muted-foreground" aria-hidden="true" />
-            成员
-          </CardTitle>
+          <CardTitle className="text-base">成员</CardTitle>
         </CardHeader>
         <CardContent>
           {users.isLoading && (
@@ -487,7 +443,6 @@ export default function Admin() {
                                   })
                                 }
                               >
-                                {u.role === "admin" ? <User /> : <Shield />}
                                 {u.role === "admin" ? "设为成员" : "设为管理员"}
                               </Button>
                             </ReasonTip>
@@ -501,7 +456,6 @@ export default function Admin() {
                                     disabled={updateUser.isPending}
                                     className="text-destructive hover:bg-destructive/10 hover:text-destructive"
                                   >
-                                    <UserX />
                                     禁用
                                   </Button>
                                 </AlertDialogTrigger>
@@ -520,7 +474,6 @@ export default function Admin() {
                                         updateUser.mutate({ id: u.id, patch: { status: "disabled" } })
                                       }
                                     >
-                                      <UserX />
                                       禁用
                                     </AlertDialogAction>
                                   </AlertDialogFooter>
@@ -538,7 +491,6 @@ export default function Admin() {
                                     updateUser.mutate({ id: u.id, patch: { status: "active" } })
                                   }
                                 >
-                                  {isActive ? <UserX /> : <UserCheck />}
                                   {isActive ? "禁用" : "启用"}
                                 </Button>
                               </ReasonTip>
@@ -588,16 +540,13 @@ export default function Admin() {
         </CardContent>
       </Card>
 
-        </>
+        </div>
       )}
 
       {tab === "usage" && (
-      <section className="space-y-3">
+      <section className="tab-panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="flex items-center gap-2 text-base font-semibold">
-            <ChartColumn className="size-4 text-muted-foreground" aria-hidden="true" />
-            用量统计
-          </h2>
+          <h2 className="text-base font-semibold">用量统计</h2>
           <Select
             value={String(usageDays)}
             onValueChange={(value) => setUsageDays(Number(value))}
@@ -644,10 +593,7 @@ export default function Admin() {
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-muted-foreground">运行次数</p>
-                        <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </div>
+                      <p className="text-xs text-muted-foreground">运行次数</p>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">{s.runs}</p>
                       <p className="mt-1 text-xs text-muted-foreground">
                         成功 {s.succeeded} · 失败 {s.failed} · 取消 {s.canceled} · 超时{" "}
@@ -658,10 +604,7 @@ export default function Admin() {
                   </Card>
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-muted-foreground">成功率（已结束运行）</p>
-                        <CircleCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </div>
+                      <p className="text-xs text-muted-foreground">成功率（已结束运行）</p>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {fmtRate(s.successRate)}
                       </p>
@@ -672,10 +615,7 @@ export default function Admin() {
                   </Card>
                   <Card className="gap-0 py-4">
                     <CardContent>
-                      <div className="flex items-center justify-between gap-2">
-                        <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
-                        <Wallet className="size-4 text-muted-foreground" aria-hidden="true" />
-                      </div>
+                      <p className="text-xs text-muted-foreground">估算费用（BYOK）</p>
                       <p className="mt-1 text-2xl font-semibold tabular-nums">
                         {fmtUsd(s.costUsd)}
                       </p>
@@ -757,7 +697,7 @@ export default function Admin() {
                                 <span className="text-muted-foreground">{d.date.slice(5)}</span>
                                 <span className="h-2 overflow-hidden rounded bg-muted">
                                   <span
-                                    className="block h-full rounded bg-primary"
+                                    className="bar-fill block h-full rounded bg-primary"
                                     style={{ width: `${Math.max(width, 2)}%` }}
                                   />
                                 </span>
@@ -776,6 +716,12 @@ export default function Admin() {
             );
           })()}
       </section>
+      )}
+
+      {tab === "resources" && (
+        <div className="tab-panel">
+          <ServerResourcesPanel />
+        </div>
       )}
     </div>
   );

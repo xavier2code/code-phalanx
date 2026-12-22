@@ -9,20 +9,32 @@ import { publishVersion, isRetryablePublishError } from "./publish";
 import { restoreVersionWorkspace } from "./branch";
 import { RunSessionTracker } from "./run-session";
 import { PiRpc } from "./rpc";
+import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
+import { captureSessionStats } from "./session";
 import { rmContainerForce, startPiContainer } from "./sandbox";
+import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
   fingerprintRunOutputs,
   fixOwnership,
   prepareProjectWorkspace,
   syncInputs,
+  syncPlatformSkills,
+  syncSkills,
   writeAgentDir,
   type CredentialRow,
+  type GenerateRunRow,
   type MaterialForRun,
   type RunRow,
 } from "./workspace";
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
+/** 内置 skills 整目录加载（runner 镜像 /opt/pi-resources/skills，如 build-site） */
+const BUILTIN_SKILLS_DIR = "/opt/pi-resources/skills";
+/** 平台自定义 skills：worker 每轮按 platform_skills 表重建到项目独立目录 */
+const PLATFORM_SKILLS_DIR = "/workspace/platform-skills";
+/** 项目自定义 skills 目录：worker 每轮按 project_skills 表重建，只读挂进容器 */
+const PROJECT_SKILLS_DIR = "/workspace/skills";
 
 /**
  * stdout 关闭（rpc.closed）通常早于子进程 exit 事件，
@@ -92,7 +104,99 @@ async function finalizeRun(
   );
 }
 
+/**
+ * restore 运行：不调模型，不花 token。只做「重放历史版本源码 → 重新发布」。
+ * 事件流对用户仍然是「准备 → 恢复 → 发布 → 完成」四步，可取消（排队与构建阶段都会轮询取消标记）。
+ */
+async function executeRestore(run: RunRow): Promise<void> {
+  const recorder = new RunRecorder(pool, run.id);
+  await recorder.init();
+  try {
+    await recorder.append("status", { status: "preparing" });
+    await recorder.append("stage", { stage: "analyze", label: "准备恢复历史版本" });
+
+    const { rows } = await pool.query<{ version_no: number }>(
+      "SELECT version_no FROM versions WHERE id = $1",
+      [run.restoreFromVersionId],
+    );
+    const sourceVersionNo = rows[0]?.version_no;
+
+    await pool.query(
+      "UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1",
+      [run.id],
+    );
+    await recorder.append("status", { status: "running" });
+    await recorder.append("stage", {
+      stage: "code",
+      label: `正在把 v${sourceVersionNo ?? "?"} 的页面放回工作区`,
+    });
+
+    // 构建阶段也要能取消：发布前检查一次
+    const [cancelRow] = (
+      await pool.query<{ cancel_requested_at: Date | null }>(
+        "SELECT cancel_requested_at FROM runs WHERE id = $1",
+        [run.id],
+      )
+    ).rows;
+    if (cancelRow?.cancel_requested_at) {
+      await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
+      await recorder.append("status", { status: "canceled" });
+      return;
+    }
+
+    // 恢复（含独立构建 + 门禁 + 发布）。失败时 restore.ts 已把工作区还原
+    await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
+      run.id,
+    ]);
+    await recorder.append("status", { status: "publishing" });
+    await recorder.append("stage", { stage: "publish", label: "重新校验并发布" });
+
+    const published = await restoreSiteFromVersion(run);
+
+    await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
+    await recorder.append("status", {
+      status: "succeeded",
+      versionId: published.versionId,
+      versionNo: published.versionNo,
+    });
+  } catch (err) {
+    const e = (err ?? {}) as Error & { code?: string };
+    const code = e instanceof RestoreSourceMissingError ? e.code : (e.code && !/^E[A-Z]+$/.test(e.code) ? e.code : "internal");
+    try {
+      await finalizeRun(run.id, "failed", {
+        errorCode: code,
+        errorMessage: e.message || "恢复历史版本失败",
+      });
+      await recorder.append("error", { code, message: (e.message || "恢复历史版本失败").slice(0, 500) });
+      await recorder.append("status", { status: "failed" });
+    } catch (finalizeErr) {
+      console.error("[worker] restore finalize failed:", finalizeErr);
+    }
+    console.error(`[worker] restore run ${run.id} failed:`, err);
+  } finally {
+    // 不启动 pi 容器、不写 agent 目录，所以没有 Key 与容器需要清理
+  }
+}
+
 export async function executeRun(run: RunRow): Promise<void> {
+  if (run.kind === "restore") return executeRestore(run);
+  // generate 运行由 API 写入，provider / model 必然非空；这里只是把类型收窄给下面的 piArgs / writeAgentDir
+  const genRun: GenerateRunRow | null =
+    run.provider && run.model ? (run as GenerateRunRow) : null;
+  if (!genRun) {
+    const recorder = new RunRecorder(pool, run.id);
+    await recorder.init();
+    await finalizeRun(run.id, "failed", {
+      errorCode: "internal",
+      errorMessage: "运行缺少模型信息",
+    });
+    await recorder.append("status", { status: "failed" });
+    return;
+  }
+  await executeGenerate(genRun);
+}
+
+async function executeGenerate(run: GenerateRunRow): Promise<void> {
   const recorder = new RunRecorder(pool, run.id);
   await recorder.init();
   const containerName = `phalanx-run-${run.id}`;
@@ -132,6 +236,8 @@ export async function executeRun(run: RunRow): Promise<void> {
     await prepareProjectWorkspace(run.projectId);
     const mats = await loadReadyMaterials(run);
     await syncInputs(run.projectId, mats);
+    await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
+    await syncPlatformSkills(run.projectId, await loadPlatformSkills());
     await writeAgentDir(run, credential);
     if (run.baseVersionId && run.parentEntryId) await restoreVersionWorkspace(run);
     await fixOwnership(run.projectId);
@@ -160,6 +266,13 @@ export async function executeRun(run: RunRow): Promise<void> {
       ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
       "-e",
       GUARD_EXTENSION,
+      // 内置 > 平台 > 项目：pi 重名时先加载者胜，后加载的同名技能不会覆盖
+      "--skill",
+      BUILTIN_SKILLS_DIR,
+      "--skill",
+      PLATFORM_SKILLS_DIR,
+      "--skill",
+      PROJECT_SKILLS_DIR,
       "--no-approve",
     ];
     const proc = startPiContainer({
@@ -257,6 +370,12 @@ export async function executeRun(run: RunRow): Promise<void> {
     const outcome = await waitForSettled();
     await sessionTracker.sync();
     await persistUsage(run.id, normalizer.usage);
+    // 统计展示失败不该把一次成功生成判死；只记录并继续发布链路
+    try {
+      await captureSessionStats(run.projectId, rpc);
+    } catch (statsErr) {
+      console.warn(`[worker] capture session stats for run ${run.id} failed:`, statsErr);
+    }
 
     const finalizeAbortedOutcome = async (o: { aborted: boolean }): Promise<boolean> => {
       if (abortReason === "timeout") {
@@ -367,6 +486,11 @@ export async function executeRun(run: RunRow): Promise<void> {
         const retryOutcome = await waitForSettled();
         await sessionTracker.sync();
         await persistUsage(run.id, normalizer.usage);
+        try {
+          await captureSessionStats(run.projectId, rpc);
+        } catch (statsErr) {
+          console.warn(`[worker] capture session stats after repair ${run.id} failed:`, statsErr);
+        }
         if (await finalizeAbortedOutcome(retryOutcome)) return;
         if (await failIfAgentError()) return;
       }

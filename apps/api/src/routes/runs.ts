@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -14,12 +14,20 @@ import {
   runFiles,
   runSessionEntries,
   runs,
+  sessionOperations,
+  users,
   versions,
 } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
-import { db } from "../db";
-import { loadVisibleProject, loadVisibleRun } from "../lib/access";
-import { HttpError } from "../lib/errors";
+import { db, pool } from "../db";
+import { readConcurrency } from "../lib/platform-settings";
+import {
+  loadEditableProject,
+  loadEditableRun,
+  loadVisibleProject,
+  loadVisibleRun,
+} from "../lib/access";
+import { HttpError, pgErrorCode } from "../lib/errors";
 import { presentRunFile } from "../lib/run-file-presenter";
 // DLP 规则的唯一来源（与守卫、材料转换同一份）
 import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
@@ -46,6 +54,11 @@ const createBody = z.object({
   baseVersionId: z.uuid().optional(),
 });
 
+const restoreBody = z.object({
+  /** 要重放回工作区的历史版本 */
+  versionId: z.uuid(),
+});
+
 async function loadDefaultCredential(userId: string) {
   const [cred] = await db
     .select()
@@ -55,10 +68,120 @@ async function loadDefaultCredential(userId: string) {
 }
 
 export async function runRoutes(app: FastifyInstance) {
+  /**
+   * 跨项目的活跃任务：顶栏指示与完成通知用（任务由 worker 服务端执行，离开页面不会中断）。
+   * 可见性 = 项目 owner / 成员 / admin；isMine 标记自己发起的（只有自己的才发通知）。
+   * 必须注册在 `/runs/:runId` 之前：静态路由优先于参数路由，写在这里是为了不依赖路由器的优先级实现。
+   */
+  app.get("/runs/active", async (req) => {
+    const user = await requireUser(req);
+    const isAdmin = user.role === "admin";
+    const active = [...ACTIVE_RUN_STATUSES];
+    const { rows } = await pool.query<{
+      id: string;
+      project_id: string;
+      project_name: string;
+      status: string;
+      prompt: string;
+      created_at: Date;
+      started_at: Date | null;
+      user_id: string;
+      user_name: string | null;
+    }>(
+      `SELECT r.id, r.project_id, p.name AS project_name, r.status, r.prompt,
+              r.created_at, r.started_at, r.user_id, u.name AS user_name
+         FROM runs r
+         JOIN projects p ON p.id = r.project_id
+         LEFT JOIN users u ON u.id = r.user_id
+        WHERE r.status = ANY($1::text[])
+          AND ($2::boolean
+               OR p.owner_id = $3
+               OR EXISTS (SELECT 1 FROM project_members m
+                           WHERE m.project_id = p.id AND m.user_id = $3))
+        ORDER BY r.created_at`,
+      [active, isAdmin, user.id],
+    );
+    // 全局负载：用于告诉用户「现在是否需要排队」
+    const { rows: counts } = await pool.query<{ status: string; n: string }>(
+      `SELECT status, count(*)::text AS n FROM runs WHERE status = ANY($1::text[]) GROUP BY status`,
+      [active],
+    );
+    let running = 0;
+    let queued = 0;
+    for (const c of counts) {
+      const n = Number(c.n);
+      if (c.status === "queued") queued += n;
+      else running += n;
+    }
+    const concurrency = await readConcurrency();
+    // 排队位置按全局 FIFO（claimNextRun 的 ORDER BY created_at）计算：
+    // 位置 = 排在自己前面、且对全平台可见的 queued 数 + 1。用最近 50 次成功运行的中位耗时估等待，
+    // 没有历史数据时不给 ETA（宁可不说，也不编一个）
+    const { rows: aheadRows } = await pool.query<{ id: string; ahead: number }>(
+      `SELECT q.id,
+              (SELECT count(*)::int FROM runs o
+                WHERE o.status = 'queued' AND o.created_at < q.created_at) AS ahead
+         FROM runs q WHERE q.status = 'queued'`,
+    );
+    const aheadOf = new Map(aheadRows.map((r) => [r.id, r.ahead]));
+    const { rows: durRows } = await pool.query<{ d: number }>(
+      `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS d
+         FROM (SELECT duration_ms FROM runs
+                WHERE status = 'succeeded' AND duration_ms IS NOT NULL
+                ORDER BY created_at DESC LIMIT 50) t`,
+    );
+    const medianMs = durRows[0]?.d == null ? null : Math.round(Number(durRows[0].d));
+    const eta = (ahead: number): number | null => {
+      if (medianMs == null) return null;
+      // 并发为 c 时，前面 ahead 个任务大约需要 ceil(ahead / c) 批；再加半批作为当前批次已跑部分的近似
+      return Math.round(((Math.ceil(ahead / concurrency) + 0.5) * medianMs) / 1000);
+    };
+    return {
+      running,
+      queued,
+      concurrency,
+      runs: rows.map((r) => {
+        const ahead = aheadOf.get(r.id) ?? 0;
+        return {
+          id: r.id,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          status: r.status,
+          prompt: r.prompt,
+          createdAt: r.created_at,
+          startedAt: r.started_at,
+          userId: r.user_id,
+          userName: r.user_name,
+          isMine: r.user_id === user.id,
+          queuePosition: r.status === "queued" ? ahead + 1 : null,
+          estimatedWaitSec: r.status === "queued" ? eta(ahead) : null,
+        };
+      }),
+    };
+  });
+
+  /** 项目已有进行中的生成任务（含 restore）或会话操作时 409；部分唯一索引兜底并发 */
+  async function assertNoActiveRun(projectId: string): Promise<void> {
+    const [active] = await db
+      .select({ id: runs.id, kind: runs.kind })
+      .from(runs)
+      .where(and(eq(runs.projectId, projectId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])));
+    if (active) {
+      throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+    }
+    const [operation] = await db
+      .select({ id: sessionOperations.id })
+      .from(sessionOperations)
+      .where(and(eq(sessionOperations.projectId, projectId), inArray(sessionOperations.status, ["queued", "running"])));
+    if (operation) {
+      throw new HttpError(409, "session_operation_active", "该项目正在整理或重置会话，请完成后再生成");
+    }
+  }
+
   app.post("/projects/:id/runs", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
-    const project = await loadVisibleProject(user, projectId);
+    const project = await loadEditableProject(user, projectId);
     const body = createBody.parse(req.body);
 
     // 入口 DLP：提示词里的高危密钥形态直接拒绝（它会原样进模型上下文；与 Mobius 对任务文本的 terminate 语义一致）
@@ -109,15 +232,7 @@ export async function runRoutes(app: FastifyInstance) {
     }
     const materialIds = body.materialIds && body.materialIds.length > 0 ? [...body.materialIds] : [...readyIds];
 
-    const [active] = await db
-      .select({ id: runs.id })
-      .from(runs)
-      .where(
-        and(eq(runs.projectId, project.id), inArray(runs.status, [...ACTIVE_RUN_STATUSES])),
-      );
-    if (active) {
-      throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
-    }
+    await assertNoActiveRun(project.id);
 
     let baseVersionId = project.workspaceVersionId;
     let parentRunId: string | null = null;
@@ -168,7 +283,7 @@ export async function runRoutes(app: FastifyInstance) {
       .catch((err: unknown) => {
         // 上面的活跃运行预检查有竞态窗口；部分唯一索引 runs_one_active_per_project 兜底，
         // 这里把 23505 翻译成 409，而不是让 Fastify 默认抛 500
-        if ((err as { code?: string }).code === "23505") {
+        if (pgErrorCode(err) === "23505") {
           throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
         }
         throw err;
@@ -179,17 +294,83 @@ export async function runRoutes(app: FastifyInstance) {
     return { run };
   });
 
+  /**
+   * 从历史版本继续创作：把该版本的 source.zip 重放回工作区并发布为新版本（不调模型，不花 token）。
+   * 仍走 worker 队列而不是在 API 里直接改文件：API 不该碰工作区，且必须与生成任务互斥
+   * （runs_one_active_per_project 天然保证）。worker 会换新的 agent 会话，避免旧记忆与新代码不一致。
+   */
+  app.post("/projects/:id/versions/:versionId/restore", async (req, reply) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    const versionId = z.uuid().parse((req.params as { versionId: string }).versionId);
+    const project = await loadEditableProject(user, projectId);
+    restoreBody.parse({ versionId });
+
+    const [version] = await db
+      .select({ id: versions.id, projectId: versions.projectId, versionNo: versions.versionNo, sourceKey: versions.sourceKey })
+      .from(versions)
+      .where(eq(versions.id, versionId));
+    if (!version || version.projectId !== projectId) {
+      throw new HttpError(404, "version_not_found", "版本不存在");
+    }
+    if (!version.sourceKey) {
+      throw new HttpError(409, "version_source_missing", "该版本没有源码包，无法恢复");
+    }
+    await assertNoActiveRun(projectId);
+
+    // 提示词不来自用户，写成可读的说明；它会在版本列表与运行记录里展示
+    const prompt = `从 v${version.versionNo} 恢复为当前工作区`;
+    const [run] = await db
+      .insert(runs)
+      .values({
+        projectId,
+        userId: user.id,
+        prompt,
+        materialIds: [],
+        agentSessionId: project.agentSessionId,
+        kind: "restore",
+        restoreFromVersionId: versionId,
+      })
+      .returning()
+      .catch((err: unknown) => {
+        if (pgErrorCode(err) === "23505") {
+          throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+        }
+        throw err;
+      });
+    await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
+
+    reply.code(201);
+    return { run };
+  });
+
   app.get("/projects/:id/runs", async (req) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await loadVisibleProject(user, projectId);
+    // 是否发生过上下文压缩：运行结束后回放时用于标记「本轮整理过历史」
+    // 注意：sql 模板里的 ${runs.id} 只会渲染成裸列名 "id"，在子查询作用域里会被
+    // 解析成 run_events.id（bigint）而不是 runs.id（uuid），所以必须显式写表限定
+    const compacted = sql<boolean>`exists (
+      select 1 from run_events e
+      where e.run_id = runs.id and e.kind = 'compaction'
+        and e.payload->>'state' = 'end'
+        and coalesce((e.payload->>'aborted')::boolean, false) = false
+        and e.payload->>'errorMessage' is null
+    )`;
     const rows = await db
-      .select()
+      .select({
+        run: runs,
+        compacted,
+        // 发起人姓名：多人项目里运行记录要显示是谁发起的
+        userName: users.name,
+      })
       .from(runs)
+      .leftJoin(users, eq(users.id, runs.userId))
       .where(eq(runs.projectId, projectId))
       .orderBy(desc(runs.createdAt))
       .limit(50);
-    return { runs: rows };
+    return { runs: rows.map((r) => ({ ...r.run, compacted: r.compacted, userName: r.userName })) };
   });
 
   app.get("/projects/:id/tree", async (req) => {
@@ -292,7 +473,7 @@ export async function runRoutes(app: FastifyInstance) {
   app.post("/runs/:runId/cancel", async (req) => {
     const user = await requireUser(req);
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
-    const run = await loadVisibleRun(user, runId);
+    const run = await loadEditableRun(user, runId);
     const now = new Date();
 
     if (run.status === "queued") {

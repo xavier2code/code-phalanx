@@ -4,25 +4,29 @@
  *
  *   pnpm --filter @phalanx/worker test:it
  *
- * 覆盖五件事：
+ * 覆盖七件事：
  *   A. happy   —— 守卫在真实工具管线里拦截 / 放行 / 脱敏，事件归一化正确，agent_settled 正常
  *   B. error   —— provider 返回 stopReason=error 时 agent_settled 仍是 aborted=false，
  *                 normalizer 必须记下 lastStopReason="error"（executor 据此落 agent_error，而不是发布空模板）
  *   C. pi 早退 —— PiRpc.prompt 快速以 code=pi_exited 拒绝，进程不崩，不等超时
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
+ *   F. session —— get_session_stats、手动 compact、new_session 返回新会话 ID 且消息归零
+ *   G. skills  —— 内置、平台与项目技能目录按优先级经 --skill 整目录加载进系统提示
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { access, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { compactionEndLabel, type CompactionPayload } from "@phalanx/shared";
 import { PiEventNormalizer, type RunRecorder } from "../src/events";
 import { PiRpc } from "../src/rpc";
 
 const PI_BIN = process.env.PI_BIN ?? path.join(process.env.HOME ?? "", ".pi/agent/bin/pi");
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const GUARD = path.join(REPO, "runner/resources/extensions/phalanx-guard.ts");
+const BUILTIN_SKILLS = path.join(REPO, "runner/resources/skills");
 const FAKE = path.join(import.meta.dirname, "fixtures/fake-provider.ts");
 const ROOT = path.join(import.meta.dirname, "..", ".it-tmp");
 
@@ -68,6 +72,8 @@ async function mkWorkspace(name: string, settings: Record<string, unknown>): Pro
   await mkdir(path.join(ws, "site/src"), { recursive: true });
   await mkdir(path.join(ws, "inputs"), { recursive: true });
   await mkdir(path.join(ws, "artifacts"), { recursive: true });
+  await mkdir(path.join(ws, "skills"), { recursive: true });
+  await mkdir(path.join(ws, "platform-skills"), { recursive: true });
   await mkdir(path.join(ws, ".pi-run/agent"), { recursive: true });
   await mkdir(path.join(ws, ".pi-sessions"), { recursive: true });
   await mkdir(path.join(ROOT, name, "home"), { recursive: true });
@@ -96,7 +102,7 @@ interface Harness {
 
 function startPi(
   ws: string,
-  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream"; extraArgs?: string[] },
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills"; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
   // 允许 PI_BIN 直接指向 cli.js（Windows 本机验证）；Linux 默认仍是可执行文件。
@@ -121,6 +127,13 @@ function startPi(
       GUARD,
       "-e",
       FAKE,
+      // 与 executor / session 一致：内置 > 平台 > 项目，重名先加载者胜
+      "--skill",
+      BUILTIN_SKILLS,
+      "--skill",
+      path.join(ws, "platform-skills"),
+      "--skill",
+      path.join(ws, "skills"),
       "--no-approve",
       "--offline",
       ...(opts.extraArgs ?? []),
@@ -361,6 +374,21 @@ async function scenarioCompaction(): Promise<void> {
     const sessionFile = entries.find((f) => f.endsWith(".jsonl"));
     const jsonl = sessionFile ? await readFile(path.join(ws, ".pi-sessions", sessionFile), "utf8") : "";
     check(/"type":\s*"compaction"/.test(jsonl), "会话 JSONL 追加了 compaction 条目");
+
+    // 与 GET /projects/:id/runs 的 compacted 判定同口径：存在未中止、无错误的 end 事件
+    const compacted = h.events.some((e) => {
+      if (e.kind !== "compaction") return false;
+      const p = e.payload as Record<string, any>;
+      return p.state === "end" && !p.aborted && !p.errorMessage;
+    });
+    check(compacted === true, "该运行应被标记为「整理过历史」（compacted=true）");
+    // 文案：面向非技术用户，说明早期内容被整理成摘要并给出前后规模
+    const label = compactionEndLabel(end as CompactionPayload);
+    check(
+      typeof label === "string" && label.includes("整理成摘要") && /→/.test(label),
+      "压缩完成文案口语化且含前后规模",
+      label,
+    );
   } finally {
     await h.close();
   }
@@ -503,6 +531,113 @@ async function scenarioEarlyExit(): Promise<void> {
   }
 }
 
+async function scenarioSessionManagement(): Promise<void> {
+  console.log("\n[F] 会话管理：get_session_stats / 手动 compact / new_session");
+  const ws = await mkWorkspace("session-management", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+    compaction: { keepRecentTokens: 1 },
+  });
+  const originalSessionId = crypto.randomUUID();
+  const h = startPi(ws, { sessionId: originalSessionId, scenario: "happy" });
+  try {
+    await h.rpc.prompt("做一个演示站");
+    await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    const statsResponse = await h.rpc.getSessionStats();
+    check(statsResponse.success === true, "get_session_stats 成功", statsResponse);
+    const stats = statsResponse.data as Record<string, any>;
+    check(stats.sessionId === originalSessionId, "统计对应当前项目会话", stats.sessionId);
+    check(Number(stats.totalMessages) > 0, "统计包含消息数", stats.totalMessages);
+    const context = stats.contextUsage as Record<string, unknown> | undefined;
+    check(context?.contextWindow === 200000, "统计包含模型上下文窗口", context);
+
+    const compact = await h.rpc.compact("保留页面结构与关键需求");
+    check(compact.success === true, "手动 compact 成功", compact.error ?? compact.data);
+    const compactData = compact.data as Record<string, unknown>;
+    check(
+      Number.isFinite(Number(compactData.tokensBefore)) && Number.isFinite(Number(compactData.estimatedTokensAfter)),
+      "compact 返回前后 token 规模（短会话估算值可能反而变大，不能假设一定下降）",
+      compactData,
+    );
+
+    const fresh = await h.rpc.newSession();
+    check(fresh.success === true, "new_session 成功", fresh.error ?? fresh.data);
+    const freshStatsResponse = await h.rpc.getSessionStats();
+    const freshStats = freshStatsResponse.data as Record<string, any>;
+    check(freshStatsResponse.success === true, "重置后能读取统计", freshStatsResponse);
+    check(
+      typeof freshStats.sessionId === "string" && freshStats.sessionId !== originalSessionId,
+      "new_session 返回不同的新会话 ID（worker 据此更新 projects.agent_session_id）",
+      { before: originalSessionId, after: freshStats.sessionId },
+    );
+    check(Number(freshStats.totalMessages) === 0, "新会话消息数归零", freshStats.totalMessages);
+  } finally {
+    await h.close();
+  }
+}
+
+async function scenarioSkills(): Promise<void> {
+  console.log("\n[G] skills：内置、平台与项目技能按优先级经 --skill 整目录加载");
+  const ws = await mkWorkspace("skills", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+  });
+  await mkdir(path.join(ws, "skills/demo-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "skills/demo-skill/SKILL.md"),
+    "---\nname: demo-skill\ndescription: 项目版同名技能\n---\n\n# Demo\n\n先读资料再改页面。\n",
+  );
+  await mkdir(path.join(ws, "platform-skills/demo-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "platform-skills/demo-skill/SKILL.md"),
+    "---\nname: demo-skill\ndescription: 平台版同名技能\n---\n\n# Platform\n\n平台规范。\n",
+  );
+  await mkdir(path.join(ws, "platform-skills/platform-skill"), { recursive: true });
+  await writeFile(
+    path.join(ws, "platform-skills/platform-skill/SKILL.md"),
+    "---\nname: platform-skill\ndescription: 测试平台级技能\n---\n\n全平台通用。\n",
+  );
+  const h = startPi(ws, { sessionId: "it-skills", scenario: "skills" });
+  try {
+    const res = await h.rpc.prompt("做一个演示站");
+    check(res.success === true, "prompt 被 pi 受理", res);
+
+    const outcome = await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    check(outcome.aborted === false, "agent_settled aborted=false");
+    check(h.normalizer.lastStopReason === "stop", "最后一条 assistant stopReason=stop", h.normalizer.lastStopReason);
+
+    const text = h.events
+      .filter((e) => e.kind === "text_delta")
+      .map((e) => (e.payload as { delta?: string }).delta ?? "")
+      .join("");
+    check(text.includes("build-site=true"), "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", text);
+    check(text.includes("demo-skill=true"), "项目 /workspace/skills（demo-skill）进入系统提示技能索引", text);
+    check(text.includes("platform-skill=true"), "平台 /workspace/platform-skills 进入系统提示技能索引", text);
+    check(text.includes("platform-priority=true"), "同名时平台技能优先于项目技能", text);
+    check(!h.records.some((r) => r.type === "extension_error"), "没有 extension_error");
+  } finally {
+    await h.close();
+  }
+}
+
 await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
@@ -510,6 +645,8 @@ await scenarioError();
 await scenarioCompaction();
 await scenarioStreaming();
 await scenarioTreeNavigation();
+await scenarioSessionManagement();
+await scenarioSkills();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

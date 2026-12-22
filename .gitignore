@@ -10,3 +10,6 @@ data/
 
 # pnpm 在构建容器里落在工作区根目录的 store
 .pnpm-store/
+
+# 本机私有运维记录（服务器地址 / ssh 别名 / DNS 等，严禁入库）
+*.local.md

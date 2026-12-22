@@ -1,0 +1,1538 @@
+/**
+ * API 冒烟：真实 HTTP（app.inject）→ 真实 Postgres（跑完整迁移）。
+ *
+ *   pnpm --filter @phalanx/api test          # 需要本地/CI 的 Postgres（见 test/setup.mjs）
+ *
+ * 目的不是覆盖率，而是把「路由层 + SQL」这一层真正执行一遍：
+ * 2026-12-21 的 runs 列表 500（sql 模板里 ${runs.id} 渲染成裸列名 → uuid = bigint）
+ * 就是这一层没有测试才穿过 CI 的。
+ */
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, test } from "node:test";
+import type { LightMyRequestResponse } from "fastify";
+import { sql } from "drizzle-orm";
+import { strToU8, zipSync } from "fflate";
+import { LIMITS } from "@phalanx/shared";
+import { runMigrations } from "@phalanx/db/migrate";
+import { projects, promptTemplates, providerCredentials, runs, sessionOperations, versions } from "@phalanx/db/schema";
+import { encryptSecret } from "@phalanx/shared/crypto";
+import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim";
+import { pool as workerPool } from "../../worker/src/db";
+import { buildApp } from "../src/app";
+import { db, pool } from "../src/db";
+import type { SystemResources } from "../src/lib/system-resources";
+
+const APP = "http://localhost:3000";
+type App = Awaited<ReturnType<typeof buildApp>>;
+
+// db / pool 是模块级单例：多个 test() 并发时不能各自 close/end，统一用一个 app
+let app: App;
+before(async () => {
+  await runMigrations(process.env.DATABASE_URL!);
+  app = await buildApp();
+});
+after(async () => {
+  await app.close();
+  await pool.end();
+  await workerPool.end();
+});
+
+interface Session {
+  cookie: string;
+  userId: string;
+  role: string;
+}
+
+function cookieOf(res: LightMyRequestResponse): string {
+  const raw = res.headers["set-cookie"];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  // better-auth 的会话 cookie 可能带 __Secure- 前缀；取第一个含 session_token 的
+  const session = list.find((c) => c.includes("session_token"));
+  assert.ok(session, `登录响应缺少会话 cookie, got: ${JSON.stringify(list)}`);
+  return session.split(";")[0]!;
+}
+
+function namedCookie(res: LightMyRequestResponse, name: string): string {
+  const raw = res.headers["set-cookie"];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  const cookie = list.find((c) => c.startsWith(`${name}=`));
+  assert.ok(cookie, `响应缺少 ${name} cookie: ${JSON.stringify(list)}`);
+  assert.match(cookie, /HttpOnly/);
+  assert.match(cookie, /SameSite=Lax/);
+  return cookie.split(";")[0]!;
+}
+
+/** 插邀请码 → 注册 → 登录；返回会话 cookie 与该用户在库里的角色 */
+async function newSession(app: App): Promise<Session> {
+  const code = `smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await db.execute(
+    sql`insert into invites (code, note, expires_at) values (${code}, 'smoke', now() + interval '1 day')`,
+  );
+  const email = `smoke-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.invalid`;
+  const reg = await app.inject({
+    method: "POST",
+    url: "/api/register",
+    payload: { name: "Smoke", email, password: "smoke-test-password-123", inviteCode: code },
+  });
+  assert.ok([201, 409].includes(reg.statusCode), `register ${reg.statusCode}: ${reg.body}`);
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    payload: { email, password: "smoke-test-password-123" },
+    headers: { origin: APP },
+  });
+  assert.equal(signIn.statusCode, 200, `sign-in ${signIn.statusCode}: ${signIn.body}`);
+  const user = (await db.execute(sql`select id, role from users where email = ${email}`)).rows[0] as {
+    id: string;
+    role: string;
+  };
+  return { cookie: cookieOf(signIn), userId: user.id, role: user.role };
+}
+
+async function createProject(app: App, s: Session): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/projects",
+    payload: { name: "冒烟项目", goal: "验证 API 层真实执行 SQL" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(res.statusCode, 201, `create project ${res.statusCode}: ${res.body}`);
+  return (res.json() as { project: { id: string } }).project.id;
+}
+
+async function insertRun(s: Session, projectId: string, prompt: string, status: string): Promise<string> {
+  const [proj] = await db
+    .select({ sid: projects.agentSessionId })
+    .from(projects)
+    .where(sql`${projects.id} = ${projectId}`);
+  const [row] = await db
+    .insert(runs)
+    .values({
+      projectId,
+      userId: s.userId,
+      prompt,
+      materialIds: [],
+      agentSessionId: proj!.sid,
+      provider: "custom",
+      model: "smoke-model",
+      status,
+    })
+    .returning({ id: runs.id });
+  return row!.id;
+}
+
+async function insertCompactionEvent(runId: string, seq: number, payload: Record<string, unknown>) {
+  await db.execute(
+    sql`insert into run_events (run_id, seq, kind, payload)
+        values (${runId}, ${seq}, 'compaction', ${JSON.stringify(payload)}::jsonb)`,
+  );
+}
+
+async function listRuns(app: App, s: Session, projectId: string): Promise<Array<{ id: string; compacted: boolean }>> {
+  const res = await app.inject({ method: "GET", url: `/api/projects/${projectId}/runs`, headers: { cookie: s.cookie } });
+  assert.equal(res.statusCode, 200, `list runs ${res.statusCode}: ${res.body}`);
+  return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
+}
+
+function uploadSkillTo(app: App, s: Session, url: string, filename: string, content: string) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const payload = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: text/markdown\r\n\r\n`,
+    ),
+    Buffer.from(content, "utf8"),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return app.inject({
+    method: "POST",
+    url,
+    payload,
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
+function uploadSkill(app: App, s: Session, projectId: string, filename: string, content: string) {
+  return uploadSkillTo(app, s, `/api/projects/${projectId}/skills`, filename, content);
+}
+
+function uploadSkillBinaryTo(
+  app: App,
+  s: Session,
+  url: string,
+  filename: string,
+  data: Buffer,
+  contentType: string,
+) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const payload = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+    ),
+    data,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return app.inject({
+    method: "POST",
+    url,
+    payload,
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
+function uploadSkillBinary(
+  app: App,
+  s: Session,
+  projectId: string,
+  filename: string,
+  data: Buffer,
+  contentType: string,
+) {
+  return uploadSkillBinaryTo(app, s, `/api/projects/${projectId}/skills`, filename, data, contentType);
+}
+
+function uploadSkillBundleTo(
+  app: App,
+  s: Session,
+  url: string,
+  entries: Array<{ path: string; data: Buffer | string }>,
+  opts?: { paths?: string[] },
+) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const chunks: Buffer[] = [];
+  const paths = opts?.paths ?? entries.map((e) => e.path);
+  chunks.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="paths"\r\n\r\n${JSON.stringify(paths)}\r\n`,
+    ),
+  );
+  for (const entry of entries) {
+    const filename = entry.path.split("/").pop() || "file";
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+    );
+    chunks.push(Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, "utf8"));
+    chunks.push(Buffer.from("\r\n"));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return app.inject({
+    method: "POST",
+    url,
+    payload: Buffer.concat(chunks),
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
+function uploadSkillBundle(
+  app: App,
+  s: Session,
+  projectId: string,
+  entries: Array<{ path: string; data: Buffer | string }>,
+  opts?: { paths?: string[] },
+) {
+  return uploadSkillBundleTo(app, s, `/api/projects/${projectId}/skills`, entries, opts);
+}
+
+function skillMd(name: string, description = "多文件技能包"): string {
+  return `---\nname: ${name}\ndescription: ${description}\n---\n\n# 用法\n\n按技能目录里的说明与文件执行。\n`;
+}
+
+test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async () => {
+
+  // 0. 健康检查
+  const health = await app.inject({ method: "GET", url: "/api/health" });
+  assert.equal(health.statusCode, 200);
+  assert.deepEqual(health.json(), { ok: true });
+
+  // 1. 注册 + 登录
+  const s = await newSession(app);
+  assert.ok(s.cookie && s.userId);
+
+  // 2. 鉴权：不带 cookie 不得访问受保护路由
+  const anon = await app.inject({ method: "GET", url: "/api/projects" });
+  assert.equal(anon.statusCode, 401, `未登录应 401, got ${anon.statusCode}`);
+
+  // 3. 建项目
+  const projectId = await createProject(app, s);
+
+  // 4. 查 runs —— 这条查询就是 2026-12-21 线上 500 的那条（含 compacted 子查询）。
+  //    事故根因：sql 模板里 ${runs.id} 渲染成裸 "id"，在子查询里被解析为
+  //    run_events.id（bigint）→ uuid = bigint。这条用例把修复钉死。
+  assert.deepEqual(await listRuns(app, s, projectId), []);
+
+  // 4b. 存在未中止的 compaction end 事件 → compacted=true（走真实 SQL）
+  const compactedRun = await insertRun(s, projectId, "整理过历史的运行", "succeeded");
+  await insertCompactionEvent(compactedRun, 1, { state: "start", reason: "threshold" });
+  await insertCompactionEvent(compactedRun, 2, {
+    state: "end",
+    reason: "threshold",
+    aborted: false,
+    tokensBefore: 120000,
+    estimatedTokensAfter: 30000,
+  });
+  // 4c. 被中止的压缩不算
+  const abortedRun = await insertRun(s, projectId, "被中止的运行", "canceled");
+  await insertCompactionEvent(abortedRun, 1, { state: "end", aborted: true });
+  // 4d. 完全没压缩过
+  const plainRun = await insertRun(s, projectId, "普通运行", "succeeded");
+
+  const byId = new Map((await listRuns(app, s, projectId)).map((r) => [r.id, r.compacted]));
+  assert.equal(byId.get(compactedRun), true, "未中止的 compaction end → compacted=true");
+  assert.equal(byId.get(abortedRun), false, "aborted=true 的 compaction 不应标记为整理过历史");
+  assert.equal(byId.get(plainRun), false, "没有 compaction 事件 → compacted=false");
+
+  // 5. 其它核心 GET 路由都要 200
+  for (const path of [
+    `/api/projects/${projectId}/materials`,
+    `/api/projects/${projectId}/versions`,
+    "/api/settings/providers",
+    "/api/settings/credentials",
+    "/api/projects",
+  ]) {
+    const r = await app.inject({ method: "GET", url: path, headers: { cookie: s.cookie } });
+    assert.equal(r.statusCode, 200, `GET ${path} → ${r.statusCode}: ${r.body}`);
+  }
+
+  // 6. 模型列表：假 Key 打不通供应商，内置目录兜底应 200，且不得回显 Key
+  const models = await app.inject({
+    method: "POST",
+    url: "/api/settings/models",
+    payload: { provider: "minimax-cn", apiKey: "sk-fake-key-0000000000" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(models.statusCode, 200, `models ${models.statusCode}: ${models.body}`);
+  const mj = models.json() as { models: string[]; source: string };
+  assert.ok(mj.models.length > 0 && mj.source === "catalog", `应回退内置目录: ${JSON.stringify(mj)}`);
+  assert.ok(!models.body.includes("sk-fake-key"), "响应不得回显 API Key");
+});
+
+test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async () => {
+  const s = await newSession(app);
+  assert.equal(s.role, "member", "非首个注册用户应为 member");
+  for (const path of [
+    "/api/admin/invites",
+    "/api/admin/users",
+    "/api/admin/usage?days=7",
+    "/api/admin/resources",
+  ]) {
+    const r = await app.inject({ method: "GET", url: path, headers: { cookie: s.cookie } });
+    assert.equal(r.statusCode, 403, `member GET ${path} → ${r.statusCode}`);
+    assert.equal((r.json() as { error: string }).error, "forbidden");
+  }
+});
+
+test("API smoke：/api/runs/active 只返回可见项目的活跃运行", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const queued = await insertRun(s, projectId, "排队中的运行", "queued");
+  await insertRun(s, projectId, "已结束的运行", "succeeded");
+
+  const res = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: s.cookie },
+  });
+  assert.equal(res.statusCode, 200, `active ${res.statusCode}: ${res.body}`);
+  const body = res.json() as {
+    running: number;
+    queued: number;
+    runs: Array<{ id: string; projectId: string; isMine: boolean; status: string }>;
+  };
+  const mine = body.runs.filter((r) => r.projectId === projectId);
+  assert.deepEqual(
+    mine.map((r) => r.id),
+    [queued],
+    "只应出现 queued 的那条；终态运行不进活跃列表",
+  );
+  assert.equal(mine[0]!.isMine, true);
+  assert.equal(mine[0]!.status, "queued");
+  assert.ok(body.queued >= 1 && body.running >= 0);
+
+  // 非成员（含另一个普通用户）看不到别人的活跃任务
+  const other = await newSession(app);
+  const otherRes = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: other.cookie },
+  });
+  assert.equal(otherRes.statusCode, 200, `other active ${otherRes.statusCode}: ${otherRes.body}`);
+  const otherBody = otherRes.json() as { runs: Array<{ projectId: string }> };
+  assert.ok(
+    !otherBody.runs.some((r) => r.projectId === projectId),
+    "非成员不应看到别人的活跃任务",
+  );
+
+  // 未登录不得访问
+  const anon = await app.inject({ method: "GET", url: "/api/runs/active" });
+  assert.equal(anon.statusCode, 401);
+});
+
+test("API smoke：并发设置——成员只读、管理员可改、越界 400、立即生效于 /runs/active", async () => {
+  // 成员：可读（排队提示要显示并发数），不可写
+  const member = await newSession(app);
+  const read1 = await app.inject({
+    method: "GET",
+    url: "/api/settings/platform",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal(read1.statusCode, 200, `read ${read1.statusCode}: ${read1.body}`);
+  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number } }).settings;
+  assert.equal(typeof initial.concurrency, "number");
+  assert.equal(initial.min, 1);
+  assert.equal(initial.max, 8);
+
+  const memberWrite = await app.inject({
+    method: "PATCH",
+    url: "/api/admin/settings",
+    payload: { concurrency: 3 },
+    headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(memberWrite.statusCode, 403, `member PATCH 应 403, got ${memberWrite.statusCode}`);
+
+  // 管理员：改 / 读回 / 越界拒绝
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  for (const bad of [0, 9, 1.5]) {
+    const r = await app.inject({
+      method: "PATCH",
+      url: "/api/admin/settings",
+      payload: { concurrency: bad },
+      headers: { cookie: admin.cookie, origin: APP },
+    });
+    assert.equal(r.statusCode, 400, `concurrency=${bad} 应 400, got ${r.statusCode}`);
+  }
+  const ok = await app.inject({
+    method: "PATCH",
+    url: "/api/admin/settings",
+    payload: { concurrency: 3 },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(ok.statusCode, 200, `PATCH ${ok.statusCode}: ${ok.body}`);
+  assert.equal((ok.json() as { settings: { concurrency: number } }).settings.concurrency, 3);
+
+  const read2 = await app.inject({
+    method: "GET",
+    url: "/api/settings/platform",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal((read2.json() as { settings: { concurrency: number } }).settings.concurrency, 3, "改完立即读回");
+
+  const active = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal((active.json() as { concurrency: number }).concurrency, 3, "/runs/active 应带最新并发数");
+
+  // 还原：避免影响其它用例（本文件共享一个 app 与库）
+  await db.execute(sql`delete from platform_settings where id = 1`);
+});
+
+test("API smoke：服务器资源仅管理员可读，返回 CPU / 内存 / 磁盘 / 负载 / 运行时间", async () => {
+  const member = await newSession(app);
+  const denied = await app.inject({
+    method: "GET",
+    url: "/api/admin/resources",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal(denied.statusCode, 403, `member GET resources → ${denied.statusCode}`);
+  assert.equal((denied.json() as { error: string }).error, "forbidden");
+
+  const anon = await app.inject({ method: "GET", url: "/api/admin/resources" });
+  assert.equal(anon.statusCode, 401);
+
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  const res = await app.inject({
+    method: "GET",
+    url: "/api/admin/resources",
+    headers: { cookie: admin.cookie },
+  });
+  assert.equal(res.statusCode, 200, `resources ${res.statusCode}: ${res.body}`);
+  assert.match(String(res.headers["cache-control"] ?? ""), /no-store/);
+  const r = (res.json() as { resources: SystemResources }).resources;
+  assert.ok(!Number.isNaN(Date.parse(r.collectedAt)), "collectedAt 应为 ISO 时间");
+  assert.ok(r.cpu.cores > 0);
+  assert.ok(
+    r.cpu.usagePercent === null || (r.cpu.usagePercent >= 0 && r.cpu.usagePercent <= 100),
+    `cpu.usagePercent 越界: ${r.cpu.usagePercent}`,
+  );
+  assert.equal(r.cpu.loadAvg.length, 3);
+  assert.ok(r.memory.totalBytes > 0);
+  assert.ok(r.memory.usedBytes >= 0 && r.memory.usedBytes <= r.memory.totalBytes);
+  assert.ok(
+    r.memory.usagePercent === null || (r.memory.usagePercent >= 0 && r.memory.usagePercent <= 100),
+    `memory.usagePercent 越界: ${r.memory.usagePercent}`,
+  );
+  assert.ok(r.uptimeSec >= 0);
+  if (r.disk) {
+    assert.ok(r.disk.totalBytes > 0);
+    assert.ok(
+      r.disk.usagePercent !== null && r.disk.usagePercent >= 0 && r.disk.usagePercent <= 100,
+      `disk.usagePercent 越界: ${r.disk.usagePercent}`,
+    );
+  }
+  assert.ok(!res.body.includes("DATA_DIR"), "响应不暴露内部路径");
+});
+
+test("API smoke：从历史版本恢复——建 restore run、不调模型、与生成互斥", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+
+  // 造一个历史版本（正常由 worker 发布；这里直接插行，只测 API 层与约束）
+  const [version] = await db
+    .insert(versions)
+    .values({
+      projectId,
+      versionNo: 1,
+      prompt: "第一版",
+      previewKey: `${projectId}/v1/`,
+      sourceKey: `versions/${projectId}/v1/source.zip`,
+      fileCount: 3,
+      totalBytes: 100,
+      createdBy: s.userId,
+    })
+    .returning({ id: versions.id });
+
+  // 1. 不存在的版本 → 404
+  const notFound = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${randomUUID()}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(notFound.statusCode, 404);
+
+  // 2. 正常发起 → 201，kind=restore，不绑凭据 / 模型
+  const res = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(res.statusCode, 201, `restore ${res.statusCode}: ${res.body}`);
+  const run = (res.json() as { run: { id: string; kind: string; provider: string | null; restoreFromVersionId: string | null } }).run;
+  assert.equal(run.kind, "restore");
+  assert.equal(run.provider, null);
+  assert.equal(run.restoreFromVersionId, version!.id);
+
+  // 3. 已有活跃任务 → 再发起 restore 409（与任何运行互斥）
+  //    （不用 POST /runs 验证：该用户没配模型 Key，会先被 no_model_key 400 拦住，验不到互斥）
+  const again = await app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(again.statusCode, 409, `again ${again.statusCode}: ${again.body}`);
+  assert.equal((again.json() as { error: string }).error, "active_run_exists");
+
+  // 4. 取消 restore（queued 直接取消）→ 状态 canceled，之后可再次发起
+  const cancel = await app.inject({
+    method: "POST",
+    url: `/api/runs/${run.id}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(cancel.statusCode, 200, `cancel ${cancel.statusCode}: ${cancel.body}`);
+  assert.equal((cancel.json() as { run: { status: string } }).run.status, "canceled");
+
+  // 5. 运行记录列表带 kind / restoreFromVersionId，前端据此隐藏「重试」
+  const list = await app.inject({
+    method: "GET",
+    url: `/api/projects/${projectId}/runs`,
+    headers: { cookie: s.cookie },
+  });
+  const listed = (list.json() as { runs: Array<{ id: string; kind: string; restoreFromVersionId: string | null }> }).runs
+    .find((r) => r.id === run.id);
+  assert.equal(listed?.kind, "restore");
+  assert.equal(listed?.restoreFromVersionId, version!.id);
+});
+
+test("API smoke：分享链接与预览换证——密码 / 有效期 / 撤销 / 按天访问统计", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const [version] = await db.insert(versions).values({
+    projectId, versionNo: 1, prompt: "分享测试", previewKey: `${projectId}/v1/`,
+    sourceKey: `versions/${projectId}/v1/source.zip`, createdBy: s.userId,
+  }).returning({ id: versions.id });
+  const versionId = version!.id;
+  const rootPath = `/p/${projectId}/${versionId}/`;
+
+  // 平台入口必须登录，302 到预览域的一次性换证地址
+  const anon = await app.inject({ method: "GET", url: `/api/projects/${projectId}/versions/${versionId}/preview` });
+  assert.equal(anon.statusCode, 401);
+  const platform = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/versions/${versionId}/preview`, headers: { cookie: s.cookie },
+  });
+  assert.equal(platform.statusCode, 302, platform.body);
+  const accessLocation = platform.headers.location as string;
+  assert.ok(accessLocation.startsWith("https://preview.test/access/"), accessLocation);
+  const accessPath = new URL(accessLocation).pathname;
+
+  // 换证只能发生在预览域；成功后种独立 HttpOnly cookie，再跳回静态预览
+  const wrongHost = await app.inject({ method: "GET", url: accessPath });
+  assert.equal(wrongHost.statusCode, 404);
+  const exchanged = await app.inject({ method: "GET", url: accessPath, headers: { host: "preview.test" } });
+  assert.equal(exchanged.statusCode, 302, exchanged.body);
+  assert.equal(exchanged.headers.location, rootPath);
+  const memberCookie = namedCookie(exchanged, "phalanx_preview");
+
+  // forward_auth：根文档与静态资源都放行；其它版本不能复用该 cookie
+  for (const path of [rootPath, `${rootPath}assets/index.js`]) {
+    const auth = await app.inject({ method: "GET", url: "/api/preview/auth", headers: { cookie: memberCookie, "x-original-uri": path } });
+    assert.equal(auth.statusCode, 200, `${path}: ${auth.body}`);
+  }
+  const wrongVersion = await app.inject({
+    method: "GET", url: "/api/preview/auth",
+    headers: { cookie: memberCookie, "x-original-uri": `/p/${projectId}/${randomUUID()}/` },
+  });
+  assert.equal(wrongVersion.statusCode, 401);
+
+  // 无密码分享：链接可再次从列表复制；访问换发 share cookie
+  const created = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { versionId, expiresInDays: 7 },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const share = (created.json() as { share: { id: string; url: string } }).share;
+  const token = new URL(share.url).pathname.split("/").pop()!;
+  const listed = await app.inject({ method: "GET", url: `/api/projects/${projectId}/shares`, headers: { cookie: s.cookie } });
+  assert.equal(listed.statusCode, 200);
+  assert.equal((listed.json() as { shares: Array<{ url: string }> }).shares.find((x) => x.url === share.url)?.url, share.url);
+
+  const opened = await app.inject({ method: "GET", url: `/s/${token}`, headers: { host: "preview.test" } });
+  assert.equal(opened.statusCode, 302, opened.body);
+  const shareCookie = namedCookie(opened, "phalanx_share");
+  const sharedDoc = await app.inject({
+    method: "GET", url: "/api/preview/auth", headers: { cookie: shareCookie, "x-original-uri": rootPath },
+  });
+  assert.equal(sharedDoc.statusCode, 200, sharedDoc.body);
+  // 静态资源同样要鉴权，但不能把每个 JS/CSS 请求都算成一次访问
+  const sharedAsset = await app.inject({
+    method: "GET", url: "/api/preview/auth", headers: { cookie: shareCookie, "x-original-uri": `${rootPath}assets/index.js` },
+  });
+  assert.equal(sharedAsset.statusCode, 200);
+  let shareRow = (await db.execute(sql`select visit_count from preview_shares where id = ${share.id}`)).rows[0] as { visit_count: number };
+  assert.equal(Number(shareRow.visit_count), 1, "资源请求不计访问次数");
+  await app.inject({ method: "GET", url: "/api/preview/auth", headers: { cookie: shareCookie, "x-original-uri": rootPath } });
+  shareRow = (await db.execute(sql`select visit_count from preview_shares where id = ${share.id}`)).rows[0] as { visit_count: number };
+  assert.equal(Number(shareRow.visit_count), 2);
+  const visits = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/shares/${share.id}/visits?days=30`, headers: { cookie: s.cookie },
+  });
+  assert.equal(visits.statusCode, 200);
+  assert.equal((visits.json() as { visits: Array<{ visits: number }> }).visits.reduce((n, x) => n + Number(x.visits), 0), 2);
+
+  // 数字密码：错误密码 401，正确密码换 cookie；密码不进 token / 列表
+  const protectedCreate = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { versionId, expiresInDays: 1, password: "1234" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(protectedCreate.statusCode, 201, protectedCreate.body);
+  const protectedShare = (protectedCreate.json() as { share: { id: string; url: string; hasPassword: boolean } }).share;
+  assert.equal(protectedShare.hasPassword, true);
+  assert.ok(!protectedShare.url.includes("1234"));
+  const protectedToken = new URL(protectedShare.url).pathname.split("/").pop()!;
+  const passwordGate = await app.inject({ method: "GET", url: `/s/${protectedToken}`, headers: { host: "preview.test" } });
+  assert.equal(passwordGate.statusCode, 200);
+  assert.match(passwordGate.body, /这个演示受密码保护/);
+  const wrongPassword = await app.inject({
+    method: "POST", url: `/s/${protectedToken}/unlock`, payload: "password=0000",
+    headers: { host: "preview.test", "content-type": "application/x-www-form-urlencoded" },
+  });
+  assert.equal(wrongPassword.statusCode, 401, wrongPassword.body);
+  const unlocked = await app.inject({
+    method: "POST", url: `/s/${protectedToken}/unlock`, payload: "password=1234",
+    headers: { host: "preview.test", "content-type": "application/x-www-form-urlencoded" },
+  });
+  assert.equal(unlocked.statusCode, 302, unlocked.body);
+  const protectedCookie = namedCookie(unlocked, "phalanx_share");
+
+  // 撤销立即生效，即使访客手里已有 cookie
+  const revoked = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/shares/${share.id}/revoke`, payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(revoked.statusCode, 200, revoked.body);
+  const afterRevoke = await app.inject({
+    method: "GET", url: "/api/preview/auth", headers: { cookie: shareCookie, "x-original-uri": rootPath },
+  });
+  assert.equal(afterRevoke.statusCode, 401);
+  const revokedPage = await app.inject({ method: "GET", url: `/s/${token}`, headers: { host: "preview.test" } });
+  assert.equal(revokedPage.statusCode, 404);
+
+  // 过期同样立即生效，入口返回 410
+  await db.execute(sql`update preview_shares set expires_at = now() - interval '1 second' where id = ${protectedShare.id}`);
+  const expiredPage = await app.inject({ method: "GET", url: `/s/${protectedToken}`, headers: { host: "preview.test" } });
+  assert.equal(expiredPage.statusCode, 410);
+  const afterExpiry = await app.inject({
+    method: "GET", url: "/api/preview/auth", headers: { cookie: protectedCookie, "x-original-uri": rootPath },
+  });
+  assert.equal(afterExpiry.statusCode, 401);
+});
+
+test("API smoke：项目提示词模板 CRUD、权限与重名约束", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const created = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`,
+    payload: { name: "零售方案", prompt: "基于材料制作连锁零售客户方案演示" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const template = (created.json() as { template: { id: string; name: string } }).template;
+
+  const duplicate = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`,
+    payload: { name: "零售方案", prompt: "另一个版本" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal((duplicate.json() as { error: string }).error, "template_name_exists");
+
+  const viewer = await newSession(app);
+  await db.insert(promptTemplates).values({ projectId, name: "第二个模板", prompt: "内容", createdBy: s.userId });
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerRead = await app.inject({ method: "GET", url: `/api/projects/${projectId}/prompt-templates`, headers: { cookie: viewer.cookie } });
+  assert.equal(viewerRead.statusCode, 200);
+  assert.equal((viewerRead.json() as { templates: unknown[] }).templates.length, 2);
+  const viewerWrite = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`, payload: { name: "越权", prompt: "x" },
+    headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerWrite.statusCode, 403);
+
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/prompt-templates/${template.id}`,
+    payload: { name: "零售方案 v2", prompt: "更新后的提示词" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/prompt-templates/${template.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(removed.statusCode, 200);
+});
+
+test("API smoke：项目自定义技能上传、查看、编辑、校验、权限与删除", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+
+  const valid = "---\nname: retail-demo\ndescription: 把零售资料做成可交互演示站\n---\n\n# 步骤\n\n先读资料再改页面。\n";
+  const created = await uploadSkill(app, s, projectId, "SKILL.md", valid);
+  assert.equal(created.statusCode, 201, created.body);
+  const skill = (created.json() as { skill: { id: string; name: string; description: string; content?: string } }).skill;
+  assert.equal(skill.name, "retail-demo");
+  assert.equal(skill.description, "把零售资料做成可交互演示站");
+  assert.equal(skill.content, undefined, "响应不回传正文");
+
+  // 列表不带正文，详情带完整 SKILL.md
+  const list = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal(list.statusCode, 200, list.body);
+  const listed = (list.json() as { skills: Array<{ content?: string }> }).skills;
+  assert.equal(listed[0]?.content, undefined, "列表不回传正文");
+  const detail = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie } });
+  assert.equal(detail.statusCode, 200, detail.body);
+  assert.equal((detail.json() as { skill: { content: string } }).skill.content, valid);
+
+  // 同名冲突
+  const dup = await uploadSkill(app, s, projectId, "other.md", valid);
+  assert.equal(dup.statusCode, 409);
+  assert.equal((dup.json() as { error: string }).error, "skill_name_exists");
+
+  // 保留名（内置 build-site）
+  const reserved = await uploadSkill(
+    app, s, projectId, "SKILL.md",
+    "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n",
+  );
+  assert.equal(reserved.statusCode, 400);
+  assert.equal((reserved.json() as { error: string }).error, "skill_name_reserved");
+
+  // 非法 frontmatter
+  const invalid = await uploadSkill(app, s, projectId, "bad.md", "# 没有 frontmatter\n");
+  assert.equal(invalid.statusCode, 400);
+  assert.equal((invalid.json() as { error: string }).error, "invalid_skill");
+
+  // 非 .md
+  const wrongType = await uploadSkill(app, s, projectId, "skill.txt", valid);
+  assert.equal(wrongType.statusCode, 400);
+  assert.equal((wrongType.json() as { error: string }).error, "unsupported_file_type");
+
+  // 含高危密钥（DLP 与守卫 / 材料同一份规则）
+  const secret = await uploadSkill(
+    app, s, projectId, "secret.md",
+    "---\nname: leaky\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n",
+  );
+  assert.equal(secret.statusCode, 400);
+  assert.equal((secret.json() as { error: string }).error, "skill_contains_secret");
+
+  // 在线编辑：校验与上传一致（frontmatter / 保留名 / 密钥）
+  const badPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "# 没有 frontmatter\n" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(badPatch.statusCode, 400);
+  assert.equal((badPatch.json() as { error: string }).error, "invalid_skill");
+  const reservedPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(reservedPatch.statusCode, 400);
+  assert.equal((reservedPatch.json() as { error: string }).error, "skill_name_reserved");
+  const secretPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: "---\nname: retail-demo\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(secretPatch.statusCode, 400);
+  assert.equal((secretPatch.json() as { error: string }).error, "skill_contains_secret");
+
+  // 保存编辑：改名 / 改描述 / 改正文，响应只回摘要，详情与列表同步
+  const edited = "---\nname: retail-demo-v2\ndescription: 更新后的零售演示技能\n---\n\n# 步骤\n\n先核对数据口径，再改页面。\n";
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const patchedSkill = (patched.json() as { skill: { name: string; description: string; content?: string } }).skill;
+  assert.equal(patchedSkill.name, "retail-demo-v2");
+  assert.equal(patchedSkill.description, "更新后的零售演示技能");
+  assert.equal(patchedSkill.content, undefined, "响应不回传正文");
+  const detailAfterEdit = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(detailAfterEdit.statusCode, 200, detailAfterEdit.body);
+  assert.equal((detailAfterEdit.json() as { skill: { content: string } }).skill.content, edited);
+  const listAfterEdit = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal((listAfterEdit.json() as { skills: Array<{ name: string }> }).skills[0]?.name, "retail-demo-v2");
+
+  // 改名撞上已有技能 → 409
+  const second = await uploadSkill(app, s, projectId, "second.md", "---\nname: second-skill\ndescription: 第二个技能\n---\n\n正文\n");
+  assert.equal(second.statusCode, 201, second.body);
+  const secondId = (second.json() as { skill: { id: string } }).skill.id;
+  const conflict = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited.replace("retail-demo-v2", "second-skill") },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal((conflict.json() as { error: string }).error, "skill_name_exists");
+  const removeSecond = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${secondId}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removeSecond.statusCode, 200, removeSecond.body);
+
+  // viewer 可读列表与详情，不可编辑
+  const viewer = await newSession(app);
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerRead = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: viewer.cookie } });
+  assert.equal(viewerRead.statusCode, 200, viewerRead.body);
+  const viewerSkills = (viewerRead.json() as { skills: Array<{ id: string; name: string }> }).skills;
+  assert.equal(viewerSkills.length, 1);
+  assert.equal(viewerSkills[0]?.name, "retail-demo-v2");
+  const viewerDetail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: viewer.cookie },
+  });
+  assert.equal(viewerDetail.statusCode, 200, viewerDetail.body);
+  assert.equal((viewerDetail.json() as { skill: { content: string } }).skill.content, edited);
+  const viewerWrite = await uploadSkill(
+    app, viewer, projectId, "viewer.md",
+    "---\nname: viewer-skill\ndescription: 越权上传\n---\n\n正文\n",
+  );
+  assert.equal(viewerWrite.statusCode, 403);
+  const viewerPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: valid }, headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerPatch.statusCode, 403);
+  const viewerDelete = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerDelete.statusCode, 403);
+
+  // 归档后不可修改
+  await db.execute(sql`update projects set status = 'archived', archived_at = now() where id = ${projectId}`);
+  const archivedUpload = await uploadSkill(
+    app, s, projectId, "archived.md",
+    "---\nname: archived-skill\ndescription: 归档后上传\n---\n\n正文\n",
+  );
+  assert.equal(archivedUpload.statusCode, 409);
+  assert.equal((archivedUpload.json() as { error: string }).error, "project_archived");
+  const archivedPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(archivedPatch.statusCode, 409);
+  assert.equal((archivedPatch.json() as { error: string }).error, "project_archived");
+  const archivedDelete = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(archivedDelete.statusCode, 409);
+  await db.execute(sql`update projects set status = 'active', archived_at = null where id = ${projectId}`);
+
+  // 删除与不存在
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const removedAgain = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removedAgain.statusCode, 404);
+  const missingDetail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(missingDetail.statusCode, 404);
+  assert.equal((missingDetail.json() as { error: string }).error, "skill_not_found");
+  const missingPatch = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
+    payload: { content: edited }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(missingPatch.statusCode, 404);
+  assert.equal((missingPatch.json() as { error: string }).error, "skill_not_found");
+  const afterDelete = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal((afterDelete.json() as { skills: unknown[] }).skills.length, 0);
+});
+
+test("API smoke：多文件技能包（文件夹 / zip）上传、存储、校验与级联删除", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+
+  // 1. 选择文件夹（files + paths）：带顶层目录、脚本 / 参考文档 / 二进制素材与系统垃圾文件
+  const pdfManifest = skillMd("pdf-tools", "处理 PDF 的技能包");
+  const iconBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02]);
+  const folder = await uploadSkillBundle(app, s, projectId, [
+    { path: "pdf-tools/SKILL.md", data: pdfManifest },
+    { path: "pdf-tools/scripts/run.sh", data: "#!/usr/bin/env bash\necho ok\n" },
+    { path: "pdf-tools/references/formats.md", data: "# 支持格式\n\n- PDF\n" },
+    { path: "pdf-tools/assets/icon.png", data: iconBytes },
+    { path: "pdf-tools/.DS_Store", data: "junk" },
+  ]);
+  assert.equal(folder.statusCode, 201, folder.body);
+  const pdfSkill = (folder.json() as {
+    skill: { id: string; name: string; fileCount: number; content?: string };
+  }).skill;
+  assert.equal(pdfSkill.name, "pdf-tools");
+  assert.equal(pdfSkill.fileCount, 4, "SKILL.md + 3 个附带文件（.DS_Store 被忽略）");
+  assert.equal(pdfSkill.content, undefined, "写响应不回传正文");
+
+  const list = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie },
+  });
+  assert.equal(list.statusCode, 200, list.body);
+  const listed = (list.json() as { skills: Array<{ fileCount: number; content?: string }> }).skills;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.fileCount, 4);
+  assert.equal(listed[0]?.content, undefined, "列表不回传正文");
+
+  const detail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${pdfSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(detail.statusCode, 200, detail.body);
+  const pdfDetail = (detail.json() as {
+    skill: { content: string; fileCount: number; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(pdfDetail.content, pdfManifest);
+  assert.equal(pdfDetail.fileCount, 4);
+  assert.deepEqual(
+    pdfDetail.files.map((f) => f.path),
+    ["assets/icon.png", "references/formats.md", "scripts/run.sh"],
+  );
+  assert.equal(pdfDetail.files[0]?.sizeBytes, iconBytes.length);
+  assert.equal(pdfDetail.files.some((f) => f.path === "SKILL.md"), false, "SKILL.md 不重复出现在附带文件里");
+
+  // 数据库按相对路径保存原始字节
+  const stored = await pool.query<{ path: string; size_bytes: number; hex: string }>(
+    `SELECT f.path, f.size_bytes, encode(f.data, 'hex') AS hex
+       FROM project_skill_files f JOIN project_skills s ON s.id = f.skill_id
+      WHERE s.project_id = $1 ORDER BY f.path`,
+    [projectId],
+  );
+  assert.deepEqual(
+    stored.rows.map((r) => r.path),
+    ["assets/icon.png", "references/formats.md", "scripts/run.sh"],
+  );
+  assert.equal(stored.rows[0]?.size_bytes, iconBytes.length);
+  assert.equal(stored.rows[0]?.hex, iconBytes.toString("hex"));
+
+  // 2. zip 技能包：顶层目录 + __MACOSX / .DS_Store 垃圾项
+  const excelManifest = skillMd("excel-tools", "处理表格的 zip 技能包");
+  const zipBytes = Buffer.from(
+    zipSync({
+      "excel-tools/SKILL.md": strToU8(excelManifest),
+      "excel-tools/scripts/convert.py": strToU8("print('ok')\n"),
+      "__MACOSX/._SKILL.md": strToU8("junk"),
+      "excel-tools/.DS_Store": strToU8("junk"),
+    }),
+  );
+  const zipped = await uploadSkillBinary(app, s, projectId, "excel-tools.zip", zipBytes, "application/zip");
+  assert.equal(zipped.statusCode, 201, zipped.body);
+  const excelSkill = (zipped.json() as {
+    skill: { id: string; name: string; fileCount: number; content?: string };
+  }).skill;
+  assert.equal(excelSkill.name, "excel-tools");
+  assert.equal(excelSkill.fileCount, 2);
+  assert.equal(excelSkill.content, undefined);
+  const excelDetailRes = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(excelDetailRes.statusCode, 200, excelDetailRes.body);
+  const excelDetail = (excelDetailRes.json() as {
+    skill: { content: string; fileCount: number; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(excelDetail.content, excelManifest);
+  assert.deepEqual(excelDetail.files, [
+    { path: "scripts/convert.py", sizeBytes: Buffer.byteLength("print('ok')\n") },
+  ]);
+
+  // 3. 在线编辑 SKILL.md 不改动附带文件
+  const editedManifest = skillMd("excel-tools-v2", "改名后的 zip 技能包");
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${excelSkill.id}`,
+    payload: { content: editedManifest }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const patchedSkill = (patched.json() as { skill: { name: string; fileCount: number; content?: string } }).skill;
+  assert.equal(patchedSkill.name, "excel-tools-v2");
+  assert.equal(patchedSkill.fileCount, 2);
+  assert.equal(patchedSkill.content, undefined);
+  const excelAfterPatch = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie },
+  });
+  const excelAfter = (excelAfterPatch.json() as {
+    skill: { content: string; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(excelAfter.content, editedManifest);
+  assert.equal(excelAfter.files.length, 1);
+
+  // 4. 路径穿越、绝对路径、隐藏文件、扩展名限制、嵌套清单、缺失清单、重复文件与空文件
+  const traversal = await uploadSkillBundle(app, s, projectId, [
+    { path: "bad/SKILL.md", data: skillMd("bad-traversal") },
+    { path: "bad/../evil.sh", data: "echo evil\n" },
+  ]);
+  assert.equal(traversal.statusCode, 400, traversal.body);
+  assert.equal((traversal.json() as { error: string }).error, "invalid_skill");
+
+  const absolute = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-absolute") },
+    { path: "/etc/passwd", data: "root:x:0:0\n" },
+  ]);
+  assert.equal(absolute.statusCode, 400, absolute.body);
+  assert.equal((absolute.json() as { error: string }).error, "invalid_skill");
+
+  const hidden = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-hidden") },
+    { path: ".env", data: "A=1\n" },
+  ]);
+  assert.equal(hidden.statusCode, 400, hidden.body);
+  assert.equal((hidden.json() as { error: string }).error, "invalid_skill");
+
+  const blockedExt = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-ext") },
+    { path: "bin/tool.exe", data: "MZ" },
+  ]);
+  assert.equal(blockedExt.statusCode, 400, blockedExt.body);
+  assert.equal((blockedExt.json() as { error: string }).error, "unsupported_file_type");
+
+  const nested = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("nested-manifest") },
+    { path: "sub/SKILL.md", data: skillMd("inner") },
+  ]);
+  assert.equal(nested.statusCode, 400, nested.body);
+  assert.equal((nested.json() as { error: string }).error, "invalid_skill");
+
+  const missing = await uploadSkillBundle(app, s, projectId, [
+    { path: "only/scripts/run.sh", data: "echo hi\n" },
+  ]);
+  assert.equal(missing.statusCode, 400, missing.body);
+  assert.equal((missing.json() as { error: string }).error, "invalid_skill");
+
+  const duplicate = await uploadSkillBundle(
+    app,
+    s,
+    projectId,
+    [
+      { path: "SKILL.md", data: skillMd("duplicate-file") },
+      { path: "scripts/a.sh", data: "one\n" },
+      { path: "scripts/a.sh", data: "two\n" },
+    ],
+    { paths: ["SKILL.md", "scripts/a.sh", "scripts/a.sh"] },
+  );
+  assert.equal(duplicate.statusCode, 400, duplicate.body);
+  assert.equal((duplicate.json() as { error: string }).error, "invalid_skill");
+
+  const emptyExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("empty-extra") },
+    { path: "scripts/empty.sh", data: "" },
+  ]);
+  assert.equal(emptyExtra.statusCode, 400, emptyExtra.body);
+  assert.equal((emptyExtra.json() as { error: string }).error, "empty_file");
+
+  // 5. 附带文件含密钥（文本走 DLP）
+  const secretExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("leaky-extra") },
+    { path: "scripts/leak.txt", data: "key: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+  ]);
+  assert.equal(secretExtra.statusCode, 400, secretExtra.body);
+  assert.equal((secretExtra.json() as { error: string }).error, "skill_contains_secret");
+
+  // 6. 数量与大小限制
+  const tooMany = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("too-many-files") },
+    ...Array.from({ length: LIMITS.maxSkillFiles }, (_, i) => ({
+      path: `notes/${String(i).padStart(2, "0")}.txt`,
+      data: "x",
+    })),
+  ]);
+  assert.equal(tooMany.statusCode, 400, tooMany.body);
+  assert.equal((tooMany.json() as { error: string }).error, "too_many_skill_files");
+
+  const bigExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("big-extra") },
+    { path: "assets/big.bin.png", data: Buffer.alloc(LIMITS.maxSkillFileBytes + 1, 0x61) },
+  ]);
+  assert.equal(bigExtra.statusCode, 413, bigExtra.body);
+  assert.equal((bigExtra.json() as { error: string }).error, "skill_file_too_large");
+
+  const tooBig = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("too-big-bundle") },
+    ...Array.from({ length: 3 }, (_, i) => ({
+      path: `assets/part-${i}.png`,
+      data: Buffer.alloc(1800 * 1024, 0),
+    })),
+  ]);
+  assert.equal(tooBig.statusCode, 413, tooBig.body);
+  assert.equal((tooBig.json() as { error: string }).error, "skill_too_large");
+
+  // 7. 损坏的 zip 与 zip-slip
+  const brokenZip = await uploadSkillBinary(
+    app, s, projectId, "broken.zip", Buffer.from("not a zip file"), "application/zip",
+  );
+  assert.equal(brokenZip.statusCode, 400, brokenZip.body);
+  assert.equal((brokenZip.json() as { error: string }).error, "invalid_skill");
+
+  const slipZip = Buffer.from(
+    zipSync({
+      "SKILL.md": strToU8(skillMd("zip-slip")),
+      "../escape.sh": strToU8("echo escape\n"),
+    }),
+  );
+  const slip = await uploadSkillBinary(app, s, projectId, "slip.zip", slipZip, "application/zip");
+  assert.equal(slip.statusCode, 400, slip.body);
+  assert.equal((slip.json() as { error: string }).error, "invalid_skill");
+
+  // 8. 权限与归档沿用同一门禁
+  const viewer = await newSession(app);
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerBundle = await uploadSkillBundle(app, viewer, projectId, [
+    { path: "SKILL.md", data: skillMd("viewer-bundle") },
+  ]);
+  assert.equal(viewerBundle.statusCode, 403, viewerBundle.body);
+
+  await db.execute(sql`update projects set status = 'archived', archived_at = now() where id = ${projectId}`);
+  const archivedBundle = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("archived-bundle") },
+  ]);
+  assert.equal(archivedBundle.statusCode, 409, archivedBundle.body);
+  assert.equal((archivedBundle.json() as { error: string }).error, "project_archived");
+  await db.execute(sql`update projects set status = 'active', archived_at = null where id = ${projectId}`);
+
+  // 9. 删除技能级联删除附带文件
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const leftover = await pool.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM project_skill_files WHERE skill_id = $1`,
+    [excelSkill.id],
+  );
+  assert.equal(leftover.rows[0]?.count, 0);
+  const pdfStill = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${pdfSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(pdfStill.statusCode, 200, pdfStill.body);
+  assert.equal((pdfStill.json() as { skill: { files: unknown[] } }).skill.files.length, 3);
+});
+
+test("API smoke：平台级技能（管理员维护、成员只读、多文件、校验与级联删除）", async () => {
+  const member = await newSession(app);
+  assert.equal(member.role, "member");
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+
+  // 平台技能是全局表：清掉可能残留的同前缀数据（附带文件由外键级联）
+  await db.execute(sql`delete from platform_skills where name like 'smoke-plat-%'`);
+
+  // 1. 未登录一律 401；成员只读，写操作 403
+  const anonList = await app.inject({ method: "GET", url: "/api/platform/skills" });
+  assert.equal(anonList.statusCode, 401);
+  const memberUpload = await uploadSkillTo(app, member, "/api/platform/skills", "SKILL.md", skillMd("smoke-plat-member"));
+  assert.equal(memberUpload.statusCode, 403);
+  assert.equal((memberUpload.json() as { error: string }).error, "forbidden");
+
+  const memberList = await app.inject({ method: "GET", url: "/api/platform/skills", headers: { cookie: member.cookie } });
+  assert.equal(memberList.statusCode, 200, memberList.body);
+  assert.deepEqual((memberList.json() as { skills: unknown[] }).skills, []);
+
+  // 内置技能对所有登录成员只读可见，包含完整 SKILL.md，不能被当作 UUID 详情路由
+  const builtin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin", headers: { cookie: member.cookie } });
+  assert.equal(builtin.statusCode, 200, builtin.body);
+  const builtinSkills = (builtin.json() as { skills: Array<{ name: string; content: string; builtin: boolean }> }).skills;
+  const buildSite = builtinSkills.find((s) => s.name === "build-site");
+  assert.ok(buildSite?.content.includes("name: build-site"), "应读取 runner 资源里的真实 build-site/SKILL.md");
+  assert.equal(buildSite?.builtin, true);
+  const anonBuiltin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin" });
+  assert.equal(anonBuiltin.statusCode, 401);
+
+  const notMultipart = await app.inject({
+    method: "POST", url: "/api/platform/skills", payload: { a: 1 },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(notMultipart.statusCode, 400);
+  assert.equal((notMultipart.json() as { error: string }).error, "invalid_request");
+
+  // 2. 管理员上传单个 .md
+  const md = skillMd("smoke-plat-md", "平台级演示技能");
+  const created = await uploadSkillTo(app, admin, "/api/platform/skills", "SKILL.md", md);
+  assert.equal(created.statusCode, 201, created.body);
+  const mdSkill = (created.json() as {
+    skill: { id: string; name: string; description: string; uploadedBy: string; content?: string; fileCount: number };
+  }).skill;
+  assert.equal(mdSkill.name, "smoke-plat-md");
+  assert.equal(mdSkill.description, "平台级演示技能");
+  assert.equal(mdSkill.content, undefined, "响应不回传正文");
+  assert.equal(mdSkill.fileCount, 1);
+  assert.equal(mdSkill.uploadedBy, admin.userId);
+
+  // 3. 文件夹技能包：附带文件按原始字节落 platform_skill_files，.DS_Store 忽略
+  const bundleManifest = skillMd("smoke-plat-bundle", "带附带文件的平台技能");
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2, 3]);
+  const bundle = await uploadSkillBundleTo(app, admin, "/api/platform/skills", [
+    { path: "SKILL.md", data: bundleManifest },
+    { path: "scripts/run.py", data: "print('hi')\n" },
+    { path: "assets/logo.png", data: pngBytes },
+    { path: ".DS_Store", data: "junk" },
+  ]);
+  assert.equal(bundle.statusCode, 201, bundle.body);
+  const bundleSkill = (bundle.json() as { skill: { id: string; name: string; fileCount: number } }).skill;
+  assert.equal(bundleSkill.name, "smoke-plat-bundle");
+  assert.equal(bundleSkill.fileCount, 3);
+
+  // zip 技能包（可剥一层顶层目录）
+  const zipBytes = Buffer.from(
+    zipSync({
+      "plat-zip/SKILL.md": strToU8(skillMd("smoke-plat-zip", "zip 平台技能")),
+      "plat-zip/reference/guide.md": strToU8("# 指南\n"),
+    }),
+  );
+  const zipped = await uploadSkillBinaryTo(app, admin, "/api/platform/skills", "plat.zip", zipBytes, "application/zip");
+  assert.equal(zipped.statusCode, 201, zipped.body);
+  const zipSkill = (zipped.json() as { skill: { id: string; name: string; fileCount: number } }).skill;
+  assert.equal(zipSkill.name, "smoke-plat-zip");
+  assert.equal(zipSkill.fileCount, 2);
+
+  // 4. 成员可读列表（不回传正文）与详情（正文 + 附带文件清单，按路径排序）
+  const list = await app.inject({ method: "GET", url: "/api/platform/skills", headers: { cookie: member.cookie } });
+  assert.equal(list.statusCode, 200, list.body);
+  const listed = (list.json() as { skills: Array<{ name: string; content?: string; fileCount: number }> }).skills;
+  assert.deepEqual(
+    listed.map((s) => ({ name: s.name, fileCount: s.fileCount })),
+    [
+      { name: "smoke-plat-md", fileCount: 1 },
+      { name: "smoke-plat-bundle", fileCount: 3 },
+      { name: "smoke-plat-zip", fileCount: 2 },
+    ],
+  );
+  assert.ok(listed.every((s) => s.content === undefined), "列表不回传正文");
+
+  const detail = await app.inject({
+    method: "GET", url: `/api/platform/skills/${bundleSkill.id}`, headers: { cookie: member.cookie },
+  });
+  assert.equal(detail.statusCode, 200, detail.body);
+  const detailSkill = (detail.json() as {
+    skill: { content: string; fileCount: number; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(detailSkill.content, bundleManifest);
+  assert.equal(detailSkill.fileCount, 3);
+  assert.deepEqual(detailSkill.files, [
+    { path: "assets/logo.png", sizeBytes: pngBytes.length },
+    { path: "scripts/run.py", sizeBytes: 12 },
+  ]);
+
+  const stored = await pool.query<{ path: string; size_bytes: number; data: Buffer }>(
+    `SELECT path, size_bytes, data FROM platform_skill_files WHERE skill_id = $1 ORDER BY path`,
+    [bundleSkill.id],
+  );
+  assert.equal(stored.rows.length, 2);
+  assert.equal(stored.rows[0]?.path, "assets/logo.png");
+  assert.equal(stored.rows[0]?.size_bytes, pngBytes.length);
+  assert.deepEqual(stored.rows[0]?.data, pngBytes);
+  assert.equal(stored.rows[1]?.data.toString("utf8"), "print('hi')\n");
+
+  // 5. 校验与项目技能同一套：重名 / 保留名 / 非法 frontmatter / 密钥 / 路径穿越
+  const dup = await uploadSkillTo(app, admin, "/api/platform/skills", "other.md", md);
+  assert.equal(dup.statusCode, 409, dup.body);
+  assert.equal((dup.json() as { error: string }).error, "skill_name_exists");
+
+  const reserved = await uploadSkillTo(
+    app, admin, "/api/platform/skills", "SKILL.md",
+    "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n",
+  );
+  assert.equal(reserved.statusCode, 400);
+  assert.equal((reserved.json() as { error: string }).error, "skill_name_reserved");
+
+  const invalid = await uploadSkillTo(app, admin, "/api/platform/skills", "bad.md", "# 没有 frontmatter\n");
+  assert.equal(invalid.statusCode, 400);
+  assert.equal((invalid.json() as { error: string }).error, "invalid_skill");
+
+  const secret = await uploadSkillTo(
+    app, admin, "/api/platform/skills", "secret.md",
+    "---\nname: smoke-plat-secret\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n",
+  );
+  assert.equal(secret.statusCode, 400);
+  assert.equal((secret.json() as { error: string }).error, "skill_contains_secret");
+
+  const secretAsset = await uploadSkillBundleTo(app, admin, "/api/platform/skills", [
+    { path: "SKILL.md", data: skillMd("smoke-plat-secret-asset") },
+    { path: "scripts/leak.txt", data: "key: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+  ]);
+  assert.equal(secretAsset.statusCode, 400, secretAsset.body);
+  assert.equal((secretAsset.json() as { error: string }).error, "skill_contains_secret");
+
+  const traversal = await uploadSkillBundleTo(app, admin, "/api/platform/skills", [
+    { path: "SKILL.md", data: skillMd("smoke-plat-traversal") },
+    { path: "../escape.sh", data: "echo escape\n" },
+  ]);
+  assert.equal(traversal.statusCode, 400, traversal.body);
+  assert.equal((traversal.json() as { error: string }).error, "invalid_skill");
+
+  // 6. 成员不能编辑 / 删除
+  const memberPatch = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${mdSkill.id}`,
+    payload: { content: md }, headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(memberPatch.statusCode, 403);
+  const memberDelete = await app.inject({
+    method: "DELETE", url: `/api/platform/skills/${mdSkill.id}`,
+    headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(memberDelete.statusCode, 403);
+
+  // 7. 管理员在线编辑：校验与上传一致；附带文件保留；改名撞车 409
+  const badPatch = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${bundleSkill.id}`,
+    payload: { content: "# 没有 frontmatter\n" }, headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(badPatch.statusCode, 400);
+  assert.equal((badPatch.json() as { error: string }).error, "invalid_skill");
+  const reservedPatch = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${bundleSkill.id}`,
+    payload: { content: "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n" },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(reservedPatch.statusCode, 400);
+  assert.equal((reservedPatch.json() as { error: string }).error, "skill_name_reserved");
+  const secretPatch = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${bundleSkill.id}`,
+    payload: { content: "---\nname: smoke-plat-bundle\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(secretPatch.statusCode, 400);
+  assert.equal((secretPatch.json() as { error: string }).error, "skill_contains_secret");
+
+  const edited = "---\nname: smoke-plat-bundle-v2\ndescription: 更新后的平台技能\n---\n\n# 新步骤\n\n先看参考文档再动手。\n";
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${bundleSkill.id}`,
+    payload: { content: edited }, headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const patchedSkill = (patched.json() as { skill: { name: string; description: string; content?: string; fileCount: number } }).skill;
+  assert.equal(patchedSkill.name, "smoke-plat-bundle-v2");
+  assert.equal(patchedSkill.description, "更新后的平台技能");
+  assert.equal(patchedSkill.content, undefined, "响应不回传正文");
+  assert.equal(patchedSkill.fileCount, 3);
+  const detailAfterEdit = await app.inject({
+    method: "GET", url: `/api/platform/skills/${bundleSkill.id}`, headers: { cookie: member.cookie },
+  });
+  assert.equal(detailAfterEdit.statusCode, 200, detailAfterEdit.body);
+  const afterEdit = (detailAfterEdit.json() as { skill: { content: string; files: unknown[] } }).skill;
+  assert.equal(afterEdit.content, edited);
+  assert.equal(afterEdit.files.length, 2);
+
+  const conflict = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${mdSkill.id}`,
+    payload: { content: edited }, headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal((conflict.json() as { error: string }).error, "skill_name_exists");
+
+  // 8. 不存在的技能 → 404
+  const missingId = randomUUID();
+  const missingDetail = await app.inject({
+    method: "GET", url: `/api/platform/skills/${missingId}`, headers: { cookie: admin.cookie },
+  });
+  assert.equal(missingDetail.statusCode, 404);
+  assert.equal((missingDetail.json() as { error: string }).error, "skill_not_found");
+  const missingPatch = await app.inject({
+    method: "PATCH", url: `/api/platform/skills/${missingId}`,
+    payload: { content: edited }, headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(missingPatch.statusCode, 404);
+  assert.equal((missingPatch.json() as { error: string }).error, "skill_not_found");
+  const missingDelete = await app.inject({
+    method: "DELETE", url: `/api/platform/skills/${missingId}`,
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(missingDelete.statusCode, 404);
+  assert.equal((missingDelete.json() as { error: string }).error, "skill_not_found");
+
+  // 9. 删除技能级联删除附带文件
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/platform/skills/${bundleSkill.id}`,
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const leftover = await pool.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM platform_skill_files WHERE skill_id = $1`,
+    [bundleSkill.id],
+  );
+  assert.equal(leftover.rows[0]?.count, 0);
+  const removedAgain = await app.inject({
+    method: "DELETE", url: `/api/platform/skills/${bundleSkill.id}`,
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(removedAgain.statusCode, 404);
+
+  // 10. 平台技能总量上限
+  await db.execute(sql`delete from platform_skills where name like 'smoke-plat-%'`);
+  await db.execute(sql`
+    insert into platform_skills (name, description, content)
+    select 'smoke-plat-limit-' || g, '占位技能', 'placeholder'
+    from generate_series(1, ${LIMITS.maxPlatformSkills}) as g
+  `);
+  const overLimit = await uploadSkillTo(app, admin, "/api/platform/skills", "SKILL.md", skillMd("smoke-plat-over"));
+  assert.equal(overLimit.statusCode, 409, overLimit.body);
+  assert.equal((overLimit.json() as { error: string }).error, "too_many_skills");
+  await db.execute(sql`delete from platform_skills where name like 'smoke-plat-%'`);
+
+  const afterCleanup = await app.inject({ method: "GET", url: "/api/platform/skills", headers: { cookie: admin.cookie } });
+  assert.equal(afterCleanup.statusCode, 200, afterCleanup.body);
+  assert.deepEqual((afterCleanup.json() as { skills: unknown[] }).skills, []);
+});
+
+test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  // 没有默认 Key 时不能整理：压缩需要真实模型生成摘要
+  const noKey = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/compact`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(noKey.statusCode, 400);
+
+  await db.insert(providerCredentials).values({
+    userId: s.userId, provider: "custom", baseUrl: "https://models.invalid", apiKind: "openai-completions",
+    apiKeyEnc: encryptSecret("fake-session-key", "0".repeat(64)), keyLast4: "-key",
+    defaultModel: "session-test-model", isDefault: true,
+  });
+  const compact = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/compact`,
+    payload: { customInstructions: "保留页面结构" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(compact.statusCode, 201, compact.body);
+  const operation = (compact.json() as { operation: { id: string; provider: string; model: string } }).operation;
+  assert.equal(operation.provider, "custom");
+  assert.equal(operation.model, "session-test-model");
+
+  const second = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/reset`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(second.statusCode, 409);
+  assert.equal((second.json() as { error: string }).error, "session_operation_active");
+
+  const generate = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/runs`, payload: { prompt: "会话操作期间不应生成" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(generate.statusCode, 409);
+  assert.equal((generate.json() as { error: string }).error, "session_operation_active");
+
+  const stats = { sessionId: crypto.randomUUID(), userMessages: 2, assistantMessages: 2, toolCalls: 3, totalMessages: 4,
+    tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, total: 120 }, cost: 0.01,
+    contextUsage: { tokens: 80, contextWindow: 128000, percent: 0.1 } };
+  await db.execute(sql`update projects set session_stats = ${JSON.stringify(stats)}::jsonb, session_stats_updated_at = now() where id = ${projectId}`);
+  const read = await app.inject({ method: "GET", url: `/api/projects/${projectId}/session`, headers: { cookie: s.cookie } });
+  assert.equal(read.statusCode, 200, read.body);
+  const body = read.json() as { session: { stats: { totalMessages: number }; operations: Array<{ id: string; status: string }> } };
+  assert.equal(body.session.stats.totalMessages, 4);
+  assert.equal(body.session.operations[0]?.id, operation.id);
+  assert.equal(body.session.operations[0]?.status, "queued");
+  // 不遗留 queued 操作，避免影响下一个全局 FIFO 队列契约用例
+  await db.execute(sql`update session_operations set status = 'succeeded', finished_at = now() where id = ${operation.id}`);
+});
+
+test("队列契约：生成与 session 操作同时排队不死锁，执行中严格互斥", async () => {
+  // claim 是全局 FIFO：先把其它冒烟用例故意留下的 queued 数据终结，隔离本用例
+  await db.execute(sql`update runs set status = 'canceled', finished_at = now() where status in ('queued', 'preparing', 'running', 'publishing')`);
+  await db.execute(sql`update session_operations set status = 'failed', finished_at = now() where status in ('queued', 'running')`);
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const firstRun = await insertRun(s, projectId, "先排队的生成", "queued");
+  const [op] = await db.insert(sessionOperations).values({ projectId, userId: s.userId, kind: "compact" }).returning({ id: sessionOperations.id });
+
+  // 会话操作等待已排队生成；生成不被 queued 操作反向卡住
+  assert.equal(await claimNextSessionOperation(), null);
+  const claimedRun = await claimNextRun("smoke-worker");
+  assert.equal(claimedRun?.id, firstRun);
+  assert.equal(await claimNextSessionOperation(), null, "生成执行中不能整理同一会话");
+
+  await db.execute(sql`update runs set status = 'succeeded', finished_at = now() where id = ${firstRun}`);
+  const claimedOp = await claimNextSessionOperation();
+  assert.equal(claimedOp?.id, op!.id);
+
+  const secondRun = await insertRun(s, projectId, "会话操作执行中的生成", "queued");
+  assert.equal(await claimNextRun("smoke-worker"), null, "session 操作执行中不能抢占同项目生成");
+  await db.execute(sql`update session_operations set status = 'succeeded', finished_at = now() where id = ${op!.id}`);
+  assert.equal((await claimNextRun("smoke-worker"))?.id, secondRun);
+  await db.execute(sql`update runs set status = 'succeeded', finished_at = now() where id = ${secondRun}`);
+});
+
+test("API smoke：手动会话整理的 token / 费用并入管理页用量统计", async () => {
+  const s = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+  const projectId = await createProject(app, s);
+  await db.insert(sessionOperations).values({
+    projectId, userId: s.userId, kind: "compact", status: "succeeded",
+    inputTokens: 1000, outputTokens: 200, cacheReadTokens: 30, cacheWriteTokens: 40,
+    costUsd: "0.250000", finishedAt: new Date(),
+  });
+  const res = await app.inject({ method: "GET", url: "/api/admin/usage?days=1", headers: { cookie: s.cookie } });
+  assert.equal(res.statusCode, 200, res.body);
+  const usage = res.json() as {
+    summary: { totalTokens: number; costUsd: number };
+    byUser: Array<{ userId: string; runs: number; inputTokens: number; outputTokens: number; costUsd: number }>;
+    byDay: Array<{ costUsd: number }>;
+  };
+  const row = usage.byUser.find((r) => r.userId === s.userId);
+  assert.equal(row?.runs, 0, "会话操作不计作生成次数");
+  assert.equal(row?.inputTokens, 1000);
+  assert.equal(row?.outputTokens, 200);
+  assert.equal(row?.costUsd, 0.25);
+  assert.ok(usage.summary.totalTokens >= 1270);
+  assert.ok(usage.summary.costUsd >= 0.25);
+  assert.ok(usage.byDay.some((d) => d.costUsd >= 0.25));
+});

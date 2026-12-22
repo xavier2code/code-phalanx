@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { LIMITS } from "@phalanx/shared";
-import { CircleCheck, CircleX, Loader2, RefreshCw, Upload, X } from "lucide-react";
+import { CircleCheck, CircleX, Loader2, X } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { apiUpload, errorMessage } from "@/lib/api";
@@ -177,7 +177,6 @@ export function MaterialUploader({ projectId, disabled = false }: MaterialUpload
           dragOver && "border-primary bg-primary/5",
         )}
       >
-        <Upload className="size-4 text-muted-foreground" aria-hidden="true" />
         <span className="text-sm font-medium">点击选择，或把文件拖到这里上传</span>
         <span className="text-xs text-muted-foreground">
           支持 .docx / .md / .pdf，单个不超过 {MAX_MB}MB，最多 {LIMITS.maxMaterialsPerProject}{" "}
@@ -244,7 +243,6 @@ export function MaterialUploader({ projectId, disabled = false }: MaterialUpload
               </div>
               {it.status === "error" && it.retryable && (
                 <Button type="button" variant="outline" size="xs" onClick={() => retryItem(it.id)}>
-                  <RefreshCw />
                   重试
                 </Button>
               )}

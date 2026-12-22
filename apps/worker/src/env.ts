@@ -8,7 +8,7 @@ const schema = z.object({
   CREDENTIALS_ENC_KEY: z.string().regex(/^[0-9a-f]{64}$/),
   RUNNER_IMAGE: z.string().default("phalanx/pi-runner:local"),
   RUNNER_ASSETS_DIR: z.string().optional(),
-  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(4).default(1),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
   RUN_TIMEOUT_SEC: z.coerce.number().int().positive().default(900),
   RUN_MAX_COST_USD: z.coerce.number().nonnegative().default(5),
   // 自定义端点的 cost 可能为 0，费用熔断对它无效；token 与轮次是独立于单价的硬闸

@@ -4,7 +4,7 @@ import { cp, mkdir, readdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
-import { persistRunFileSnapshots } from "./file-snapshots";
+import { createRunBaseline, persistRunFileSnapshots } from "./file-snapshots";
 import { previewsDir, siteDir, storageDir } from "./paths";
 import { runOneShot } from "./sandbox";
 import { assertSiteGate } from "./site-gate";
@@ -90,6 +90,8 @@ export async function publishVersion(
 
   let runFiles;
   try {
+    // main 的 restore 不经过 Agent，也没有运行前 baseline；以恢复结果为基线生成等价清单。
+    if (run.kind === "restore") await createRunBaseline(run);
     runFiles = await persistRunFileSnapshots(run, versionId, previewTarget);
   } catch (err) {
     throw Object.assign(new Error(`保存运行文件快照失败：${(err as Error).message}`), {

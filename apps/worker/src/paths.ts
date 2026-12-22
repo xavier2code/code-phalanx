@@ -14,6 +14,8 @@ export const workspaceDir = (projectId: string) => path.join(workspacesDir, proj
 export const siteDir = (projectId: string) => path.join(workspaceDir(projectId), "site");
 export const artifactsDir = (projectId: string) => path.join(workspaceDir(projectId), "artifacts");
 export const inputsDir = (projectId: string) => path.join(workspaceDir(projectId), "inputs");
+export const skillsDir = (projectId: string) => path.join(workspaceDir(projectId), "skills");
+export const platformSkillsDir = (projectId: string) => path.join(workspaceDir(projectId), "platform-skills");
 export const sessionsDir = (projectId: string) => path.join(workspaceDir(projectId), ".pi-sessions");
 export const runTmpDir = (projectId: string) => path.join(workspaceDir(projectId), ".pi-run");
 export const agentDir = (projectId: string) => path.join(runTmpDir(projectId), "agent");

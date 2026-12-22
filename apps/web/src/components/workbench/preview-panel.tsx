@@ -1,11 +1,9 @@
-import { previewPath, type RunFile, type VersionTreeNode } from "@phalanx/shared";
-import { Download, ExternalLink, FileCode2, GitBranch, Loader2, PackageCheck, X } from "lucide-react";
+import { type RunFile, type VersionTreeNode } from "@phalanx/shared";
+import { Download, ExternalLink, FileCode2, GitBranch, Loader2, PackageCheck, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import type { Project, Version } from "@/lib/types";
 import { FilePreview } from "./file-preview";
-
-const PREVIEW_BASE = (import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site").replace(/\/$/, "");
 
 interface Props {
   project: Project;
@@ -15,17 +13,21 @@ interface Props {
   selectedFile: RunFile | null;
   versionFiles: RunFile[];
   activatePending: boolean;
+  canEdit: boolean;
+  restorePending: boolean;
   onSelectVersion: (versionId: string) => void;
   onCloseFile: () => void;
   onSelectFile: (file: RunFile) => void;
   onContinue: (versionId: string) => void;
+  onRestore: (versionId: string) => void;
   onActivate: (versionId: string) => void;
 }
 
-export function PreviewPanel({ project, versions, treeVersions, selectedVersionId, selectedFile, versionFiles, activatePending, onSelectVersion, onCloseFile, onSelectFile, onContinue, onActivate }: Props) {
+export function PreviewPanel({ project, versions, treeVersions, selectedVersionId, selectedFile, versionFiles, activatePending, canEdit, restorePending, onSelectVersion, onCloseFile, onSelectFile, onContinue, onRestore, onActivate }: Props) {
   const version = versions.find((item) => item.id === selectedVersionId) ?? null;
   const treeVersion = treeVersions.find((item) => item.id === selectedVersionId) ?? null;
-  const previewUrl = version ? `${PREVIEW_BASE}${previewPath(project.id, version.id)}` : "";
+  // main 的预览入口负责签发当前版本的预览访问凭证。
+  const previewUrl = version ? `/api/projects/${project.id}/versions/${version.id}/preview` : "";
 
   return (
     <section className="flex h-full min-h-0 flex-col" aria-label="预览">
@@ -54,8 +56,9 @@ export function PreviewPanel({ project, versions, treeVersions, selectedVersionI
           <div className="flex shrink-0 flex-wrap gap-1 border-b border-border/60 p-2">
             <Button asChild type="button" variant="outline" size="xs"><a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink />新窗口</a></Button>
             <Button asChild type="button" variant="ghost" size="xs"><a href={`/api/projects/${project.id}/versions/${version.id}/source.zip`}><Download />源码</a></Button>
-            {treeVersion?.canContinue && <Button type="button" variant="ghost" size="xs" onClick={() => onContinue(version.id)}><GitBranch />继续创作</Button>}
-            {version.id !== project.currentVersionId && project.status !== "archived" && (
+            {canEdit && project.status !== "archived" && version.sourceKey && <Button type="button" variant="ghost" size="xs" disabled={restorePending} onClick={() => onRestore(version.id)}>{restorePending ? <Loader2 className="animate-spin" /> : <RotateCcw />}恢复版本</Button>}
+            {canEdit && project.status !== "archived" && treeVersion?.canContinue && <Button type="button" variant="ghost" size="xs" onClick={() => onContinue(version.id)}><GitBranch />分支创作</Button>}
+            {canEdit && version.id !== project.currentVersionId && project.status !== "archived" && (
               <Button type="button" variant="ghost" size="xs" disabled={activatePending} onClick={() => onActivate(version.id)}>
                 {activatePending && <Loader2 className="animate-spin" />}设为当前预览
               </Button>

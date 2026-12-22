@@ -1,4 +1,9 @@
-import { isTerminalRunStatus } from "@phalanx/shared";
+import {
+  compactionEndLabel as sharedCompactionEndLabel,
+  compactionStartLabel,
+  isTerminalRunStatus,
+  type CompactionPayload,
+} from "@phalanx/shared";
 import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -6,18 +11,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StepProgress } from "@/components/ui/step-progress";
 import { Markdown } from "@/components/markdown";
+import { MarchDecor } from "@/components/decor";
 import { ToolCallCard, type ToolCallItem } from "@/components/workbench/tool-call-card";
+import { useActiveRuns } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { RUN_STEPS, runProgress, runStatusMeta, runStatusStep } from "@/lib/status";
 import type { Run } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const COMPACTION_START_LABELS: Record<string, string> = {
-  threshold: "对话上下文较长，正在压缩历史记录…",
-  overflow: "上下文超出模型窗口，正在压缩后重试…",
-  manual: "正在压缩对话上下文…",
-};
 type ConnectionState = "connecting" | "open" | "reconnecting" | "polling";
 type Entry = { key: string; type: "message" | "tool"; turnSeq: number; order: number };
 type Block = { kind: "text" | "thinking"; index: number; text: string };
@@ -178,11 +180,13 @@ export function RunStream({ run, onDone }: Props) {
     source.addEventListener("compaction", (event) => {
       const data = parse(event);
       setThinkingActive(false);
-      if (data.state === "start") setCompaction(typeof data.reason === "string" ? data.reason : "");
-      else {
+      if (data.state === "start") {
+        setCompaction(typeof data.reason === "string" ? data.reason : "");
+        setCompactionNote("");
+      } else {
         setCompaction(null);
-        if (data.errorMessage) setCompactionNote(`整理历史上下文失败：${data.errorMessage}`);
-        else if (!data.aborted) setCompactionNote(typeof data.tokensBefore === "number" && typeof data.estimatedTokensAfter === "number" ? `已整理历史上下文（约 ${data.tokensBefore.toLocaleString()} → ${data.estimatedTokensAfter.toLocaleString()} tokens）` : "已整理历史上下文");
+        const label = sharedCompactionEndLabel(data as CompactionPayload);
+        if (label) setCompactionNote(label);
       }
     });
     source.addEventListener("error", (event) => {
@@ -258,15 +262,38 @@ export function RunStream({ run, onDone }: Props) {
   const meta = runStatusMeta(status);
   const progress = runProgress(status, reachedStep);
 
+  // main：排队位置与全局活跃运行使用同一数据源。
+  const activeRuns = useActiveRuns();
+  const queueInfo = active && status === "queued"
+    ? (activeRuns.data?.runs ?? []).find((item) => item.id === run.id)
+    : undefined;
+  const queueText = (() => {
+    if (status !== "queued" || !activeRuns.data) return null;
+    const concurrency = activeRuns.data.concurrency;
+    if (!queueInfo || queueInfo.queuePosition == null) {
+      return `等待调度${concurrency != null ? `（当前并发 ${concurrency}）` : ""}，通常几秒内开始`;
+    }
+    const ahead = queueInfo.queuePosition - 1;
+    const eta = queueInfo.estimatedWaitSec != null && queueInfo.estimatedWaitSec > 0
+      ? `，预计约 ${Math.max(1, Math.round(queueInfo.estimatedWaitSec / 60))} 分钟`
+      : "";
+    const parallel = concurrency != null && concurrency > 1 ? `（同时执行 ${concurrency} 个）` : "";
+    return ahead === 0
+      ? `下一个执行${parallel}，马上开始`
+      : `前面还有 ${ahead} 个任务${parallel}${eta}；可以先去别的页面，任务不会中断`;
+  })();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={meta.variant}>{meta.label}</Badge>
+        {active && <MarchDecor className="opacity-90" />}
         {active && stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
         <span className="ml-auto text-xs text-muted-foreground tabular-nums">{active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}</span>
       </div>
       {active && (conn === "reconnecting" || conn === "polling") && <Alert><AlertDescription>{conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}</AlertDescription></Alert>}
-      {active && compaction !== null && <Alert><AlertDescription>{COMPACTION_START_LABELS[compaction] ?? "正在整理历史上下文…"}</AlertDescription></Alert>}
+      {queueText && <Alert><AlertDescription>{queueText}</AlertDescription></Alert>}
+      {active && compaction !== null && <Alert><AlertDescription>{compactionStartLabel(compaction as CompactionPayload["reason"])}</AlertDescription></Alert>}
       <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
       {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
 

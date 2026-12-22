@@ -1,6 +1,6 @@
 import { LIMITS, type ProviderPreset, type VersionTreeNode } from "@phalanx/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, GitBranch, Loader2, Sparkles, Trash2, TriangleAlert, X } from "lucide-react";
+import { Plus, GitBranch, Loader2, Sparkles, Trash2, TriangleAlert, X, BookOpen } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { MaterialUploader } from "@/components/material-uploader";
@@ -24,6 +24,7 @@ export interface CreateRunInput {
   baseVersionId?: string;
 }
 interface CredentialOption { id: string; provider: string; defaultModel: string | null; isDefault: boolean }
+export interface ComposerPreset { prompt: string; materialIds?: string[]; nonce: number }
 interface Props {
   project: Project;
   materials: Material[];
@@ -35,6 +36,10 @@ interface Props {
   baseVersion: VersionTreeNode | null;
   onClearBase: () => void;
   onStart: (input: CreateRunInput) => Promise<unknown>;
+  canEdit?: boolean;
+  onOpenPromptLibrary?: () => void;
+  preset?: ComposerPreset | null;
+  onPromptChange?: (prompt: string) => void;
 }
 
 const draftKey = (projectId: string) => `phalanx:project-draft:${projectId}`;
@@ -52,7 +57,7 @@ function loadDraft(projectId: string): { prompt: string; materialIds: string[] }
   }
 }
 
-export function Composer({ project, materials, credentials, providers, active, pending, error, baseVersion, onClearBase, onStart }: Props) {
+export function Composer({ project, materials, credentials, providers, active, pending, error, baseVersion, onClearBase, onStart, canEdit = true, onOpenPromptLibrary, preset, onPromptChange }: Props) {
   const qc = useQueryClient();
   const [prompt, setPrompt] = useState(() => loadDraft(project.id).prompt);
   const [credentialId, setCredentialId] = useState("");
@@ -95,6 +100,14 @@ export function Composer({ project, materials, credentials, providers, active, p
     setCredentialId((credentials.find((credential) => credential.isDefault) ?? credentials[0])?.id ?? "");
   }, [credentials, credentialId]);
 
+  useEffect(() => {
+    if (!preset) return;
+    setPrompt(preset.prompt);
+    if (preset.materialIds) setSelected(new Set(preset.materialIds));
+    if (preset.materialIds?.length) setMaterialsOpen(true);
+  }, [preset]);
+  useEffect(() => onPromptChange?.(prompt), [prompt, onPromptChange]);
+
   const removeMaterial = useMutation({
     mutationFn: (materialId: string) => apiFetch(`/api/projects/${project.id}/materials/${materialId}`, { method: "DELETE", json: {} }),
     onSuccess: (_, materialId) => {
@@ -120,6 +133,15 @@ export function Composer({ project, materials, credentials, providers, active, p
       localStorage.removeItem(draftKey(project.id));
     } catch { /* 父级 mutation 展示错误并保留草稿 */ }
   };
+
+  if (!canEdit) {
+    return (
+      <section className="rounded-xl border border-border/70 bg-card p-4" aria-label="创作区">
+        <h2 className="text-sm font-semibold">只读项目</h2>
+        <p className="mt-1 text-xs text-muted-foreground">可查看运行、版本和预览；如需生成或修改，请联系项目所有者调整权限。</p>
+      </section>
+    );
+  }
 
   return (
     <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30" aria-label="创作区">
@@ -162,6 +184,7 @@ export function Composer({ project, materials, credentials, providers, active, p
             {ready.length > 0 && <span className="text-[10px] text-muted-foreground/70">{ready.length}</span>}
           </Button>
           {selected.size > 0 && <Badge variant="secondary" className="rounded-full px-2 text-[10px]">已选 {selected.size}</Badge>}
+          {onOpenPromptLibrary && <Button type="button" variant="ghost" size="xs" className="rounded-full text-muted-foreground" onClick={onOpenPromptLibrary}><BookOpen />模板</Button>}
 
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
             {credentials.length > 0 && (

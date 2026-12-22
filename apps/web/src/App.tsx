@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { FolderKanban, LogOut, Settings as SettingsIcon, ShieldCheck } from "lucide-react";
+import { LogOut } from "lucide-react";
+import { useEffect } from "react";
 import {
   NavLink,
   Navigate,
@@ -9,6 +10,7 @@ import {
   useLocation,
   useNavigate,
 } from "react-router-dom";
+import { ActiveRunsIndicator } from "@/components/active-runs";
 import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -16,7 +18,9 @@ import { Button } from "@/components/ui/button";
 import { fetchSession, signOut } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
 import Admin from "@/pages/Admin";
+import AdminSettings from "@/pages/AdminSettings";
 import Login from "@/pages/Login";
+import PlatformSkills from "@/pages/PlatformSkills";
 import ProjectDetail from "@/pages/ProjectDetail";
 import Projects from "@/pages/Projects";
 import Register from "@/pages/Register";
@@ -72,11 +76,15 @@ function Layout() {
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+    `group relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors after:absolute after:inset-x-3 after:bottom-0.5 after:h-0.5 after:origin-center after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-300 after:ease-spring after:content-[''] ${
       isActive
-        ? "bg-primary/10 text-primary"
-        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        ? "bg-primary/10 text-primary after:scale-x-100"
+        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:after:scale-x-50"
     }`;
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const handleSignOut = async () => {
     await signOut().catch(() => {});
@@ -99,21 +107,27 @@ function Layout() {
           </NavLink>
           <nav className="flex items-center gap-1">
             <NavLink to="/" end className={linkClass}>
-              <FolderKanban className="size-4" aria-hidden="true" />
               项目
             </NavLink>
             <NavLink to="/settings" className={linkClass}>
-              <SettingsIcon className="size-4" aria-hidden="true" />
               模型与 Key
             </NavLink>
+            <NavLink to="/skills" className={linkClass}>
+              平台技能
+            </NavLink>
             {user?.role === "admin" && (
-              <NavLink to="/admin" className={linkClass}>
-                <ShieldCheck className="size-4" aria-hidden="true" />
+              <NavLink to="/admin" end className={linkClass}>
                 管理
+              </NavLink>
+            )}
+            {user?.role === "admin" && (
+              <NavLink to="/admin/settings" className={linkClass}>
+                平台设置
               </NavLink>
             )}
           </nav>
           <div className="ml-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+            <ActiveRunsIndicator />
             <div className="hidden min-w-0 text-right sm:block">
               <div className="truncate text-xs leading-tight font-medium">{user?.name}</div>
               <div className="truncate text-[11px] leading-tight text-muted-foreground">
@@ -148,7 +162,9 @@ function Layout() {
             void qc.resetQueries();
           }}
         >
-          <Outlet />
+          <div key={location.pathname} className="page-enter">
+            <Outlet />
+          </div>
         </ErrorBoundary>
       </main>
     </div>
@@ -164,8 +180,10 @@ export default function App() {
         <Route path="/" element={<Projects />} />
         <Route path="/projects/:id" element={<ProjectDetail />} />
         <Route path="/settings" element={<Settings />} />
+        <Route path="/skills" element={<PlatformSkills />} />
         <Route element={<RequireAdmin />}>
           <Route path="/admin" element={<Admin />} />
+          <Route path="/admin/settings" element={<AdminSettings />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

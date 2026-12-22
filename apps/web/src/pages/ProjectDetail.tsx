@@ -1,12 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ProjectTree, type ProviderPreset, type RunFile, type RunTreeNode, type VersionTreeNode } from "@phalanx/shared";
-import { Activity, Archive, ArchiveRestore, Loader2, Pencil, Square } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, Loader2, MoreHorizontal, Pencil, Square } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
+import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
+import { ProjectMembersDialog } from "@/components/project-members-dialog";
+import { PromptLibraryDialog } from "@/components/prompt-library-dialog";
+import { SessionDialog } from "@/components/session-dialog";
+import { ShareDialog } from "@/components/share-dialog";
+import { SkillDialog } from "@/components/skill-dialog";
 import { RunStream } from "@/components/run-stream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -16,13 +22,17 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-import { Composer, type CreateRunInput } from "@/components/workbench/composer";
+import { Composer, type CreateRunInput, type ComposerPreset } from "@/components/workbench/composer";
+import { ProjectSkillsPanel } from "@/components/workbench/project-skills-panel";
 import { PreviewPanel } from "@/components/workbench/preview-panel";
 import { ResizableWorkbench, type WorkbenchPanel } from "@/components/workbench/resizable-workbench";
 import { VersionRunTree } from "@/components/workbench/version-run-tree";
 import { RunFilesPanel } from "@/components/workbench/run-files-panel";
 import { apiFetch, errorMessage } from "@/lib/api";
-import type { Material, Project, Run, RunDetails, Version } from "@/lib/types";
+import { useAuth } from "@/lib/auth-context";
+import { requestNotifyPermission } from "@/lib/notify";
+import { projectRoleMeta } from "@/lib/status";
+import type { Material, Project, ProjectAccessRole, Run, RunDetails, Version } from "@/lib/types";
 
 interface CredentialOption { id: string; provider: string; defaultModel: string | null; isDefault: boolean }
 
@@ -56,7 +66,15 @@ function runForStream(summary: RunTreeNode, full?: Run): Run {
 export default function ProjectDetail() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
+  const { user } = useAuth();
   const [editOpen, setEditOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<{ versionId: string | null } | null>(null);
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
+  const [promptPreset, setPromptPreset] = useState<ComposerPreset | null>(null);
+  const [currentPrompt, setCurrentPrompt] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const updateUrl = useCallback((patch: Partial<Record<"run" | "version" | "file" | "base" | "panel", string>>) => {
     // 一次交互只 navigate 一次，避免多个独立 setter 从同一 render 闭包互相覆盖。
@@ -81,7 +99,7 @@ export default function ProjectDetail() {
 
   const project = useQuery({
     queryKey: ["project", id],
-    queryFn: () => apiFetch<{ project: Project }>(`/api/projects/${id}`),
+    queryFn: () => apiFetch<{ project: Project; role: ProjectAccessRole }>(`/api/projects/${id}`),
     enabled: !!id,
     placeholderData: () => undefined,
   });
@@ -161,7 +179,10 @@ export default function ProjectDetail() {
   }, [qc, id, selectedRun]);
 
   const startRun = useMutation({
-    mutationFn: (input: CreateRunInput) => apiFetch<{ run: Run }>(`/api/projects/${id}/runs`, { method: "POST", json: input }),
+    mutationFn: (input: CreateRunInput) => {
+      requestNotifyPermission();
+      return apiFetch<{ run: Run }>(`/api/projects/${id}/runs`, { method: "POST", json: input });
+    },
     onSuccess: ({ run }) => {
       updateUrl({ run: run.id, version: "", base: "", file: "", panel: "create" });
       invalidateWorkbench();
@@ -176,6 +197,15 @@ export default function ProjectDetail() {
     onSuccess: () => {
       invalidateWorkbench();
       toast.success("当前预览版本已更新");
+    },
+    onError: (error) => toast.error(errorMessage(error)),
+  });
+  const restoreVersion = useMutation({
+    mutationFn: (versionId: string) => apiFetch<{ run: Run }>(`/api/projects/${id}/versions/${versionId}/restore`, { method: "POST", json: {} }),
+    onSuccess: ({ run }) => {
+      updateUrl({ run: run.id, file: "", base: "", panel: "create" });
+      invalidateWorkbench();
+      toast.success("已加入恢复队列，完成后发布为新版本");
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
@@ -210,7 +240,14 @@ export default function ProjectDetail() {
   if (!project.data) return null;
   const p = project.data.project;
   const archived = p.status === "archived";
+  const role = project.data.role;
+  const canEdit = role === "owner" || role === "editor" || role === "admin";
+  const canManage = role === "owner" || role === "admin";
   const currentRun = selectedRun ? runForStream(selectedRun, runDetails?.run) : null;
+  const applyPrompt = (prompt: string, materialIds?: string[]) => {
+    setPromptPreset({ prompt, materialIds, nonce: Date.now() });
+    setPanelParam("create");
+  };
 
   const left = tree.isLoading ? (
     <div className="space-y-2 p-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>
@@ -224,6 +261,7 @@ export default function ProjectDetail() {
       onSelectRun={selectRun}
       onSelectVersion={selectVersion}
       onContinueVersion={continueVersion}
+      canEdit={canEdit}
     />
   ) : null;
 
@@ -236,6 +274,7 @@ export default function ProjectDetail() {
               <Activity className="size-4 text-muted-foreground" />
               <h2 className="text-sm font-semibold">运行过程</h2>
               {selectedRun.legacy && <Badge variant="outline">旧版记录</Badge>}
+              {canEdit && <Button type="button" variant="ghost" size="xs" onClick={() => applyPrompt(selectedRun.prompt, runDetails?.run.materialIds)}><Pencil />修改需求</Button>}
               {!isTerminalRunStatus(selectedRun.status) && (
                 <Button
                   type="button"
@@ -258,9 +297,12 @@ export default function ProjectDetail() {
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
             {details.isError && <p className="px-4 pb-4 text-xs text-muted-foreground">详细文件清单暂不可用：{errorMessage(details.error)}</p>}
+            <div className="p-4 pt-0"><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
           </div>
         </section>
-      ) : null}
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto"><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
+      )}
       <div className="mt-auto max-h-[80%] shrink-0 overflow-y-auto overscroll-contain">
         <Composer
           project={p}
@@ -273,6 +315,10 @@ export default function ProjectDetail() {
           baseVersion={baseVersion}
           onClearBase={() => setBaseParam("")}
           onStart={(input) => startRun.mutateAsync(input)}
+          canEdit={canEdit}
+          onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
+          preset={promptPreset}
+          onPromptChange={setCurrentPrompt}
         />
       </div>
     </div>
@@ -287,6 +333,8 @@ export default function ProjectDetail() {
       selectedFile={selectedFile}
       versionFiles={currentVersionFiles?.files ?? []}
       activatePending={activate.isPending}
+      canEdit={canEdit}
+      restorePending={restoreVersion.isPending}
       onSelectVersion={(versionId) => {
         const selected = tree.data?.versions.find((version) => version.id === versionId);
         if (selected) selectVersion(selected);
@@ -298,6 +346,7 @@ export default function ProjectDetail() {
       onCloseFile={() => setFileParam("")}
       onSelectFile={selectFile}
       onContinue={continueVersion}
+      onRestore={(versionId) => restoreVersion.mutate(versionId)}
       onActivate={(versionId) => activate.mutate(versionId)}
     />
   );
@@ -306,26 +355,51 @@ export default function ProjectDetail() {
     <div className="flex h-full min-h-0 flex-col gap-4">
       <PageHeader
         title={p.name}
-        description={p.goal || undefined}
+        description={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            {role !== "owner" && <Badge variant={projectRoleMeta(role).variant}>{projectRoleMeta(role).label}</Badge>}
+            {archived && <Badge variant="outline">已归档</Badge>}
+            {p.goal && <span>{p.goal}</span>}
+          </span>
+        }
         actions={
           <>
-            {archived && <Badge variant="outline">已归档</Badge>}
-            <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil />编辑</Button>
-            {archived ? (
+            <div className="hidden gap-2 xl:flex">
+              <Button type="button" variant="outline" size="sm" onClick={() => setSessionOpen(true)}>会话{p.sessionStats?.contextUsage?.percent != null ? ` ${p.sessionStats.contextUsage.percent.toFixed(0)}%` : ""}</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setShareTarget({ versionId: selectedVersionId })}>分享</Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => setMembersOpen(true)}>成员</Button>
+            </div>
+            <DropdownMenu.Root>
+              <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="sm" className="xl:hidden"><MoreHorizontal />更多</Button></DropdownMenu.Trigger>
+              <DropdownMenu.Portal>
+                <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
+                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSessionOpen(true)}>会话</DropdownMenu.Item>
+                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setShareTarget({ versionId: selectedVersionId })}>分享</DropdownMenu.Item>
+                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setMembersOpen(true)}>成员</DropdownMenu.Item>
+                </DropdownMenu.Content>
+              </DropdownMenu.Portal>
+            </DropdownMenu.Root>
+            {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil />编辑</Button>}
+            {canManage && (archived ? (
               <Button type="button" variant="outline" size="sm" disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}><ArchiveRestore />恢复</Button>
             ) : (
               <AlertDialog>
                 <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm"><Archive />归档</Button></AlertDialogTrigger>
                 <AlertDialogContent>
-                  <AlertDialogHeader><AlertDialogTitle>归档项目</AlertDialogTitle><AlertDialogDescription>归档后不能上传或生成；历史版本、预览与源码下载仍保留。</AlertDialogDescription></AlertDialogHeader>
+                  <AlertDialogHeader><AlertDialogTitle>归档项目</AlertDialogTitle><AlertDialogDescription>归档后所有成员都不能上传或生成；历史版本、预览与源码下载仍保留。</AlertDialogDescription></AlertDialogHeader>
                   <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => setArchived.mutate(true)}>归档</AlertDialogAction></AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-            )}
+            ))}
           </>
         }
       />
-      {editOpen && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
+      {editOpen && canEdit && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
+      {membersOpen && <ProjectMembersDialog projectId={p.id} canManage={canManage} currentUserId={user.id} onClose={() => setMembersOpen(false)} />}
+      {sessionOpen && <SessionDialog projectId={p.id} canEdit={canEdit} archived={archived} hasActiveRun={Boolean(liveRun)} hasCredential={(credentials.data?.credentials.length ?? 0) > 0} onClose={() => setSessionOpen(false)} />}
+      {shareTarget && <ShareDialog projectId={p.id} versions={versions.data?.versions ?? []} initialVersionId={shareTarget.versionId} canEdit={canEdit} archived={archived} onClose={() => setShareTarget(null)} />}
+      {promptLibraryOpen && <PromptLibraryDialog projectId={p.id} currentPrompt={currentPrompt} canEdit={canEdit} archived={archived} onApply={applyPrompt} onClose={() => setPromptLibraryOpen(false)} />}
+      {skillDialogId && <SkillDialog projectId={p.id} skillId={skillDialogId} canEdit={canEdit} archived={archived} onClose={() => setSkillDialogId(null)} />}
       <div className="min-h-0 flex-1">
         <ResizableWorkbench
           projectId={id}

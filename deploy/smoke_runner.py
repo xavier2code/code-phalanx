@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag 验证四条路径。
+runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag 验证主要路径。
 
     python3 deploy/smoke_runner.py            # 默认镜像 phalanx/pi-runner:local
     RUNNER_IMAGE=... python3 deploy/smoke_runner.py
@@ -8,8 +8,10 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
 
   1. seedSite + publishVersion 的断网只读构建校验（模板能 npm run build）
   2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
-  3. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
-  4. markitdown 一次性容器能跑
+  3. 同上（skills）：内置 /opt/pi-resources/skills 与项目 /workspace/skills 经 --skill 整目录进入系统提示
+  4. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
+  5. markitdown 一次性容器能跑
+  6. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -21,6 +23,7 @@ import subprocess
 import sys
 import time
 import uuid
+import zipfile
 
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -83,11 +86,16 @@ def chown_to_runner(ws):
         raise RuntimeError(f"chown via container failed: {r.stderr[-300:]}")
 
 
-def mk_ws(name, scenario_settings):
+def mk_ws(name, scenario_settings, skills=None):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
-    for d in ["site/src", "inputs", ".pi-run/agent", ".pi-sessions"]:
+    for d in ["site/src", "inputs", "skills", ".pi-run/agent", ".pi-sessions"]:
         os.makedirs(os.path.join(ws, d))
+    for skill_name, skill_content in (skills or {}).items():
+        skill_dir = os.path.join(ws, "skills", skill_name)
+        os.makedirs(skill_dir)
+        with open(os.path.join(skill_dir, "SKILL.md"), "w", encoding="utf-8") as f:
+            f.write(skill_content)
     with open(os.path.join(ws, "inputs/01-doc.md"), "w", encoding="utf-8") as f:
         f.write(f"# 产品资料\n示例密钥：{FAKE_SECRET}\n")
     with open(os.path.join(ws, ".pi-run/agent/auth.json"), "w", encoding="utf-8") as f:
@@ -108,6 +116,7 @@ def pi_rpc(ws, scenario, session_id, timeout=180):
             "--agent-dir", "/workspace/.pi-run/agent", "--session-dir", "/workspace/.pi-sessions", "--session-id", session_id,
             "--provider", "fake", "--model", "fake-1",
             "-e", "/opt/pi-resources/extensions/phalanx-guard.ts", "-e", "/fixtures/fake-provider.ts",
+            "--skill", "/opt/pi-resources/skills", "--skill", "/workspace/skills",
             "--no-approve", "--offline"]
     p = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace")
     records = []
@@ -210,6 +219,20 @@ def main():
     check(len(a) == 4 and {"block", "redact"} <= {x.get("action") for x in a}, "审计条目恰好 4 条（3 block + 1 redact）", a)
     check(len(os.listdir(os.path.join(ws, ".pi-sessions"))) > 0, "会话 JSONL 落盘")
 
+    print("\n[2b] skills：内置目录 + 项目自定义技能经 --skill 整目录加载")
+    ws = mk_ws("skills", BASE_SETTINGS, skills={
+        "demo-skill": "---\nname: demo-skill\ndescription: 冒烟测试自定义技能，演示上传后如何提供给模型\n---\n\n# Demo\n\n先读资料再改页面。\n",
+    })
+    records, stderr = pi_rpc(ws, "skills", "smoke-skills")
+    settled = [r for r in records if r.get("type") == "agent_settled"]
+    check(bool(settled) and settled[0].get("aborted") is False, "agent_settled aborted=false", records[-3:] if records else stderr)
+    ends = [r for r in records if r.get("type") == "message_end" and r.get("message", {}).get("role") == "assistant"]
+    skill_text = "".join(
+        b.get("text", "") for r in ends for b in r.get("message", {}).get("content", []) if b.get("type") == "text"
+    )
+    check("build-site=true" in skill_text, "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", skill_text)
+    check("demo-skill=true" in skill_text, "项目 /workspace/skills（demo-skill）进入系统提示技能索引", skill_text)
+
     print("\n[3] pi RPC（error）：provider 失败")
     ws = mk_ws("error", BASE_SETTINGS)
     records, stderr = pi_rpc(ws, "error", "smoke-error")
@@ -226,6 +249,42 @@ def main():
     r = run(["docker", "run", "--rm", *hardened("markitdown"), "--memory", "768m",
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
     check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
+
+    print("\n[5] 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建")
+    # 与 apps/worker/src/restore.ts 的 runOneShot 调用保持一致（命令、user、memory、挂载）
+    r = run(["docker", "run", "--rm", "--network", "none", IMAGE, "sh", "-lc", "command -v unzip"], 60)
+    check(r.returncode == 0 and r.stdout.strip().endswith("unzip"), "runner 镜像自带 unzip", (r.stdout + r.stderr)[-200:])
+    ws = mk_ws("restore", BASE_SETTINGS)
+    ok, err = seed_site(ws)
+    check(ok, "模板播种", err)
+    # 先用模板构建一次，再用 zipfile 打一个 source.zip（与 publishVersion 同样的排除项），模拟一个历史版本
+    ok, err = build_one_shot(ws)
+    check(ok, "先构建一次以产出 dist", err)
+    # 打包到工作区外的临时目录，再以只读 bind mount 挂进容器：
+    # 1) mk_ws 已把整个工作区 chown 给 runner，CI 的非 root 进程不能再往 .pi-run/ 里写；
+    # 2) 与 restore.ts 一致——源码包是受信任产物，解压容器对它只该有读权限
+    restore_dir = os.path.join(ROOT, "restore-src")
+    shutil.rmtree(restore_dir, ignore_errors=True)
+    os.makedirs(restore_dir, exist_ok=True)
+    site_abs = os.path.join(ws, "site")
+    source_zip = os.path.join(restore_dir, "source.zip")
+    with zipfile.ZipFile(source_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        for dirpath, dirnames, filenames in os.walk(site_abs):
+            dirnames[:] = [d for d in dirnames if d not in ("node_modules", "dist", ".vite")]
+            for fn in filenames:
+                full = os.path.join(dirpath, fn)
+                zf.write(full, os.path.relpath(full, site_abs))
+    check(True, "打包 source.zip（zipfile，与 publishVersion 同样的排除项）")
+    # 清空 site/src，确认解压真的把文件放回来了
+    shutil.rmtree(os.path.join(ws, "site/src"), ignore_errors=True)
+    r = run(["docker", "run", "--rm", *hardened("oneShot"), "--memory", "512m",
+             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-v", f"{source_zip}:/restore/source.zip:ro",
+             "-w", "/workspace/site", IMAGE,
+             "sh", "-lc", "unzip -oq /restore/source.zip -d /workspace/site"], 120)
+    check(r.returncode == 0, "unzip 在 --network none --read-only --user 1000 下成功", (r.stdout + r.stderr)[-300:])
+    check(os.path.isfile(os.path.join(ws, "site/src/App.tsx")), "source.zip 里的 src/App.tsx 解回来了")
+    ok, err = build_one_shot(ws)
+    check(ok, "解压后的源码能独立构建", err)
 
     shutil.rmtree(ROOT, ignore_errors=True)
     print("\nALL PASSED" if failures == 0 else f"\n{failures} FAILED")

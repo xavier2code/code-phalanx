@@ -14,6 +14,7 @@ const ADVICE: Record<string, string> = {
   credential_missing: "模型 Key 已被删除。请到「设置」重新配置并设为默认，然后重试。",
   prompt_rejected: "提示词未被接受。请调整提示词后重试。",
   worker_restarted: "服务重启导致本次生成中断。请重新发起生成。",
+  version_source_missing: "该版本没有源码包，无法恢复。请换一个版本，或重新生成。",
   aborted: "生成被中止。请重试。",
   internal: "生成失败。请重试；若反复失败，请联系管理员查看 worker 日志。",
 };

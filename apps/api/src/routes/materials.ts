@@ -11,7 +11,7 @@ import { LIMITS } from "@phalanx/shared";
 import { materials, projects } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
-import { loadVisibleProject } from "../lib/access";
+import { loadEditableProject, loadVisibleProject } from "../lib/access";
 import { HttpError } from "../lib/errors";
 import { absStoragePath, uploadRelKey } from "../lib/storage";
 
@@ -64,7 +64,7 @@ export async function materialRoutes(app: FastifyInstance) {
   app.post("/projects/:id/materials", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
-    await loadVisibleProject(user, projectId);
+    await loadEditableProject(user, projectId);
 
     if (!req.isMultipart()) {
       throw new HttpError(400, "invalid_request", "请使用 multipart/form-data 上传（字段名 file）");
@@ -171,7 +171,7 @@ export async function materialRoutes(app: FastifyInstance) {
     const params = req.params as { id: string; materialId: string };
     const projectId = z.uuid().parse(params.id);
     const materialId = z.uuid().parse(params.materialId);
-    await loadVisibleProject(user, projectId);
+    await loadEditableProject(user, projectId);
 
     // 与 worker 的抢占（pending → converting）通过行锁串行：正在转换的材料拒绝删除
     const [removed] = await db

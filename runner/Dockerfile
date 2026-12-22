@@ -12,9 +12,10 @@ ARG APT_MIRROR=
 ARG PIP_INDEX_URL=
 ARG NPM_CONFIG_REGISTRY=
 
+# unzip：worker 的 restore.ts 在一次性容器里把历史版本的 source.zip 解回 site/（「从历史版本继续」）
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
 	&& apt-get update \
-	&& apt-get install -y --no-install-recommends python3 python3-venv ca-certificates \
+	&& apt-get install -y --no-install-recommends python3 python3-venv ca-certificates unzip \
 	&& rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/markitdown \

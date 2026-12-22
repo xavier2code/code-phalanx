@@ -188,6 +188,21 @@ export class PiRpc {
     return this.send({ type: "abort" }, 10000);
   }
 
+  getSessionStats(): Promise<RpcResponse> {
+    return this.send({ type: "get_session_stats" }, 30000);
+  }
+
+  compact(customInstructions?: string, timeoutMs = 300000): Promise<RpcResponse> {
+    return this.send(
+      { type: "compact", ...(customInstructions ? { customInstructions } : {}) },
+      timeoutMs,
+    );
+  }
+
+  newSession(): Promise<RpcResponse> {
+    return this.send({ type: "new_session" }, 60000);
+  }
+
   closeStdin(): void {
     if (!this.isClosed) this.stdin.end();
   }

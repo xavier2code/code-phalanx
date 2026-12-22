@@ -2,10 +2,11 @@
  * 空态：表格内嵌（TableBody 行）与区块两种形态；错态：查询失败展示 + 重试入口
  * （toast 由全局 QueryCache.onError 收口，本组件负责可见的错误态与重试）。 */
 
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "@/components/brand-mark";
+import { EmptyDecor, type EmptyDecorVariant } from "@/components/decor";
 import { Button } from "@/components/ui/button";
 import { TableCell, TableRow } from "@/components/ui/table";
 
@@ -24,6 +25,8 @@ interface EmptyStateProps {
   action?: ReactNode;
   /** 下一步的编号步骤（只解释「下一步」，不罗列全部功能） */
   steps?: string[];
+  /** 顶部装饰：默认品牌像素动画；preview 为预览占位动画；none 仅显示静态标记 */
+  decor?: EmptyDecorVariant | "none";
   className?: string;
 }
 
@@ -32,13 +35,18 @@ export function EmptyState({
   description,
   action,
   steps,
+  decor = "phalanx",
   className,
 }: EmptyStateProps) {
   return (
     <div
       className={`flex flex-col items-center justify-center gap-2 py-10 text-center ${className ?? ""}`}
     >
-      <BrandEmptyMark />
+      {decor === "none" ? (
+        <BrandEmptyMark />
+      ) : (
+        <EmptyDecor variant={decor} className="mb-1" />
+      )}
       <p className="mt-1 text-sm text-muted-foreground">{title}</p>
       {description && <p className="max-w-sm text-xs text-muted-foreground">{description}</p>}
       {steps && steps.length > 0 && (
@@ -71,7 +79,7 @@ export function TableEmptyRow({
   return (
     <TableRow className="hover:bg-transparent">
       <TableCell colSpan={cols} className="p-0">
-        <EmptyState title={title} description={description} />
+        <EmptyState title={title} description={description} decor="none" />
       </TableCell>
     </TableRow>
   );
@@ -97,7 +105,6 @@ export function ErrorState({ title = "加载失败", message, onRetry, className
       </div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
-          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
           重试
         </Button>
       )}

@@ -12,6 +12,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  date,
   uniqueIndex,
   uuid,
   type AnyPgColumn,
@@ -151,10 +152,32 @@ export const projects = pgTable(
     currentVersionId: uuid("current_version_id"),
     workspaceVersionId: uuid("workspace_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /** 最近一次生成 / 整理 / 重置后由 worker 通过 pi get_session_stats 保存 */
+    sessionStats: jsonb("session_stats"),
+    sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
   (t) => [index("projects_owner_idx").on(t.ownerId, t.updatedAt)],
+);
+
+export const projectMembers = pgTable(
+  "project_members",
+  {
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: text("role").notNull(),
+    invitedBy: text("invited_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.projectId, t.userId] }),
+    index("project_members_user_idx").on(t.userId, t.createdAt),
+  ],
 );
 
 export const materials = pgTable(
@@ -213,12 +236,17 @@ export const runs = pgTable(
     startEntryId: text("start_entry_id"),
     endEntryId: text("end_entry_id"),
     baseVersionId: uuid("base_version_id"),
-    provider: text("provider").notNull(),
-    model: text("model").notNull(),
+    // main 的 restore 运行不调用模型，因此 provider/model 可空。
+    provider: text("provider"),
+    model: text("model"),
     thinkingLevel: text("thinking_level"),
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
       onDelete: "set null",
     }),
+    /** generate = 调模型生成；restore = 把历史版本的 source.zip 重放回工作区并重新发布（不调模型） */
+    kind: text("kind").notNull().default("generate"),
+    /** restore 运行的来源版本；generate 恒为 null。来源版本被删时 SET NULL（CHECK 不要求 restore 非空，否则删版本会失败；丢失由 worker 报 version_source_missing） */
+    restoreFromVersionId: uuid("restore_from_version_id"),
     versionId: uuid("version_id"),
     workerId: text("worker_id"),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
@@ -267,6 +295,8 @@ export const versions = pgTable(
     }),
     versionNo: integer("version_no").notNull(),
     prompt: text("prompt"),
+    /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'）。自引用外键建在 SQL 迁移里 */
+    restoredFromVersionId: uuid("restored_from_version_id"),
     previewKey: text("preview_key").notNull(),
     sourceKey: text("source_key").notNull(),
     fileCount: integer("file_count"),
@@ -342,5 +372,199 @@ export const runFiles = pgTable(
     index("run_files_run_category_idx").on(t.runId, t.category, t.path),
     index("run_files_version_category_idx").on(t.versionId, t.category, t.path),
     index("run_files_material_idx").on(t.materialId),
+  ],
+);
+
+// ---------------------------------------------------------------------------
+// 平台设置：单行（id = 1），管理员在管理页调整，worker 调度前读取
+// ---------------------------------------------------------------------------
+/** 并发数允许的范围；与迁移里的 CHECK、API 的校验、worker 的兜底保持一致 */
+export const CONCURRENCY_MIN = 1;
+export const CONCURRENCY_MAX = 8;
+
+export const platformSettings = pgTable("platform_settings", {
+  id: integer("id").primaryKey().default(1),
+  concurrency: integer("concurrency").notNull().default(1),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: updatedAt(),
+});
+
+// ---------------------------------------------------------------------------
+// 对外分享：随机 token 的 SHA-256 用于请求时索引，AES-GCM 密文用于再次复制链接
+// ---------------------------------------------------------------------------
+export const previewShares = pgTable(
+  "preview_shares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => versions.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenEnc: bytea("token_enc").notNull(),
+    passwordHash: text("password_hash"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** 连续密码错误次数；5 次锁 10 分钟，防 4 位数字被在线穷举 */
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    visitCount: integer("visit_count").notNull().default(0),
+    lastVisitedAt: timestamp("last_visited_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("preview_shares_project_idx").on(t.projectId, t.createdAt),
+    index("preview_shares_version_idx").on(t.versionId),
+  ],
+);
+
+/** 按北京时间自然日聚合的访问次数；不保存 IP / UA */
+export const previewShareVisits = pgTable(
+  "preview_share_visits",
+  {
+    shareId: uuid("share_id")
+      .notNull()
+      .references(() => previewShares.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    visits: integer("visits").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.shareId, t.day] })],
+);
+
+// ---------------------------------------------------------------------------
+// 提示词模板与会话管理
+// ---------------------------------------------------------------------------
+export const promptTemplates = pgTable(
+  "prompt_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("prompt_templates_project_name").on(t.projectId, t.name),
+    index("prompt_templates_project_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
+// 项目自定义 skill：worker 每轮写成 /workspace/skills/<name>/SKILL.md，pi 用 --skill 整目录加载
+export const projectSkills = pgTable(
+  "project_skills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    content: text("content").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("project_skills_project_name").on(t.projectId, t.name),
+    index("project_skills_project_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
+// 技能的附带文件（脚本、参考文档、素材等）；SKILL.md 正文仍存 project_skills.content
+export const projectSkillFiles = pgTable(
+  "project_skill_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => projectSkills.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    data: bytea("data").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("project_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
+// 平台级 skill（管理员维护，对所有项目生效）：worker 每轮写成 /workspace/platform-skills/<name>/，
+// pi 用 --skill 整目录加载（优先级：内置 > 平台 > 项目，重名时先加载者胜）
+export const platformSkills = pgTable(
+  "platform_skills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    content: text("content").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("platform_skills_name").on(t.name)],
+);
+
+// 平台技能的附带文件；SKILL.md 正文仍存 platform_skills.content
+export const platformSkillFiles = pgTable(
+  "platform_skill_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => platformSkills.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    data: bytea("data").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
+export const sessionOperations = pgTable(
+  "session_operations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("queued"),
+    credentialId: uuid("credential_id").references(() => providerCredentials.id, {
+      onDelete: "set null",
+    }),
+    provider: text("provider"),
+    model: text("model"),
+    thinkingLevel: text("thinking_level"),
+    customInstructions: text("custom_instructions"),
+    result: jsonb("result"),
+    error: text("error"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("session_operations_one_active_per_project")
+      .on(t.projectId)
+      .where(sql`status IN ('queued', 'running')`),
+    index("session_operations_claim_idx")
+      .on(t.status, t.createdAt)
+      .where(sql`status = 'queued'`),
+    index("session_operations_project_idx").on(t.projectId, t.createdAt),
   ],
 );

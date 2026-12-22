@@ -1,181 +1,248 @@
-# Code Phalanx
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="Code Phalanx" width="560">
+</p>
 
-面向产品与销售人员的云端演示生成平台：上传 Word / Markdown / PDF 材料，写一段提示词，平台里的 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（v1.10.0）在隔离容器内生成一个可预览、可交互的静态 Vite + React 演示站，支持在同一项目里持续对话迭代并保留版本历史。
+<p align="center">
+  <a href="https://github.com/xavier2code/code-phalanx/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/xavier2code/code-phalanx/ci.yml?branch=main&style=flat-square&logo=githubactions&logoColor=white&label=CI" alt="CI status"></a>
+  <a href="https://github.com/xavier2code/code-phalanx/stargazers"><img src="https://img.shields.io/github/stars/xavier2code/code-phalanx?style=flat-square&logo=github&color=1961d3&label=stars" alt="GitHub stars"></a>
+  <img src="https://img.shields.io/badge/Node.js-%E2%89%A524-5FA04E?style=flat-square&logo=nodedotjs&logoColor=white" alt="Node.js >= 24">
+  <img src="https://img.shields.io/badge/pnpm-10-F69220?style=flat-square&logo=pnpm&logoColor=white" alt="pnpm 10">
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript 5">
+  <img src="https://img.shields.io/badge/PostgreSQL-16-4169E1?style=flat-square&logo=postgresql&logoColor=white" alt="PostgreSQL 16">
+  <img src="https://img.shields.io/badge/Docker%20Compose-ready-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Compose">
+  <img src="https://img.shields.io/badge/BYOK-bring%20your%20own%20key-1961d3?style=flat-square" alt="BYOK">
+</p>
 
-- 模型 Key **完全 BYOK**：平台不内置任何公共 Key，用户在「设置」里配置自己的 Anthropic / OpenAI / Google / DeepSeek / OpenRouter / 智谱 Z.AI / MiniMax / Kimi / Qwen 或自定义 OpenAI 兼容端点（后四家使用 pi 内置的国内 provider 配置）。
-- 所有数据库、中间件全部自托管在同一台服务器（Postgres + Caddy + Docker Compose），无外部 SaaS 依赖。
-- 认证为邮箱 + 密码，邀请制注册（管理员生成邀请链接），不接公司 SSO。
+<p align="center">
+  <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
+</p>
 
-## 架构
+A self-hosted cloud demo-site generation platform for product and sales teams: upload Word / Markdown / PDF materials, write a prompt, and [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) (v1.10.0) inside an isolated container generates a previewable, interactive static Vite + React demo site — with continuous conversational iteration in the same project and full version history.
+
+- **Fully BYOK** (bring your own key): the platform ships no shared model key. Each user configures their own Anthropic / OpenAI / Google / DeepSeek / OpenRouter / Zhipu Z.AI / MiniMax / Kimi / Qwen or custom OpenAI-compatible endpoint in Settings (the last four use pi's built-in provider presets).
+  - **Per-user keys are an intentional design decision — do not turn this into a shared key pool or admin-provisioned keys.** Model quota and concurrency are carried by each user's own account; sharing one key causes contention, provider rate limits, and murky billing and responsibility. `provider_credentials` is therefore strictly isolated by `user_id`, and admins cannot configure keys on a member's behalf (see rule 20 in `AGENTS.md`).
+- Everything — database and middleware — is self-hosted on a single server (Postgres + Caddy + Docker Compose), with no external SaaS dependencies.
+- Email + password authentication with invite-only registration (admins generate invite links); no corporate SSO.
+
+> English is the primary README; the Chinese translation is [README.zh-CN.md](README.zh-CN.md). Internal engineering docs (`AGENTS.md`, `DESIGN.md`, `docs/backend.md`, `docs/pi-agent/`) are currently written in Simplified Chinese.
+
+## Documentation map
+
+| Document | Audience | Purpose |
+|---|---|---|
+| `README.md` / `README.zh-CN.md` | Users / contributors | Project front door: positioning, architecture, key design summary, local development, deployment steps, commands, roadmap |
+| `AGENTS.md` | Coding agents, maintainers | Repository constraints: must-follow rules (learned in integration), common commands, code and commit conventions |
+| `DESIGN.md` | Frontend developers | Design contract for `apps/web`: tokens, components, page rules, motion |
+| [docs/backend.md](docs/backend.md) | Backend developers, troubleshooting | Single source of truth for the backend: data model and state machine, storage layout, run lifecycle, preview auth, API overview |
+| [docs/pi-agent/](docs/pi-agent/README.md) | Developers who need to understand Pi | Chinese reference for the third-party dependency Pi 1.10.0 (not a code doc for this project) |
+| `runner/resources/*.md` | Runtime injection for generated sites | Not project docs: system prompt, design language, and `build-site` skill injected into the generation process |
+
+Real server addresses, SSH aliases, and DNS records are never written into this repository; they are kept only in `docs/ops.local.md` on the operator's machine, which is excluded by `.gitignore`.
+
+## Architecture
 
 ```text
-                ┌─────────────────────────────── 43.136.46.101 ───────────────────────────────┐
+                ┌────────────────── Deployment server · Docker Compose ──────────────────┐
 app.xavier2book.site ──► Caddy :80/:443
                           ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
-                          └─ 其他      ──► /srv/web (React SPA 构建产物)
-preview.xavier2book.site ► Caddy（独立 CSP，无 cookie 共享）
-                          └─ /p/<pid>/<vid>/ ──► /srv/previews（只读静态文件）
+                          └─ other    ──► /srv/web (React SPA build output)
+preview.xavier2book.site ► Caddy (separate CSP, platform cookies not shared)
+                          ├─ /s/<token> /access/<grant> ─► api (mints preview-domain HttpOnly cookie)
+                          └─ /p/<pid>/<vid>/ ──► forward_auth(api) ──► /srv/previews (Caddy read-only static files)
 
-worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
-  ├─ 轮询 materials(pending) → markitdown 容器（断网）→ storage/materials/*.md
-  └─ 抢占 runs(queued) → 工作区/agent 目录 → Pi RPC 容器（-e 守卫扩展）→ 归一化事件写 run_events
-                        → 发布前三道检查 → 校验构建（断网一次性容器）→ 发布版本（previews + source.zip）
+worker (same container as docker.sock, launches one-shot containers via docker CLI)
+  ├─ poll materials(pending) → markitdown container (offline) → storage/materials/*.md
+  └─ claim runs(queued) → workspace / agent dir → Pi RPC container (-e guard extension) → normalized events into run_events
+                        → three pre-publish checks → verified build (offline one-shot container) → publish version (previews + source.zip)
 ```
 
-关键设计：
+Key design (summary; tables, state machine, run lifecycle, and API details are defined in [docs/backend.md](docs/backend.md)):
 
-| 关注点 | 方案 |
+| Concern | Approach |
 |---|---|
-| 任务队列 | 不用 Redis/MQ，直接 `runs` 表 + `FOR UPDATE SKIP LOCKED`，部分唯一索引保证每项目同时只有一个活跃运行 |
-| Pi 沙箱 | Pi 没有内置沙箱，整个 `pi --mode rpc` 跑在一次性容器里（只读根、cap-drop ALL、no-new-privileges、内存/CPU/pids 限额，uid 1000） |
-| 凭据安全 | `api_key_enc` 用 AES-256-GCM 加密存库；只在 worker 内存与当次运行的临时 agent 目录出现，`finally` 中立即删除 |
-| 进度展示 | worker 归一化阶段、逐 Turn 文字/思考、工具 start/update/end 及脱敏参数结果与耗时；SSE 支持 `Last-Event-ID`，前端提供详细时间线和差异化工具卡片 |
-| 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
-| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
-| 持续迭代与分支 | 项目固定 `agent_session_id`；Run 通过 `get_entries` 保存 Pi 条目映射。可从成功 Run 终点或版本恢复源码/附件快照，并用官方 `navigateTree` 形成真实 `id/parentId` 分支，旧分支保留 |
-| 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
-| 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
-| 发布前三道检查 | `agent_settled{aborted:false}` ≠ 成功：最后一条 assistant `stopReason=error` → `failed/agent_error`；没有任何响应 → `no_response`；`site/` 内容指纹（排除 node_modules/dist）未变 → `no_changes`。防止把未改动的模板占位页当成成功版本发布 |
-| 构建门禁与失败回灌 | 独立 `npm run build` 后执行 `site-gate.ts`：无外部 URL / 网络请求、无路径路由、中文 lang 与文案、至少一个交互、`base:"./"` 与 build 脚本未被改。构建或门禁失败时把结构化诊断用 `prompt` 回灌同一 pi 会话（`agent_settled` 后 `follow_up` 只排队不开新 run），最多两轮修复（共 3 次尝试），仍失败才落 `build_failed` / `gate_failed`；修复期间状态回到 `running`，超时/预算/取消全程有效 |
-| 超时与预算 | 超时、取消、费用、总 token、轮次五道闸，任一触发即 RPC `abort`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token / 轮次闸是必需的 |
-| 启动顺序 | compose：postgres `pg_isready` 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 等 api 健康后才启动，且启动清理带重试 |
-| worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器；并盘点没有 DB 行的孤儿产物（previews / versions / 材料 md / 幽灵项目的 workspace）——产物都是先写盘后写库，崩溃会留孤儿；api 写的 uploads 可能正在落盘，留 10 分钟宽限 |
+| Task queue | No Redis/MQ: the queue is the `runs` table with `FOR UPDATE SKIP LOCKED`, and a partial unique index guarantees at most one active run per project |
+| Pi sandbox | Pi has no built-in sandbox, so the entire `pi --mode rpc` runs in a one-shot container (read-only root, cap-drop ALL, no-new-privileges, memory/CPU/pids limits, uid 1000) |
+| Credential security | `api_key_enc` is encrypted at rest with AES-256-GCM; plaintext exists only in worker memory and the per-run temporary agent dir, and is deleted immediately in `finally` |
+| Progress display | The worker normalizes raw Pi events into a non-technical user-facing event stream (phases, tool actions with redacted key arguments, text deltas, thinking, context compaction); the API replays it over SSE with `Last-Event-ID` support. Usage from pi's automatic compaction summary call also counts toward the run's usage and budget gates |
+| Artifact publishing | The agent's self-reported build result is never trusted: the worker re-runs `npm run build` in an offline container, and only after it passes copies `dist/` into `previews/` and creates a source zip |
+| Preview isolation | Dedicated subdomain `preview.xavier2book.site` + strict CSP; the site template uses `base: "./"` and no path routing, so it can be mounted under `/p/<pid>/<vid>/`. The platform login cookie is **not shared with the preview domain**: the platform entry point issues a 5-minute one-time grant, and `/access` on the preview domain exchanges it for its own 2-hour HttpOnly cookie; static requests are checked by Caddy `forward_auth`, while files are still served directly by Caddy |
+| Public sharing | `/s/<random token>` links support a 4–8 digit password, 1–365 day expiry, and revocation. The token is stored as a SHA-256 index + AES-GCM ciphertext (never plaintext), and the password as a scrypt hash; 5 consecutive failures lock for 10 minutes. Revocation/expiry is checked in the database on every forward_auth call and takes effect immediately; only the version's root document counts as a visit, aggregated by Beijing-time date, with no IP or UA recorded. The UI can generate a QR code, copy the link, and show daily stats |
+| Continuous iteration | Each project has one fixed `agent_session_id`; the Pi session lives in the project workspace under `.pi-sessions/`, and every run continues the previous session. When context grows too long pi auto-compacts history; the `compaction` event is shown during the run (the summary text itself is never written to events) |
+| Guard extension | The worker loads `runner/resources/extensions/phalanx-guard.ts` via `pi -e`: it blocks reads/writes of `.pi-run/**` (decrypted key) and `.pi-sessions/**`, writes outside `site/` and `/tmp`, and `bash` networking / downloads / installs / `git push`; written content that looks like a key → block; tool output containing a key → redacted before being fed back; every action is recorded as a `phalanx.audit` custom entry in the session JSONL. This is one layer of defense in depth, not a security boundary — an egress allowlist is still TODO |
+| Ingress DLP | The same rules (`dlp-rules.ts`, 8 key patterns) are used in three places: after markitdown conversion, materials are **redacted before reaching the model** (originals untouched, hit details stored in `materials.dlp_hits` and flagged in the UI); prompts containing high-risk keys → 400; the guard's write blocking and output redaction |
+| Three pre-publish checks | `agent_settled{aborted:false}` ≠ success: last assistant `stopReason=error` → `failed/agent_error`; no response at all → `no_response`; `site/` content fingerprint (excluding node_modules/dist) unchanged → `no_changes`. Prevents shipping the untouched template placeholder as a successful version |
+| Build gate and failure feedback | After an independent `npm run build`, `site-gate.ts` checks: no external URLs / network requests, no path routing, Chinese `lang` and copy, at least one interaction, `base:"./"` and build script untouched. On build or gate failure, structured diagnostics are fed back into the same pi session via `prompt` (after `agent_settled`, `follow_up` only queues and does not start a new run), with at most two repair rounds (3 attempts total); only then `build_failed` / `gate_failed`. During repair the run returns to `running`, and timeout/budget/cancel timers stay active throughout |
+| Timeout and budget | Five gates — timeout, cancel, cost, total tokens, turns — any of which triggers an RPC `abort`. For custom endpoints, `cost` in `models.json` is 0 so the cost gate is ineffective; token and turn gates are therefore mandatory |
+| Startup order | Compose: postgres `pg_isready` healthy → api (CMD migrates then listens; `/api/health` healthy means migrations are done) → worker. The worker starts only after api is healthy, and startup cleanup retries |
+| Worker restart cleanup | On startup: mark non-terminal runs `failed/worker_restarted`, fail materials stuck in `converting`, delete all leftover `.pi-run/` dirs (including decrypted keys), force-remove `phalanx-run-*` orphan containers; and sweep orphan artifacts with no DB row (previews / versions / material md / ghost-project workspaces) — artifacts are written to disk before the DB, so crashes leave orphans; uploads written by api may still be in flight, so keep a 10-minute grace period |
+| Tunable concurrency | The number of concurrent generation tasks lives in the single-row `platform_settings` table and is adjusted by admins on the separate Platform Settings page, **read by the worker at most once every 2 s before scheduling, with no restart required**; `WORKER_CONCURRENCY` in `.env` is only the initial default. Lowering it does not interrupt running tasks, it just stops taking new ones. Queued tasks show "N ahead, ~X min" in the UI (ETA = median duration of the last 50 successful runs; omitted when there is no history) |
+| Background execution and notifications | Runs execute server-side in the worker, so **leaving the page does not interrupt them**. A persistent "N active" indicator in the top bar (`GET /api/runs/active`); when your own run finishes you get a browser notification + in-app toast, with next-step suggestions on failure |
+| Continue from a historical version | If v6 turned out worse than v4, v4's `source.zip` can be replayed into the workspace and published as a **new version** (`runs.kind = 'restore'`). No model call, no tokens; still goes through the worker queue and generation mutex; reuses the same publish path (independent build + gate); the existing `site/` is atomically renamed to a backup first and rolled back on any failure; a fresh pi session is used after publishing (old memory no longer matches the new code) |
+| Iteration UX | Prompts and material selection are **kept** after submission (iteration builds on the previous version); a run record's one-click "Retry / Keep editing from here" refills the prompt and materials into the composer |
+| Templates and generation wizard | Four built-in wizards (customer proposal / product intro / data report / event page) assemble audience, scenario, selling points, page structure, and style into a Chinese prompt; `buildGuidedPrompt` is shared as a pure function in `@phalanx/shared`. Projects can save up to 50 shared templates, maintained by editor+ and usable by viewers; they fill the composer and remain editable |
+| Session management | After a run, Pi's `get_session_stats` records context usage, message count, and cumulative tokens/cost; the top bar shows a percentage. Manual `compact` accepts focus notes; `new_session` starts a fresh conversation and updates the project session ID. Operations go through a separate `session_operations` queue, strictly mutually exclusive with generation/restore; summary text never enters stats, and compaction cost is included in admin usage |
+| Custom skills | The built-in `build-site` skill lives at `/opt/pi-resources/skills` in the runner image; project members (editor+) can upload their own skills per project — a single SKILL.md (`.md`), a skill package (`.zip`), or a whole folder with scripts / references / assets (`.zip` or folder may carry one top-level directory, which is stripped), view the full SKILL.md in a dialog with the attached-file list, and edit SKILL.md online (frontmatter `name` / `description` included; changes take effect on the next run); viewers can open the read-only view. `SKILL.md` is stored in `project_skills`; extra files are stored per relative path with raw bytes in `project_skill_files`. Limits: ≤ 10 skills per project, ≤ 50 files per skill (incl. SKILL.md), total ≤ 5 MB, each extra file ≤ 2 MB, SKILL.md ≤ 64 KB, zip archive ≤ 6 MB. Path traversal, absolute paths, hidden files, symlinks, nested `SKILL.md`, executable/archive extensions, reserved name `build-site`, and high-risk secrets (DLP on SKILL.md and text extra files) are rejected; `.DS_Store` / `__MACOSX` / AppleDouble entries are ignored. Every run the worker rebuilds the whole `/workspace/skills/<name>/` directory tree from the database, and pi loads both directories with `--skill /opt/pi-resources/skills --skill /workspace/skills` (built-in first); the skill index is injected into the system prompt automatically. Script execution / trust policy and outbound network allowlisting are separate follow-ups |
 
-数据表、状态机、存储布局详见 [docs/database.md](docs/database.md)。
+For tables, state machine, storage layout, preview auth, and the API overview, see [docs/backend.md](docs/backend.md).
 
-## 仓库结构
+## Repository layout
 
 ```text
 .
 ├── package.json / pnpm-workspace.yaml / pnpm-lock.yaml / tsconfig.base.json / .env.example / .dockerignore
-├── docker-compose.yml                # caddy + postgres + api + worker，含健康检查与启动顺序
+├── docker-compose.yml                # caddy + postgres + api + worker, with health checks and startup order
 ├── deploy/
-│   ├── Caddyfile                     # app 与 preview 两个站点
-│   ├── Dockerfile.api / Dockerfile.worker   # 支持 NPM_CONFIG_REGISTRY / APT_MIRROR build-arg
-│   ├── smoke_runner.py               # 构建完镜像后跑：加固容器里验证 pi + 守卫 + 模板构建 + markitdown
-│   └── backup.sh                     # pg_dump + storage/previews 打包，14 天保留
+│   ├── Caddyfile                     # app and preview sites
+│   ├── Dockerfile.api / Dockerfile.worker   # support NPM_CONFIG_REGISTRY / APT_MIRROR build-args
+│   ├── smoke_runner.py               # run after building the image: hardened-container checks for pi + guard + template build + skills + provider failure + markitdown + restore unzip path
+│   ├── hardening.json               # single source of truth for container hardening flags and runner uid/gid (read by worker / api / smoke)
+│   └── backup.sh                     # pg_dump + storage/previews archive, 14-day retention
 ├── packages/
-│   ├── shared/                       # @phalanx/shared：供应商预设、运行状态与常量、DTO、AES-GCM 工具（node:crypto 只走深路径 /crypto，桶文件被浏览器引用）
-│   └── db/                           # @phalanx/db：Drizzle schema、迁移 SQL、迁移执行器
-│       └── migrations/0000_init.sql
+│   ├── shared/                       # @phalanx/shared: provider presets, run states and constants, DTOs, AES-GCM helpers (node:crypto only via the deep /crypto entry; the barrel file is imported by the browser)
+│   └── db/                           # @phalanx/db: Drizzle schema, migration SQL, migration runner
+│       └── migrations/              # 0000~0009: init / DLP / members / concurrency / restore / sharing / templates & sessions / project skills / project skill files / platform skills
 ├── apps/
-│   ├── api/                          # @phalanx/api：Fastify 5 + better-auth + zod 4
-│   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / admin
+│   ├── api/                          # @phalanx/api: Fastify 5 + better-auth + zod 4
+│   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / shares / preview / admin / skills
+│   │   ├── src/lib/                  # access (project roles) / platform-settings (concurrency) / preview-access (preview grants & share passwords) / provider-test / storage
+│   │   ├── test/smoke.test.ts        # API smoke on a real Postgres (app.inject → routes → SQL)
 │   │   └── src/scripts/create-invite.ts
-│   ├── worker/                       # @phalanx/worker：队列抢占、事件归一化、容器编排、发布
-│   │   ├── src/{index,claim,executor,convert,publish,rpc,events,sandbox,workspace}.ts
-│   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider 的 RPC 集成测试）+ fixtures/fake-provider.ts
-│   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
-│       └── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
-├── runner/                           # 运行镜像 phalanx/pi-runner:local
-│   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + 模板依赖；分层，支持镜像源 build-arg
-│   ├── resources/                    # APPEND_SYSTEM.md、design-language.md（默认视觉语言）、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）+ dlp-rules.ts（DLP 规则唯一来源，worker/api 共用）
-│   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
+│   ├── worker/                       # @phalanx/worker: queue claiming, event normalization, container orchestration, publishing
+│   │   ├── src/{index,claim,executor,restore,session,session-stats,convert,publish,rpc,events,sandbox,workspace,site-gate,housekeeping,hardening}.ts
+│   │   └── test/                    # pi-rpc.it.ts (real pi + fake provider) + fixtures/fake-provider.ts + pure-function unit tests
+│   └── web/                          # @phalanx/web: React 19 + Vite 7 + Tailwind v4 + React Query
+│       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
+│       ├── src/components/           # ui/ design-system components, RunStream, ActiveRunsIndicator, ShareDialog, MaterialUploader, SkillUploader, SkillDialog, ...
+│       └── src/hooks/                # use-active-runs, use-url-state
+├── runner/                           # runtime image phalanx/pi-runner:local
+│   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + unzip + template deps; layered, supports mirror build-args
+│   ├── resources/                    # APPEND_SYSTEM.md, design-language.md (default visual language), skills/build-site/SKILL.md, extensions/phalanx-guard.ts (guard) + dlp-rules.ts (single source of DLP rules, shared by worker/api)
+│   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts site template
 └── docs/
-    ├── database.md                  # 表、状态机、存储布局、运行生命周期、API 一览
-    └── pi-agent/                    # Pi 1.10.0 中文参考文档（12 章）
+    ├── assets/                       # logo.svg, logo-mark.svg
+    ├── backend.md                   # backend single source of truth: tables, state machine, storage layout, run lifecycle, preview auth, API overview
+    └── pi-agent/                    # Pi 1.10.0 Chinese reference (12 chapters, third-party dependency reference)
+
+AGENTS.md                              # repository constraints and gotchas for coding agents
+DESIGN.md                              # frontend design contract (colors / typography / components / page rules); read it before changing the frontend
 ```
 
-## 本地开发
+## Local development
 
-要求：Node.js ≥ 24、pnpm 10、Docker（worker 需要本地 docker 守护进程）、PostgreSQL 16；跑 `test:it` 还需本机装有 pi（`~/.pi/agent/bin/pi`）。
+Requirements: Node.js ≥ 24, pnpm 10, Docker (the worker needs a local Docker daemon), PostgreSQL 16; `test:it` also needs pi installed locally (`~/.pi/agent/bin/pi`).
 
 ```bash
-cp .env.example .env                  # 填好 DATABASE_URL、BETTER_AUTH_SECRET、CREDENTIALS_ENC_KEY 等
-pnpm install                         # 仓库已有 pnpm-lock.yaml
-pnpm typecheck                       # 全仓 tsc --noEmit
-pnpm db:migrate                       # 执行 packages/db/migrations
-pnpm build:runner                     # docker build -t phalanx/pi-runner:local runner（国内加镜像源 build-arg，见「部署」）
-pnpm --filter @phalanx/worker test:it   # 真实 pi + 假 provider 的 RPC 链路集成测试，零 token
+cp .env.example .env                  # fill in DATABASE_URL, BETTER_AUTH_SECRET, CREDENTIALS_ENC_KEY, etc.
+pnpm install                         # pnpm-lock.yaml is committed
+pnpm typecheck                       # repo-wide tsc --noEmit
+pnpm db:migrate                       # apply packages/db/migrations
+pnpm build:runner                     # docker build -t phalanx/pi-runner:local runner (use mirror build-args in mainland China, see Deployment)
+pnpm --filter @phalanx/worker test:it   # RPC integration test with real pi + fake provider, zero tokens
+pnpm --filter @phalanx/worker test:unit  # pure functions and single-source-of-truth assertions, zero dependencies
+pnpm --filter @phalanx/api test          # API smoke on real Postgres (defaults to 127.0.0.1:5433/phalanx_test; override with TEST_DATABASE_URL)
 
-pnpm --filter @phalanx/api create-invite   # 生成首个管理员邀请链接（SELECT users 为空时注册即为 admin）
+pnpm --filter @phalanx/api create-invite   # generate the first admin invite link (the first user to register while SELECT users is empty becomes admin)
 pnpm dev:api                          # :3000
-pnpm dev:worker                       # 轮询转换材料 + 执行 runs（DATA_DIR 指向本机绝对路径）
-pnpm dev:web                          # :5173，/api 代理到 :3000
+pnpm dev:worker                       # poll material conversion + execute runs (DATA_DIR must be an absolute host path)
+pnpm dev:web                          # :5173, /api proxied to :3000
 ```
 
-本地联调登录时注意：better-auth 校验 `trustedOrigins = APP_BASE_URL`，开发环境把 `.env` 里的 `APP_BASE_URL` 改成 `http://localhost:5173`；`DATA_DIR` 必须是宿主机绝对路径（worker 拉起容器时要挂载它）。
+Note when logging in during local development: better-auth validates `trustedOrigins = APP_BASE_URL`, so set `APP_BASE_URL` in `.env` to `http://localhost:5173`; `DATA_DIR` must be an absolute host path (the worker bind-mounts it when launching containers).
 
-## 部署（服务器 43.136.46.101）
+## Deployment
 
-**前提**：4G swap、docker-ce + docker compose（已配腾讯镜像源与日志轮转）、安全组放行 80/443。原有 1111 端口的 zola 不受影响。
+> Real server addresses, SSH aliases, and DNS records are kept only in `docs/ops.local.md` on the operator's machine (gitignored), never in the repository.
 
-**DNS**：`xavier2book.site` 托管在 DNSPod，需要两条 A 记录指向 `43.136.46.101`：主机记录 `app` 与 `preview`（线路默认）。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效，直接问权威服务器、不受缓存影响：
+**Prerequisites**: a Linux server with docker-ce and docker compose (≥ 2 vCPU / 4 GB RAM recommended, with swap and container log rotation configured), security group allowing 80/443.
+
+**DNS**: two A records pointing to the server's public IP — host records `app` and `preview`. Once DNS resolves, Caddy automatically obtains Let's Encrypt certificates (http-01 / tls-alpn-01). Verify:
 
 ```bash
-dig +short @chimpanzee.dnspod.net app.xavier2book.site      # 应返回 43.136.46.101
-dig +short @chimpanzee.dnspod.net preview.xavier2book.site
+dig +short app.xavier2book.site        # should return the server's public IP
+dig +short preview.xavier2book.site
 ```
 
+> The examples below use `xavier2book.site`; if you use your own domain, also update the site addresses in `deploy/Caddyfile` and `APP_BASE_URL` / `PREVIEW_BASE_URL` in `.env`.
+
 ```bash
-# 1. 放置代码：约定目录 /srv/code-phalanx（使 DATA_DIR 与宿主机 ./data 路径一致）
+# 1. Place the code: the conventional directory is /srv/code-phalanx (matches DATA_DIR to the host ./data path)
 git clone https://github.com/xavier2code/code-phalanx.git /srv/code-phalanx
 cd /srv/code-phalanx
-cp .env.example .env && vim .env       # 生成密钥：openssl rand -base64 32 / openssl rand -hex 32
-#    （服务器到 GitHub 不稳时：本地 git bundle create x.bundle --all → scp → 在服务器 git fetch <bundle> 'refs/heads/*:refs/remotes/origin/*'）
+cp .env.example .env && vim .env       # generate secrets: openssl rand -base64 32 / openssl rand -hex 32
+#    (if the server's GitHub access is flaky: locally git bundle create x.bundle --all → scp → on the server git fetch <bundle> 'refs/heads/*:refs/remotes/origin/*')
 
-# 2. 构建运行镜像（pi + markitdown + 模板依赖）。国内（腾讯云）走内网镜像源约 2 分钟；不传 build-arg 则走官方源（apt 实测 6 分钟以上）
+# 2. Build the runtime image (pi + markitdown + template deps). Mirror build-args take ~2 min in mainland China; official sources take 6+ min (apt measured)
 docker build -t phalanx/pi-runner:local \
   --build-arg APT_MIRROR=mirrors.tencentyun.com \
   --build-arg PIP_INDEX_URL=https://mirrors.tencentyun.com/pypi/simple \
   --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com runner
 
-# 3. 镜像冒烟（推荐）：在与 worker 相同的加固 flag 下验证 pi + 守卫 + 模板断网构建 + markitdown
+# 3. Image smoke (recommended): validates 6 paths under the same hardening flags as the worker — offline template build, pi RPC + guard, --skill loading (built-in + project skills), provider failure, markitdown, and restore's source.zip unzip + rebuild
 python3 deploy/smoke_runner.py
 
-# 4. 构建前端并放到 Caddy 的 /srv/web
+# 4. Build the frontend and place it in Caddy's /srv/web
 docker run --rm -v "$PWD":/app -v pnpm-store:/root/.local/share/pnpm -w /app node:24-bookworm-slim sh -lc \
   "npm i -g pnpm@10 && pnpm install --no-frozen-lockfile && VITE_PREVIEW_BASE_URL=https://preview.xavier2book.site pnpm --filter @phalanx/web build"
 mkdir -p data/web && cp -r apps/web/dist/. data/web/
 
-# 5. 构建并启动 api / worker。compose 定义了启动顺序：postgres 健康 → api（先迁移再监听）→ worker
+# 5. Build and start api / worker. Compose defines the startup order: postgres healthy → api (migrates then listens) → worker
 docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com
 docker compose up -d
-docker compose logs -f api            # 看到 "migrations applied" 与 "Server listening"
-docker compose logs worker            # 看到 "[worker] started ... staleRuns=0 ..."
+docker compose logs -f api            # look for "migrations applied" and "Server listening"
+docker compose logs worker            # look for "[worker] started ... staleRuns=0 ..."
 
-# 6. HTTPS：DNS 生效后 Caddy 自动签证书；想立即重试：docker compose restart caddy
+# 6. HTTPS: once DNS is live Caddy obtains certificates automatically; to retry immediately: docker compose restart caddy
 curl -fsS https://app.xavier2book.site/api/health      # {"ok":true}
 
-# 7. 生成首个管理员邀请（用浏览器打开输出的链接注册，首个用户自动成为管理员；邀请 7 天有效）
+# 7. Generate the first admin invite (open the printed link in a browser; the first user becomes admin; invites are valid for 7 days)
 docker compose exec -T api pnpm --filter @phalanx/api create-invite
-#    脚本里调用一定要带 -T：否则 docker exec 会吃掉脚本的 stdin
+#    Always pass -T in scripts: otherwise docker exec swallows the script's stdin
 
-# 8. 备份（可选 cron）
+# 8. Backups (optional cron)
 crontab -e   # 30 3 * * * /srv/code-phalanx/deploy/backup.sh >> /srv/code-phalanx/data/backup.log 2>&1
-``n
-**日常更新**：
-
-```bash
-cd /srv/code-phalanx && git pull
-docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d
-# runner/ 有改动时还要重建 pi-runner 镜像（步骤 2）并重跑 smoke（步骤 3）；web 有改动时重做步骤 4
 ```
 
-## 常用命令
+**Routine updates**:
 
-| 命令 | 作用 |
+```bash
+cd /srv/code-phalanx && git fetch origin main && git merge --ff-only origin/main   # the server's GitHub access can be slow; if pull times out, run the two commands separately
+docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d
+# if runner/ changed, also rebuild the pi-runner image (step 2) and re-run smoke (step 3); if web changed, redo step 4
+# the api container runs new migrations automatically on startup — no manual db:migrate
+# verify: curl -fsS https://app.xavier2book.site/api/health; new endpoints should return 401 (not 404) when logged out
+```
+
+## Common commands
+
+| Command | What it does |
 |---|---|
-| `pnpm typecheck` | 全仓 `tsc --noEmit` |
-| `pnpm db:migrate` | 应用未执行的 SQL 迁移（记录在 `_migrations`） |
-| `pnpm --filter @phalanx/db generate` | 改完 `schema.ts` 后用 drizzle-kit 生成新迁移 |
-| `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
-| `docker compose up -d --build api worker` | 更新 API / worker |
-| `pnpm --filter @phalanx/worker test:it` | 真实 pi + 假 provider：守卫、错误、压缩、思考/工具全生命周期、真实树导航与分支保留、早退；零 token、不联网。`PI_BIN` 可覆盖，也支持直接指向 `cli.js` |
-| `pnpm --filter @phalanx/worker test:unit` | 纯函数与单一来源断言：加固 flag（TS 与 Python 对 `deploy/hardening.json` 的拼装逐字节一致、只有 pi 允许出网）、DLP 规则（8 条各自命中/替换、不误伤、severity 过滤）、启动清理孤儿盘点（`housekeeping`）、`RunRecorder` 增量合并（`text_delta` / `thinking_delta`）、站点门禁（`site-gate`）、事件归一化（`compaction` 事件与摘要 usage 累计、`thinking_delta`、工具关键参数脱敏与截断） |
-| `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown |
-| `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
+| `pnpm typecheck` | Repo-wide `tsc --noEmit` |
+| `pnpm db:migrate` | Apply pending SQL migrations (tracked in `_migrations`) |
+| `pnpm --filter @phalanx/db generate` | Generate a new migration with drizzle-kit after editing `schema.ts` |
+| `pnpm build:runner` | Rebuild the runtime image `phalanx/pi-runner:local` |
+| `docker compose up -d --build api worker` | Update API / worker |
+| `pnpm --filter @phalanx/worker test:it` | RPC integration test with real pi + fake provider (guard, `agent_error`, auto/manual compaction, session stats and reset, streaming deltas, pi early exit, `--skill` loading). Zero tokens, no network, no Docker; needs pi installed locally (defaults to `~/.pi/agent/bin/pi`, override with `PI_BIN`) |
+| `pnpm --filter @phalanx/worker test:unit` | Pure functions and single-source-of-truth assertions: byte-identical hardening flags on both sides, DLP rules, orphan artifact sweep, `RunRecorder` merging, site gate, event normalization, session stats parsing, prompt wizard, SKILL.md frontmatter parsing, multi-file skill bundle path validation, and `syncSkills` directory-tree sync |
+| `pnpm --filter @phalanx/api test` | API smoke on a real Postgres: runs all migrations then exercises real routes and SQL, including template CRUD, single-file and multi-file skill uploads (folder / zip) with validation, storage, permissions and cascade delete, session operation queueing, generation/session queue mutex, and compaction cost rolled into usage |
+| `python3 deploy/smoke_runner.py` | Smoke `phalanx/pi-runner:local` on the server (`RUNNER_IMAGE=` to override): offline template build, pi RPC + guard, `--skill` loading, provider failure, markitdown, restore unzip + rebuild in hardened containers |
+| `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | Rebuild api / worker images (mirror sources in mainland China) |
 
-工作台新增的真实树导航/分支保留已纳入 `test:it`，Pi 安全投影与运行快照 Diff 已纳入 `test:unit`。
+## Current status
 
-## 当前完成度
+**Implemented (2026-12-22)**
 
-**已实现（2026-12-21 已部署到 43.136.46.101 并联调通过）**
+- Data layer: complete DDL, Drizzle schema, migration runner and CLI; 10 migrations (init / material DLP hits / project members / platform settings / version restore / share links / templates and sessions / project skills / project skill files / platform skills).
+- API: health check, invite registration (first user becomes admin automatically), project CRUD and member roles (owner / editor / viewer, enforced server-side in `access.ts`), model key CRUD with default selection and connectivity test (encrypted at rest, redacted responses), online model discovery, material upload and delete (type/size/count validation, sha256, conversion queueing), **project custom skill upload / list / view / edit / delete** (single `.md`, `.zip` package, or folder via multipart `files` + `paths`; shared `normalizeSkillBundle` path/structure validation, zip-slip / symlink / hidden-file / extension / duplicate guards, file-count and size limits, SKILL.md parsing and validation, reserved-name and DLP blocking on SKILL.md and text extra files, transactional storage into `project_skills` + `project_skill_files`, `fileCount` in list/write responses, single-skill detail with full content and attached-file manifest, online SKILL.md edit with the same validation and duplicate-name checks, cascade delete), **platform-level skills** (built-in and global skills visible to all users in the Platform Skills page; admins upload / edit / delete with the shared validation / DLP pipeline, ≤ 20), run enqueue/cancel/query, active runs across projects (`/runs/active` with queue position and ETA), SSE event stream (resumable), version list / switch current / source zip download / restore from history, **share links** (random token, numeric password, expiry, revocation, daily visit stats), preview grant exchange and forward_auth, **project prompt templates and generation wizard**, **session stats and manual compact / reset**, platform concurrency setting (admin-writable, readable by any logged-in user), invite management, user management, usage stats, and server resource monitoring (admin-only, live host CPU / memory / disk / load / uptime, not persisted).
+- Worker: material conversion (markitdown one-shot container + DLP redaction), queue claiming, workspace prep and template seeding, temporary agent dir, **project and platform skill sync** (`syncSkills` / `syncPlatformSkills` rebuild independent directory trees and re-check every attached path; pi loads built-in → platform → project skills via `--skill`, with first-loaded priority on name conflicts), Pi RPC client (LF framing), event normalization and usage accumulation (thinking deltas, redacted/truncated key tool arguments, context compaction), timeout/cancel/budget aborts, three pre-publish checks, build/gate failure repair feedback, independent build verification, version publishing and source packaging, **restore runs** (replay a historical version's source and publish it as a new version, roll the workspace back on failure, start a fresh session), **session management** (collect stats after each run, manual compact / new_session mutually exclusive with generation), **tunable concurrency** (reads `platform_settings` before scheduling), startup cleanup (stale runs / materials / agent dirs / containers / orphan artifacts).
+- Frontend: login/register (full-screen hero `AuthShell`), project workbench (search, filter, create, role badges), project detail (batch material upload and selection, **collapsible skills section (auto-expanded when a project has skills: upload SKILL.md / `.zip` / a whole skill folder, skill list with file-count badge, dialog with full SKILL.md editor and attached-file manifest / delete; read-only view for viewers)**, prompt draft, start generation, live RunStream and history replay, version switch/preview/source/"Continue from this version", **share dialog (password / expiry / QR code / revoke / daily stats)**, **templates and wizard**, **session context with compact / reset**, edit / archive / member management), top-bar active runs indicator and completion notifications, settings (provider presets, two-step key creation: provider + key → live model discovery → model selection / save, connection test), platform skills (all users read built-in / global skills, admin upload / edit / delete), a separate admin-only Platform Settings page for concurrency, and admin (members / invites / usage / server resources tabs). Prompts and materials are kept after submission; run records offer one-click "Retry / Keep editing from here".
+- Runtime image: Dockerfile (pi + markitdown + unzip + template deps), system prompt, design-language, built-in `build-site` skill directory (`--skill /opt/pi-resources/skills`), guard extension, and DLP rules.
+- Engineering: CI with four jobs (typecheck + web build / worker RPC integration + unit tests / API smoke on a postgres:16 service / runner image build + 6-scenario smoke), zero secrets, `PI_OFFLINE=1` disables any automatic networking; `deploy/hardening.json` is the single source of hardening flags, with a unit test asserting TS and Python assemble them byte-identically.
 
-- 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI。
-- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回；测试时解密后按协议发一次 `ping` 最小请求并回写 `last_test_*`）、材料上传与删除（multipart 流式落盘、校验类型/大小/数量、算 sha256 后以 `pending` 入队；删除时清理原件与转换结果）、生成任务入队/取消/查询、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载、邀请管理、用户列表与用户禁用/启用、改角色（禁止禁用或降级自己，禁用时清除其会话）、用量统计（按 `?days=` 聚合 tokens / 费用 / 成功率，按用户与北京时间日期分组）。
-- Worker：材料转换（markitdown 一次性容器）、队列抢占、工作区准备与模板播种、临时 agent 目录生成（内置供应商 `auth.json`、自定义 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site`）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（含思考增量、工具关键参数脱敏截断、上下文压缩事件与摘要调用的 usage）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包。
-- 前端：登录/注册、项目列表；项目创作工作台为可拖拽三栏——左侧版本树/运行树，中间创作与详细 Agent 时间线/思考/工具/改动产物，右侧网站及多格式文件预览/Diff；支持从成功版本真实分支继续。保留材料上传、取消、版本激活、源码下载、编辑与归档；设置和管理能力不变。
-- 运行镜像：Dockerfile、系统提示词、build-site 技能、预装依赖的站点模板。
+**Status (2026-12-22)**: `pnpm typecheck` is green; API tests 20/20 (14 smoke + 6 system-resources unit tests), worker unit tests 38, pi RPC integration tests (including manual compact / new_session and `--skill` loading), runner 6-scenario smoke, and Caddyfile validation run in CI; the custom-skills changes passed typecheck, worker unit tests, pi RPC integration tests, and API smoke locally (the Docker-based runner smoke was not run locally). Server resource monitoring passed typecheck, API tests, and a local browser UI check (5 s auto refresh, manual refresh, dark mode, narrow viewport). Project skill viewing and online editing passed typecheck, web build, API smoke tests, and a local browser UI check (auto-expanded skills section, edit/save with list refresh, read-only viewer dialog). Multi-file skill packages (folder / `.zip` upload, storage in `project_skill_files`, attached-file manifest in the dialog, `fileCount` badge, edit preserving attached files, cascade delete) passed typecheck, web build, worker unit tests, pi RPC integration tests, API smoke tests, and a local browser UI check. Platform-level skills (frontend, built-in skill viewing, admin management API, worker sync, and built-in → platform → project priority) passed typecheck, API smoke, worker unit tests, and real-pi skill-loading tests. The real-model generate → iterate → restore-from-history flow has been accepted through the UI; production `https://app.xavier2book.site/api/health` returns 200.
 
-**状态（2026-12-21）**：全仓已通过 `pnpm typecheck`，`pnpm-lock.yaml` 已提交；worker 的 RPC 链路（守卫、事件归一化、阈值自动压缩与摘要 usage 累计、早退处理）有假 provider 集成测试覆盖；runner 镜像已在服务器构建并通过 `deploy/smoke_runner.py` 冒烟；整套栈在 43.136.46.101 健康运行（启动顺序竞态、web 构建失败、`useradd` UID 冲突、官方源构建过慢等首部署问题均已修复并联调通过）；真实 worker 流水线已在真栈上跑通（材料经 markitdown 转换、run 落 `agent_error` 而非发布空模板），测试数据已清空。`app.xavier2book.site` 与 `preview.xavier2book.site` 的 A 记录已生效，Caddy 已向 Let's Encrypt 签发证书，`https://app.xavier2book.site/api/health` 返回 200。前端已迭代到登录页品牌区背景图、运行过程 Markdown 渲染与上下文压缩提示。**待办**：真实模型的 happy path 待首次 UI 使用；出站网络白名单；api / worker 镜像约 1.2GB（全量 devDependencies）；会话占用展示与手动压缩 / 重置会话入口（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入）；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
+**TODO (by priority)**:
+
+1. Egress network allowlist for the Pi container (it can currently reach any external host; the guard is only defense in depth).
+2. Extend material types to pptx / xlsx / images (the allowlist is hardcoded in `packages/shared/src/runs.ts`; markitdown already supports them); preview of parsed material output (redacted Markdown).
+3. Per-user quotas (only global `RUN_MAX_*` today); api / worker images are ~1.2 GB and could be split into multi-stage builds; custom-model `models.json` does not set `contextWindow` (pi defaults to 128000).
+4. Multi-worker lease heartbeats, SSE via `LISTEN/NOTIFY`, indexes for usage stats — when data volume warrants it.

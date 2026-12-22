@@ -29,7 +29,22 @@ preview.xavier2book.site {
 		-Server
 	}
 
+	# 分享入口与平台登录换证由 API 直接响应：需要在预览域种独立 HttpOnly cookie。
+	# 不把 app 域的登录 cookie 共享给生成站点，保留预览隔离。
+	@preview_entry path /s/* /access/*
+	handle @preview_entry {
+		reverse_proxy api:3000 {
+			header_up Host {host}
+		}
+	}
+
+	# 静态文件仍由 Caddy 直出；API 只对每个请求做一次轻量鉴权子请求。
 	handle_path /p/* {
+		forward_auth api:3000 {
+			uri /api/preview/auth
+			header_up Host {host}
+			header_up X-Original-URI {http.request.orig_uri.path}
+		}
 		root * /srv/previews
 		try_files {path} {path}/index.html
 		file_server

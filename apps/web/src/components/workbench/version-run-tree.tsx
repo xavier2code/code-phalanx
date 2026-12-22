@@ -171,9 +171,10 @@ interface Props {
   onSelectRun: (run: RunTreeNode) => void;
   onSelectVersion: (version: VersionTreeNode) => void;
   onContinueVersion: (versionId: string) => void;
+  canEdit: boolean;
 }
 
-export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelectRun, onSelectVersion, onContinueVersion }: Props) {
+export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelectRun, onSelectVersion, onContinueVersion, canEdit }: Props) {
   const [tab, setTab] = useState<"runs" | "versions">("runs");
   const runForest = useMemo(() => buildForest(tree.runs, (run) => run.parentRunId), [tree.runs]);
   const versionForest = useMemo(() => buildForest(tree.versions, (version) => version.parentVersionId), [tree.versions]);
@@ -203,7 +204,7 @@ export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelec
               nodes={runForest}
               selectedId={selectedRunId}
               onSelect={onSelectRun}
-              onContinue={(run) => run.versionId && onContinueVersion(run.versionId)}
+              onContinue={canEdit ? (run) => run.versionId && onContinueVersion(run.versionId) : undefined}
               canContinue={(run) => run.canContinue}
               render={(run) => {
                 const status = runStatusMeta(run.status);
@@ -228,7 +229,7 @@ export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelec
             nodes={versionForest}
             selectedId={selectedVersionId}
             onSelect={onSelectVersion}
-            onContinue={(version) => onContinueVersion(version.id)}
+            onContinue={canEdit ? (version) => onContinueVersion(version.id) : undefined}
             canContinue={(version) => version.canContinue}
             render={(version) => (
               <span className="block min-w-0">
