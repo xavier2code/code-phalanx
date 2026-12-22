@@ -156,6 +156,9 @@ components:
   skill-uploader:
     component: SkillUploader
     usage: "项目技能上传区：点击 / 拖拽 .md（SKILL.md 格式）文件，客户端预校验扩展名 / 空文件 / 64KB 上限，逐个排队上传与进度、失败重试；成功后提示下一次生成生效；归档项目只读"
+  skill-dialog:
+    component: SkillDialog
+    usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
   server-resources:
     component: ServerResourcesPanel
     usage: "管理页「服务器资源」Tab：CPU / 内存 / 磁盘 / 运行时间四张指标卡，5 秒自动刷新 + 立即刷新；进度条 ≥70% bg-warning、≥85% bg-destructive"
@@ -322,12 +325,13 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 创作区的「技能」折叠块（在参考材料之后，默认收起，样式同材料折叠块：`rounded-lg border border-border/70` + `ChevronUp/Down`）：标题显示数量（无技能时「可选」）；展开后列出项目自定义技能（`font-mono` 名称、最多两行描述、删除按钮），空态提示上传自己的 SKILL.md；下方是 `SkillUploader`，说明「下一次生成生效」。删除技能走 `AlertDialog`（说明之后的生成不再加载它）；归档项目上传区与删除按钮禁用并配 `ReasonTip`。
+- 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + `ChevronUp/Down`）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
+- 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。
 - 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
 - 生成向导用 `PromptLibraryDialog`：「生成向导 / 模板库」分段切换；向导字段为目标受众、场景、核心卖点（每行一条）、页面结构（每行一段）、视觉风格与额外约束，底部只读提示词预览带字数，主按钮「填入创作区」。项目模板卡显示名称、「项目共享」Badge 与最多三行摘要；使用不自动提交，删除走 `AlertDialog`。
 - 会话弹窗用 `SessionDialog`：上下文占用用 2px 进度条与百分比，85% 以上 `bg-destructive`；消息 / 累计 token / 费用三列统计卡。整理与重置不改动站点文件，重置必须 `AlertDialog` 说明旧对话不再带入；整理后 token 若是估算值必须显示「估算」Badge，不冒充精确值。
 - 服务器资源面板用 `ServerResourcesPanel`（管理页「服务器资源」Tab）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
-- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程并下载源码（技能上传与删除在创作区表单内，不向 viewer 渲染）；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
+- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，其下保留技能只读块；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
 - 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。

@@ -81,7 +81,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 迭代体验 | 提示词与材料勾选在提交后**保留**（迭代就是在上一版上改）；运行记录一键「重试 / 以此为基础再改」把 prompt 与材料回填创作区 |
 | 模板与生成向导 | 内置客户方案 / 产品介绍 / 数据汇报 / 活动页四类向导，把受众、场景、卖点、页面结构与风格组成中文提示词；`buildGuidedPrompt` 在 `@phalanx/shared` 纯函数同源。项目可保存最多 50 个共享模板，editor+ 维护、viewer 使用，填入创作区后仍可编辑 |
 | 会话管理 | 生成结束通过 Pi `get_session_stats` 保存上下文占用、消息数、累计 token / 费用；顶栏显示百分比。手动 `compact` 可附整理重点，`new_session` 开始全新对话并更新项目会话 ID。操作走独立 `session_operations` 队列，与生成 / restore 严格互斥；摘要原文不进统计，整理费用并入管理页用量 |
-| 自定义技能 | 内置 `build-site` 技能在 runner 镜像 `/opt/pi-resources/skills`；项目成员（editor+）可在项目里上传自己的 SKILL.md（单个 `.md` ≤ 64KB、每项目 ≤ 10 个，内容存 `project_skills`）。worker 每轮按库重建 `/workspace/skills/<name>/SKILL.md`，pi 以 `--skill /opt/pi-resources/skills --skill /workspace/skills` 整目录加载（内置在前，保留名 `build-site` 不可上传），技能索引自动进入系统提示 |
+| 自定义技能 | 内置 `build-site` 技能在 runner 镜像 `/opt/pi-resources/skills`；项目成员（editor+）可在项目里上传自己的 SKILL.md（单个 `.md` ≤ 64KB、每项目 ≤ 10 个，内容存 `project_skills`），并在弹窗里查看全文、在线编辑（含 frontmatter 的 `name` / `description`，保存后下一次生成生效）；viewer 可只读查看。worker 每轮按库重建 `/workspace/skills/<name>/SKILL.md`，pi 以 `--skill /opt/pi-resources/skills --skill /workspace/skills` 整目录加载（内置在前，保留名 `build-site` 不可上传），技能索引自动进入系统提示 |
 
 数据表、状态机、存储布局、预览鉴权与 API 一览详见 [docs/backend.md](docs/backend.md)。
 
@@ -112,7 +112,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider）+ fixtures/fake-provider.ts + 纯函数单测
 │   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
 │       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
-│       ├── src/components/           # ui/ 设计系统组件、RunStream、ActiveRunsIndicator、ShareDialog、MaterialUploader、SkillUploader 等
+│       ├── src/components/           # ui/ 设计系统组件、RunStream、ActiveRunsIndicator、ShareDialog、MaterialUploader、SkillUploader、SkillDialog 等
 │       └── src/hooks/                # use-active-runs、use-url-state
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
 │   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + unzip + 模板依赖；分层，支持镜像源 build-arg
@@ -232,13 +232,13 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 **已实现（2026-12-22）**
 
 - 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；8 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复 / 分享链接 / 模板与会话 / 项目技能）。
-- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、**项目自定义技能上传 / 列表 / 删除**（SKILL.md 解析校验、保留名与 DLP 拦截）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、**项目提示词模板与生成向导**、**会话统计与手动整理 / 重置**、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计、服务器资源监控（仅管理员，实时采集宿主机 CPU / 内存 / 磁盘 / 负载 / 运行时间，不落库）。
+- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、**项目自定义技能上传 / 列表 / 查看 / 编辑 / 删除**（SKILL.md 解析校验、保留名与 DLP 拦截、单条详情返回完整正文、在线编辑复用上传校验与重名检查）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、**项目提示词模板与生成向导**、**会话统计与手动整理 / 重置**、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计、服务器资源监控（仅管理员，实时采集宿主机 CPU / 内存 / 磁盘 / 负载 / 运行时间，不落库）。
 - Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、**项目技能同步**（`syncSkills` 按 `project_skills` 重建 `/workspace/skills`，pi 经 `--skill` 整目录加载内置与项目技能）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**会话管理**（生成后采集统计，手动 compact / new_session 与生成互斥）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
-- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、**技能折叠区（上传 SKILL.md / 列表 / 删除）**、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、**模板与向导**、**会话上下文与整理/重置**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计/服务器资源四个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
+- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、**技能折叠区（有技能时自动展开：上传 SKILL.md / 列表 / 弹窗查看与在线编辑全文 / 删除；viewer 只读查看）**、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、**模板与向导**、**会话上下文与整理/重置**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计/服务器资源四个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词、design-language、内置 `build-site` 技能目录（`--skill /opt/pi-resources/skills` 整目录加载）、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 6 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 18/18（冒烟 12 条 + 资源采集单测 6 条）、worker 单测 36 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 6 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 18/18（冒烟 12 条 + 资源采集单测 6 条）、worker 单测 36 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 6 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 
