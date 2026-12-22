@@ -8,7 +8,7 @@
  * 就是这一层没有测试才穿过 CI 的。
  */
 import assert from "node:assert/strict";
-import { test, type TestContext } from "node:test";
+import { after, before, test } from "node:test";
 import type { LightMyRequestResponse } from "fastify";
 import { sql } from "drizzle-orm";
 import { runMigrations } from "@phalanx/db/migrate";
@@ -18,6 +18,17 @@ import { db, pool } from "../src/db";
 
 const APP = "http://localhost:3000";
 type App = Awaited<ReturnType<typeof buildApp>>;
+
+// db / pool 是模块级单例：多个 test() 并发时不能各自 close/end，统一用一个 app
+let app: App;
+before(async () => {
+  await runMigrations(process.env.DATABASE_URL!);
+  app = await buildApp();
+});
+after(async () => {
+  await app.close();
+  await pool.end();
+});
 
 interface Session {
   cookie: string;
@@ -106,13 +117,7 @@ async function listRuns(app: App, s: Session, projectId: string): Promise<Array<
   return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
 }
 
-test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async (t: TestContext) => {
-  await runMigrations(process.env.DATABASE_URL!);
-  const app = await buildApp();
-  t.after(async () => {
-    await app.close();
-    await pool.end();
-  });
+test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async () => {
 
   // 0. 健康检查
   const health = await app.inject({ method: "GET", url: "/api/health" });
@@ -181,12 +186,7 @@ test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查
   assert.ok(!models.body.includes("sk-fake-key"), "响应不得回显 API Key");
 });
 
-test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async (t: TestContext) => {
-  const app = await buildApp();
-  t.after(async () => {
-    await app.close();
-    await pool.end();
-  });
+test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async () => {
   const s = await newSession(app);
   assert.equal(s.role, "member", "非首个注册用户应为 member");
   for (const path of ["/api/admin/invites", "/api/admin/users", "/api/admin/usage?days=7"]) {
