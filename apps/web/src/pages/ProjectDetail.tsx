@@ -7,25 +7,9 @@ import {
   type ProviderPreset,
 } from "@phalanx/shared";
 import {
-  Activity,
-  Archive,
-  ArchiveRestore,
-  Check,
   ChevronDown,
   ChevronUp,
-  Download,
-  ExternalLink,
-  FileText,
-  History,
   Loader2,
-  Lock,
-  PackageCheck,
-  Pencil,
-  Sparkles,
-  Square,
-  Trash2,
-  TriangleAlert,
-  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -433,16 +417,10 @@ export default function ProjectDetail() {
             <span className="inline-flex flex-wrap items-center gap-2">
               {role && role !== "owner" && (
                 <Badge variant={projectRoleMeta(role).variant}>
-                  <Users aria-hidden="true" />
                   {projectRoleMeta(role).label}
                 </Badge>
               )}
-              {archived && (
-                <Badge variant="outline">
-                  <Archive aria-hidden="true" />
-                  已归档
-                </Badge>
-              )}
+              {archived && <Badge variant="outline">已归档</Badge>}
               {p.goal && <span>{p.goal}</span>}
             </span>
           ) : undefined
@@ -456,7 +434,6 @@ export default function ProjectDetail() {
                   target="_blank"
                   rel="noreferrer"
                 >
-                  <ExternalLink />
                   打开预览
                 </a>
               </Button>
@@ -467,12 +444,10 @@ export default function ProjectDetail() {
               size="sm"
               onClick={() => setMembersOpen(true)}
             >
-              <Users />
               成员
             </Button>
             {canEdit && (
               <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-                <Pencil />
                 编辑
               </Button>
             )}
@@ -484,14 +459,12 @@ export default function ProjectDetail() {
                 onClick={() => setArchived.mutate(false)}
                 disabled={setArchived.isPending}
               >
-                <ArchiveRestore />
                 恢复
               </Button>
             ) : (
               <AlertDialog>
                 <AlertDialogTrigger asChild>
                   <Button type="button" variant="outline" size="sm" disabled={setArchived.isPending}>
-                    <Archive />
                     归档
                   </Button>
                 </AlertDialogTrigger>
@@ -505,7 +478,6 @@ export default function ProjectDetail() {
                   <AlertDialogFooter>
                     <AlertDialogCancel>取消</AlertDialogCancel>
                     <AlertDialogAction onClick={() => setArchived.mutate(true)}>
-                      <Archive />
                       归档
                     </AlertDialogAction>
                   </AlertDialogFooter>
@@ -528,10 +500,7 @@ export default function ProjectDetail() {
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {previewVersion ? (
-          <span className="inline-flex items-center gap-1.5">
-            <PackageCheck className="size-3.5" />
-            当前 v{previewVersion.versionNo}
-          </span>
+          <span>当前 v{previewVersion.versionNo}</span>
         ) : (
           <span>尚未生成版本</span>
         )}
@@ -552,10 +521,7 @@ export default function ProjectDetail() {
         <div className="space-y-4">
           <Card>
             <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Sparkles className="size-4 text-muted-foreground" aria-hidden="true" />
-                创作区
-              </CardTitle>
+              <CardTitle className="text-base">创作区</CardTitle>
               <CardDescription>
                 {canEdit
                   ? "描述需求即可生成；未勾选材料时使用全部已解析材料"
@@ -564,14 +530,11 @@ export default function ProjectDetail() {
             </CardHeader>
             <CardContent className="space-y-4">
               {!canEdit ? (
-                <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-muted/40 px-3 py-3">
-                  <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <div className="space-y-1 text-sm">
-                    <p className="font-medium">你是该项目的只读成员</p>
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      如需上传材料、发起生成或切换当前版本，请联系项目所有者将你调整为可编辑。
-                    </p>
-                  </div>
+                <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 px-3 py-3 text-sm">
+                  <p className="font-medium">你是该项目的只读成员</p>
+                  <p className="text-xs leading-relaxed text-muted-foreground">
+                    如需上传材料、发起生成或切换当前版本，请联系项目所有者将你调整为可编辑。
+                  </p>
                 </div>
               ) : (
               <form onSubmit={onSubmitRun} className="space-y-3">
@@ -623,14 +586,17 @@ export default function ProjectDetail() {
                     aria-expanded={materialsOpen}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
                   >
-                    <FileText className="size-4 text-muted-foreground" />
                     <span className="flex-1">
                       参考材料{readyMaterialCount > 0 ? `（${readyMaterialCount} 份可用）` : "（可选）"}
                       {selected.size > 0 && (
                         <span className="ml-1 text-muted-foreground">已选 {selected.size} 份</span>
                       )}
                     </span>
-                    {materialsOpen ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                    {materialsOpen ? (
+                      <ChevronUp className="size-4" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-4" aria-hidden="true" />
+                    )}
                   </button>
 
                   {materialsOpen && (
@@ -663,7 +629,6 @@ export default function ProjectDetail() {
                                 disabled={disabled}
                                 className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                               >
-                                <Trash2 />
                                 删除
                               </Button>
                             );
@@ -684,10 +649,7 @@ export default function ProjectDetail() {
                                   {m.dlpHits && m.dlpHits.length > 0 && (
                                     <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
                                       <ReasonTip reason="原件未改动；提供给模型的材料中已替换为占位符，避免进入生成页面">
-                                        <Badge variant="warning">
-                                          <TriangleAlert />
-                                          已脱敏 {dlpHitCount} 处
-                                        </Badge>
+                                        <Badge variant="warning">已脱敏 {dlpHitCount} 处</Badge>
                                       </ReasonTip>
                                       <span className="text-xs text-muted-foreground">{dlpDetail}</span>
                                     </div>
@@ -717,7 +679,6 @@ export default function ProjectDetail() {
                                           variant="destructive"
                                           onClick={() => removeMaterial.mutate(m.id)}
                                         >
-                                          <Trash2 />
                                           删除
                                         </AlertDialogAction>
                                       </AlertDialogFooter>
@@ -743,7 +704,6 @@ export default function ProjectDetail() {
                   {archived ? (
                     <ReasonTip reason="项目已归档，恢复后才能生成新版本">
                       <Button type="submit" disabled>
-                        <Sparkles />
                         开始生成
                       </Button>
                     </ReasonTip>
@@ -760,7 +720,7 @@ export default function ProjectDetail() {
                       disabled={startRun.isPending || credentials.data?.credentials.length === 0}
                       rolling
                     >
-                      {startRun.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
+                      {startRun.isPending && <Loader2 className="animate-spin" />}
                       {startRun.isPending ? "提交中…" : "开始生成"}
                     </Button>
                   )}
@@ -778,10 +738,7 @@ export default function ProjectDetail() {
           {viewedRun && (
             <Card>
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <Activity className="size-4 text-muted-foreground" aria-hidden="true" />
-                  运行过程
-                </CardTitle>
+                <CardTitle className="text-base">运行过程</CardTitle>
                 <CardDescription className="line-clamp-2 min-w-0 break-words">
                   {viewedRun.userName && (
                     <span className="font-medium text-foreground">{viewedRun.userName} 发起 · </span>
@@ -812,7 +769,6 @@ export default function ProjectDetail() {
                       disabled={cancelRun.isPending}
                       className="text-muted-foreground hover:text-destructive"
                     >
-                      <Square className="size-3" />
                       取消当前运行
                     </Button>
                     {cancelRun.isError && (
@@ -829,10 +785,7 @@ export default function ProjectDetail() {
 
         <Card className="xl:sticky xl:top-20">
           <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <PackageCheck className="size-4 text-muted-foreground" aria-hidden="true" />
-              当前版本预览
-            </CardTitle>
+            <CardTitle className="text-base">当前版本预览</CardTitle>
             {allVersions.length > 0 && (
               <CardAction>
                 <select
@@ -867,13 +820,11 @@ export default function ProjectDetail() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      <ExternalLink />
                       新窗口打开
                     </a>
                   </Button>
                   <Button asChild variant="outline" size="sm">
                     <a href={`/api/projects/${p.id}/versions/${previewVersion.id}/source.zip`}>
-                      <Download />
                       下载源码
                     </a>
                   </Button>
@@ -885,7 +836,6 @@ export default function ProjectDetail() {
                       disabled={activate.isPending}
                       onClick={() => activate.mutate(previewVersion.id)}
                     >
-                      <Check />
                       设为当前版本
                     </Button>
                   )}
@@ -908,10 +858,7 @@ export default function ProjectDetail() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <History className="size-4 text-muted-foreground" aria-hidden="true" />
-            版本与运行
-          </CardTitle>
+          <CardTitle className="text-base">版本与运行</CardTitle>
           <CardAction>
             <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="历史类型">
               <Button
@@ -971,12 +918,10 @@ export default function ProjectDetail() {
                         size="xs"
                         onClick={() => setPreviewVersionId(v.id)}
                       >
-                        <PackageCheck />
                         查看
                       </Button>
                       <Button asChild variant="outline" size="xs">
                         <a href={`/api/projects/${p.id}/versions/${v.id}/source.zip`}>
-                          <Download />
                           源码
                         </a>
                       </Button>
@@ -988,7 +933,6 @@ export default function ProjectDetail() {
                           disabled={activate.isPending}
                           onClick={() => activate.mutate(v.id)}
                         >
-                          <Check />
                           设为当前
                         </Button>
                       )}
@@ -1024,10 +968,7 @@ export default function ProjectDetail() {
                         <Badge variant={st.variant}>{st.label}</Badge>
                         {r.compacted && (
                           <ReasonTip reason={COMPACTED_BADGE_REASON}>
-                            <Badge variant="warning">
-                              <TriangleAlert />
-                              整理过历史
-                            </Badge>
+                            <Badge variant="warning">整理过历史</Badge>
                           </ReasonTip>
                         )}
                         <span className="text-xs text-muted-foreground">{formatRelativeTime(r.createdAt)}</span>

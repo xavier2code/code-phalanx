@@ -1,4 +1,4 @@
-import { Search, X } from "lucide-react";
+import { X } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -12,7 +12,7 @@ interface SearchInputProps {
   className?: string;
 }
 
-/** 列表搜索框：搜索图标 + 受控输入 + 清除按钮；按 `/` 聚焦，Esc 清空并失焦。 */
+/** 列表搜索框：受控输入 + 清除按钮；按 `/` 聚焦，Esc 清空并失焦。 */
 export function SearchInput({
   value,
   onChange,
@@ -44,10 +44,6 @@ export function SearchInput({
 
   return (
     <div className={cn("relative w-full sm:w-60", className)}>
-      <Search
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-      />
       <Input
         ref={inputRef}
         type="text"
@@ -55,7 +51,7 @@ export function SearchInput({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={placeholder}
-        className="h-8 pr-8 pl-8 text-xs md:text-xs"
+        className="h-8 pr-8 pl-3 text-xs md:text-xs"
       />
       {value && (
         <Button

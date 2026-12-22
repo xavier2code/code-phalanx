@@ -1,16 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { THINKING_LEVELS, type ProviderPreset } from "@phalanx/shared";
-import {
-  CircleCheck,
-  CircleX,
-  KeyRound,
-  Loader2,
-  PlugZap,
-  Plus,
-  Save,
-  Star,
-  Trash2,
-} from "lucide-react";
+import { CircleCheck, CircleX, Loader2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -205,7 +195,6 @@ export default function Settings() {
         description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
         actions={
           <Button size="sm" onClick={() => setCreateOpen(true)} rolling>
-            <Plus />
             添加 Key
           </Button>
         }
@@ -213,10 +202,7 @@ export default function Settings() {
 
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <KeyRound className="size-4 text-muted-foreground" aria-hidden="true" />
-            已配置的 Key
-          </CardTitle>
+          <CardTitle className="text-base">已配置的 Key</CardTitle>
         </CardHeader>
         <CardContent>
           {credentials.isLoading && (
@@ -285,11 +271,7 @@ export default function Settings() {
                         onClick={() => testConnection.mutate(c.id)}
                         disabled={testing[c.id]}
                       >
-                        {testing[c.id] ? (
-                          <Loader2 className="animate-spin" />
-                        ) : (
-                          <PlugZap />
-                        )}
+                        {testing[c.id] && <Loader2 className="animate-spin" />}
                         {testing[c.id] ? "测试中…" : "测试连接"}
                       </Button>
                       {!c.isDefault && (
@@ -300,7 +282,6 @@ export default function Settings() {
                           onClick={() => setDefault.mutate(c.id)}
                           disabled={setDefault.isPending}
                         >
-                          <Star />
                           设为默认
                         </Button>
                       )}
@@ -313,7 +294,6 @@ export default function Settings() {
                             disabled={remove.isPending}
                             className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
                           >
-                            <Trash2 />
                             删除
                           </Button>
                         </AlertDialogTrigger>
@@ -330,7 +310,6 @@ export default function Settings() {
                               variant="destructive"
                               onClick={() => remove.mutate(c.id)}
                             >
-                              <Trash2 />
                               删除
                             </AlertDialogAction>
                           </AlertDialogFooter>
@@ -491,7 +470,7 @@ export default function Settings() {
                     (provider === "custom" && !baseUrl.trim())
                   }
                 >
-                  {fetchModels.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
+                  {fetchModels.isPending && <Loader2 className="animate-spin" />}
                   {fetchModels.isPending ? "获取中…" : "在线更新模型列表"}
                 </Button>
               </div>
@@ -544,7 +523,7 @@ export default function Settings() {
                 onClick={() => (submitActionRef.current = "test")}
                 rolling
               >
-                {create.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
+                {create.isPending && <Loader2 className="animate-spin" />}
                 {create.isPending ? "保存中…" : "保存并测试连接"}
               </Button>
               <Button
@@ -553,7 +532,6 @@ export default function Settings() {
                 disabled={create.isPending}
                 onClick={() => (submitActionRef.current = "save")}
               >
-                <Save />
                 仅保存
               </Button>
               {create.isError && (

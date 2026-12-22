@@ -257,11 +257,17 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Icons
 
+- 默认不用图标：只在必须靠图形区分的地方使用图标。带文字的按钮、顶栏导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀、拖拽上传提示等一律不配装饰图标。
+- 允许使用图标的情形：
+  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭；
+  - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
+  - 进行中：`Loader2` + `animate-spin`（提交类按钮 pending 时只保留它，文案同步改「…中」）；
+  - 展开 / 收起方向：`ChevronDown` / `ChevronUp`（折叠面板、Radix `Select` 默认箭头）；
+  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册左侧特性列表用纯 CSS 圆点，不是图标）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
-- 顶栏导航、卡片 / 弹窗标题、带文字的操作按钮都要配图标：导航与卡片标题图标 `size-4 text-muted-foreground`（`sm` 以上按钮的图标由 `Button` 的 `[&_svg]` 规则自动取 16px，`xs` / `icon-xs` 取 12px，不手写尺寸）。
-- 纯装饰图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
+- 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
+- 装饰性与状态图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
 - 状态类图标用语义色（`text-success` / `text-destructive` / `text-muted-foreground`），不用主色堆装饰。
-- 提交类按钮 pending 时图标换 `Loader2` + `animate-spin`，文案同步改「…中」。
 
 ### Buttons
 
@@ -296,12 +302,12 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
 - 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
 - 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；文本区仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`；上下文压缩进行中显示 `Alert` 提示，结束后在操作列表追加一条「已整理历史上下文（约 X → Y tokens）」（失败则显示原因）。
-- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、仅停留底部时自动滚动；出现正文 / 工具动作 / 压缩 / 结束时自动收起为 `Brain` 图标 +「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
+- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、仅停留底部时自动滚动；出现正文 / 工具动作 / 压缩 / 结束时自动收起为「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 删除材料、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程并下载源码；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示只读提示块代替表单（`Lock` 图标 + 说明）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
-- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮为「查看项目」（`BookOpen`），其余为「继续创作」。
+- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 删除材料、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程并下载源码；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
+- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
@@ -321,8 +327,8 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Auth Pages
 
-- 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 图标前缀 `Input className="pl-8"`。
-- 左侧品牌区：`bg-brand-ink` 深靛蓝底，右侧 68% 叠 `assets/auth-bg.jpg`（`object-cover object-[76%_center]`），左侧与上下用 `brand-ink` 渐变过渡到底色；文字与图标恒用白色系（`text-white`、`bg-white/xx`），不随主题反色（暗色下 `--primary-foreground` 是深色，深底上不可读）。
+- 登录 / 注册统一走 `AuthShell`（左侧品牌区仅 `lg` 以上显示，右侧表单 `Card max-w-sm`）；表单字段 `space-y-1.5` + 裸 `Input`（不加图标前缀）。
+- 左侧品牌区：`bg-brand-ink` 深靛蓝底，右侧 68% 叠 `assets/auth-bg.jpg`（`object-cover object-[76%_center]`），左侧与上下用 `brand-ink` 渐变过渡到底色；文字、品牌标与特性列表的圆点恒用白色系（`text-white`、`bg-white/xx`），不随主题反色（暗色下 `--primary-foreground` 是深色，深底上不可读）。
 
 ## Do's and Don'ts
 
@@ -342,6 +348,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 用 `window.confirm` / `window.alert`；破坏性操作必须 `AlertDialog`。
 - 用 `disabled` 按钮却不说明原因。
 - 随意加字号档位或加 `letter-spacing` 造层级。
+- 给带文字的按钮、导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀加装饰图标；图标只用于必须区分的场景（见 Icons）。
 
 ## Dark Mode & Accessibility
 

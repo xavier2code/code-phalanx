@@ -50,6 +50,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 17. **产物是"先写盘、后写库"**（发布 / 转换 / 上传都是）。中途崩溃会留下没有 DB 行的孤儿文件，只在 worker **启动时**盘点删除（`housekeeping.ts`，纯函数 `planOrphanArtifacts` 有单测）。`storage/uploads/` 是 api 写的，正可能有上传在落盘，必须保留 10 分钟宽限期；不要把它改成运行时的周期清理——会和正在进行的发布竞争。纯函数模块不要顶层 import `./db` / `./paths`（加载时就解析 `process.env`，单测会炸）。
 18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 **`prompt`** 回灌同一会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
 19. **生成站点的设计语言放在 `runner/resources/design-language.md`，不要写进本文件**。本文件约束平台开发；`APPEND_SYSTEM.md` 与 `build-site` skill 负责把设计语言注入生成过程。改设计语言或 `APPEND_SYSTEM.md` 后必须重建 runner 镜像并重跑冒烟。
+20. **模型 Key 是每人各自的 BYOK，这是有意的产品决策，不要改成共享 Key**。`provider_credentials` 严格按 `user_id` 隔离（`routes/credentials.ts` 每一处查询都带 `userId`），管理员也不能替成员配置或代管 Key。理由：每个人用自己的 API Key，模型的**用量与并发能力由各自的账号额度承担**——共用一个 Key 会互相挤占并发、撞供应商限流，费用与责任也说不清。任何「组织级 Key 池」「管理员给成员分配 Key」「平台内置公共 Key」的改动都要先和用户确认，不要当作待办顺手做掉。
 
 ## 代码约定
 

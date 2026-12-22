@@ -1,17 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { previewPath } from "@phalanx/shared";
-import {
-  Archive,
-  BookOpen,
-  ExternalLink,
-  FolderKanban,
-  Layers,
-  Plus,
-  Sparkles,
-  UserRound,
-  Users,
-  X,
-} from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
@@ -176,7 +164,6 @@ export default function Projects() {
             <Dialog open={createOpen} onOpenChange={setCreateOpen}>
               <DialogTrigger asChild>
                 <Button size="sm" rolling>
-                  <Plus />
                   新建项目
                 </Button>
               </DialogTrigger>
@@ -218,7 +205,6 @@ export default function Projects() {
                   )}
                   <DialogFooter>
                     <Button type="submit" disabled={create.isPending} rolling>
-                      <Sparkles />
                       {create.isPending ? "创建中…" : "创建并开始创作"}
                     </Button>
                   </DialogFooter>
@@ -258,7 +244,6 @@ export default function Projects() {
             ]}
             action={
               <Button size="sm" onClick={() => setCreateOpen(true)} rolling>
-                <Plus />
                 新建项目
               </Button>
             }
@@ -278,7 +263,6 @@ export default function Projects() {
               count={allProjects.length}
               onClick={() => setScopeParam("")}
             >
-              <Layers className="size-3.5" aria-hidden="true" />
               全部
             </FilterTab>
             <FilterTab
@@ -286,7 +270,6 @@ export default function Projects() {
               count={ownedProjects.length}
               onClick={() => setScopeParam("owned")}
             >
-              <UserRound className="size-3.5" aria-hidden="true" />
               我创建的
             </FilterTab>
             <FilterTab
@@ -294,7 +277,6 @@ export default function Projects() {
               count={sharedProjects.length}
               onClick={() => setScopeParam("shared")}
             >
-              <Users className="size-3.5" aria-hidden="true" />
               我参与的
             </FilterTab>
           </div>
@@ -308,7 +290,6 @@ export default function Projects() {
               count={activeProjects.length}
               onClick={() => setStatusParam("")}
             >
-              <FolderKanban className="size-3.5" aria-hidden="true" />
               进行中
             </FilterTab>
             <FilterTab
@@ -316,7 +297,6 @@ export default function Projects() {
               count={archivedProjects.length}
               onClick={() => setStatusParam("archived")}
             >
-              <Archive className="size-3.5" aria-hidden="true" />
               已归档
             </FilterTab>
           </div>
@@ -336,7 +316,6 @@ export default function Projects() {
               description={`在「${scopeLabel}」里没有找到包含「${query.trim()}」的项目，可以换个关键词或切换状态查看`}
               action={
                 <Button type="button" variant="outline" size="sm" onClick={() => setQuery("")}>
-                  <X />
                   清除搜索
                 </Button>
               }
@@ -398,7 +377,6 @@ export default function Projects() {
                     size="sm"
                     onClick={() => setStatusParam("archived")}
                   >
-                    <Archive />
                     查看已归档（{scopedArchivedCount}）
                   </Button>
                 ) : undefined
@@ -413,23 +391,13 @@ export default function Projects() {
           {filtered.map((p) => (
             <Card key={p.id} className="group h-full gap-0 p-5 transition-shadow duration-200 hover:shadow-(--shadow-lift)">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                    <FolderKanban className="size-4" aria-hidden="true" />
-                  </span>
-                  <Link
-                    to={`/projects/${p.id}`}
-                    className="min-w-0 truncate text-base font-semibold hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
-                  >
-                    {p.name}
-                  </Link>
-                </div>
-                {p.status === "archived" && (
-                  <Badge variant="outline">
-                    <Archive aria-hidden="true" />
-                    已归档
-                  </Badge>
-                )}
+                <Link
+                  to={`/projects/${p.id}`}
+                  className="min-w-0 truncate text-base font-semibold hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                >
+                  {p.name}
+                </Link>
+                {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
               </div>
               <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
                 {p.goal || "未填写目标"}
@@ -450,7 +418,6 @@ export default function Projects() {
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                 <Button asChild size="xs" rolling>
                   <Link to={`/projects/${p.id}`}>
-                    {p.role === "viewer" ? <BookOpen /> : <Sparkles />}
                     {p.role === "viewer" ? "查看项目" : "继续创作"}
                   </Link>
                 </Button>
@@ -461,7 +428,6 @@ export default function Projects() {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      <ExternalLink />
                       预览
                     </a>
                   </Button>

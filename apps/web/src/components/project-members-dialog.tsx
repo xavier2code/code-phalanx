@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Trash2, UserPlus, Users } from "lucide-react";
+import { Loader2, Trash2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
@@ -116,10 +116,7 @@ export function ProjectMembersDialog({
     >
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Users className="size-4 text-muted-foreground" aria-hidden="true" />
-            项目成员
-          </DialogTitle>
+          <DialogTitle>项目成员</DialogTitle>
           <DialogDescription>
             所有者可管理成员与归档项目；可编辑成员能上传材料、发起生成、切换版本；只读成员仅可查看。
           </DialogDescription>
@@ -149,7 +146,7 @@ export function ProjectMembersDialog({
                   </SelectContent>
                 </Select>
                 <Button type="submit" disabled={add.isPending || !email.trim()}>
-                  {add.isPending ? <Loader2 className="animate-spin" /> : <UserPlus />}
+                  {add.isPending && <Loader2 className="animate-spin" />}
                   {add.isPending ? "添加中…" : "添加"}
                 </Button>
               </div>
@@ -247,7 +244,6 @@ export function ProjectMembersDialog({
                                 variant="destructive"
                                 onClick={() => remove.mutate({ userId: m.userId, name: m.name })}
                               >
-                                <Trash2 />
                                 移除
                               </AlertDialogAction>
                             </AlertDialogFooter>

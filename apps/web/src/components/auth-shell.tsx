@@ -1,4 +1,3 @@
-import { FileText, LayoutTemplate, Sparkles } from "lucide-react";
 import type { ReactNode } from "react";
 
 import authBg from "@/assets/auth-bg.jpg";
@@ -6,9 +5,9 @@ import { BrandBadge, BrandMark } from "@/components/brand-mark";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const FEATURES = [
-  { icon: FileText, text: "上传 Word / Markdown / PDF 材料，自动解析并脱敏" },
-  { icon: Sparkles, text: "用一句提示词描述目标，由 Agent 自动生成页面" },
-  { icon: LayoutTemplate, text: "在线预览、持续迭代，随时下载源码" },
+  "上传 Word / Markdown / PDF 材料，自动解析并脱敏",
+  "用一句提示词描述目标，由 Agent 自动生成页面",
+  "在线预览、持续迭代，随时下载源码",
 ] as const;
 
 /** 登录 / 注册共用外壳：宽屏左侧品牌面板，右侧表单卡片。 */
@@ -57,15 +56,16 @@ export function AuthShell({
             上传文档、描述目标，由隔离容器里的编码 Agent 生成可直接分享的演示站。
           </p>
           <ul className="space-y-3">
-            {FEATURES.map((f) => (
+            {FEATURES.map((text) => (
               <li
-                key={f.text}
-                className="flex items-center gap-3 text-sm text-white/90"
+                key={text}
+                className="flex items-start gap-2.5 text-sm text-white/90"
               >
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-white/10">
-                  <f.icon className="size-3.5" />
-                </span>
-                {f.text}
+                <span
+                  aria-hidden
+                  className="mt-2 size-1.5 shrink-0 rounded-full bg-white/50"
+                />
+                {text}
               </li>
             ))}
           </ul>

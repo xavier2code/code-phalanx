@@ -4,7 +4,7 @@ import {
   isTerminalRunStatus,
   type CompactionPayload,
 } from "@phalanx/shared";
-import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
+import { ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -360,10 +360,8 @@ export function RunStream({ run, onDone }: RunStreamProps) {
             aria-expanded={thinkingOpen}
             className="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {thinkingActive ? (
+            {thinkingActive && (
               <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-            ) : (
-              <Brain className="size-3.5 shrink-0" aria-hidden="true" />
             )}
             <span>{thinkingActive ? "思考中…" : `思考过程（${thinking.length} 字）`}</span>
             <ChevronDown
@@ -403,7 +401,6 @@ export function RunStream({ run, onDone }: RunStreamProps) {
               onClick={scrollToBottom}
               className="absolute right-2 bottom-2 shadow-xs"
             >
-              <ArrowDown />
               回到底部
             </Button>
           )}

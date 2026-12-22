@@ -2,7 +2,7 @@
  * 空态：表格内嵌（TableBody 行）与区块两种形态；错态：查询失败展示 + 重试入口
  * （toast 由全局 QueryCache.onError 收口，本组件负责可见的错误态与重试）。 */
 
-import { AlertCircle, RefreshCw } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { BrandMark } from "@/components/brand-mark";
@@ -97,7 +97,6 @@ export function ErrorState({ title = "加载失败", message, onRetry, className
       </div>
       {onRetry && (
         <Button variant="outline" size="sm" onClick={onRetry}>
-          <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
           重试
         </Button>
       )}

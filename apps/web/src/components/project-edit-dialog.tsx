@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LIMITS } from "@phalanx/shared";
-import { Loader2, Pencil, Save } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -57,10 +57,7 @@ export function ProjectEditDialog({ project, onClose }: ProjectEditDialogProps) 
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Pencil className="size-4 text-muted-foreground" aria-hidden="true" />
-            编辑项目信息
-          </DialogTitle>
+          <DialogTitle>编辑项目信息</DialogTitle>
           <DialogDescription>
             修改名称与目标受众，不影响已生成的版本和运行记录。
           </DialogDescription>
@@ -98,7 +95,7 @@ export function ProjectEditDialog({ project, onClose }: ProjectEditDialogProps) 
               取消
             </Button>
             <Button type="submit" disabled={save.isPending || !name.trim()}>
-              {save.isPending ? <Loader2 className="animate-spin" /> : <Save />}
+              {save.isPending && <Loader2 className="animate-spin" />}
               {save.isPending ? "保存中…" : "保存修改"}
             </Button>
           </DialogFooter>
