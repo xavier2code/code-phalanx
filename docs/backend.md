@@ -20,6 +20,7 @@ PostgreSQL 16，所有表都在一个库 `phalanx` 的 `public` schema 下。DDL
 erDiagram
     users ||--o{ sessions : has
     users ||--o{ accounts : has
+    users ||--o| user_avatars : has
     users ||--o{ invites : "created_by / used_by"
     users ||--o{ provider_credentials : owns
     users ||--o{ projects : owns
@@ -55,7 +56,8 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `users` | `id` PK、`email` UNIQUE、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` 与 `status` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。 |
+| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
+| `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
 | `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
 | `verifications` | `identifier`、`value`、`expires_at` | better-auth 预留（邮箱验证等），MVP 未启用。 |
@@ -231,8 +233,10 @@ data/
 | `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
 | `GET /api/health` | 已实现 | 存活探针 |
 | `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role`；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |
-| `GET/POST /api/projects/:id/members`、`PATCH/DELETE /api/projects/:id/members/:userId` | 已实现 | 成员列表任意成员可见；增删与改角色仅 owner（admin 例外）。`POST` body `{ email, role?: editor\|viewer }` 按已注册邮箱添加（未注册 404 `user_not_found`、已禁用 400 `user_disabled`、已是成员 409 `already_member`）；所有者不可被改角色/移除（409 `cannot_modify_owner` / `cannot_remove_owner`） |
+| `GET/POST /api/projects/:id/members`、`PATCH/DELETE /api/projects/:id/members/:userId` | 已实现 | 成员列表任意成员可见（附 `image` 头像地址）；增删与改角色仅 owner（admin 例外）。`POST` body `{ email, role?: editor\|viewer }` 按已注册邮箱添加（未注册 404 `user_not_found`、已禁用 400 `user_disabled`、已是成员 409 `already_member`）；所有者不可被改角色/移除（409 `cannot_modify_owner` / `cannot_remove_owner`） |
 | `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
+| `GET/PATCH /api/settings/profile` | 已实现 | 当前登录用户的个人资料与活跃用量。`GET` 返回 `{ profile, stats }`（`profile` 含 `id/name/email/image/bio/role/status`）；`PATCH` body `{ name?, bio? }`（至少一项，昵称 trim 后 1~40 字、简介 trim 后 ≤ 200 字），更新 `users` 后返回 `{ profile }`。`stats` 按北京时间自然日统计：`range`（含今天在内的近 365 天）、`year`（`runs` + `session_operations` 的输入 / 输出 / 缓存读 / 缓存写 token 与估算费用）、`dailyPeak`（近一年单日 Token 最高值 `{ date, tokens }`，无消耗为 `null`）、`streak`（`current` 连续活跃天数：从今天起算，今天尚未活跃则从昨天起算；`todayActive`；`lastActiveDate`）、`totalActiveDays`（全部历史有运行或会话操作的日期数）。活跃 = 当天存在 `runs` 或 `session_operations` 记录（不要求 token > 0） |
+| `POST/DELETE /api/settings/avatar`、`GET /api/users/:id/avatar` | 已实现 | 头像上传 / 移除 / 读取（均需登录）。`POST` multipart 字段 `file`：≤ 1MB（413 `avatar_too_large`）、空文件 400 `empty_file`、只按文件头识别 PNG / JPEG / WebP（400 `unsupported_avatar_type`），写入 `user_avatars` 并把带版本号的地址写进 `users.image`，返回 `{ image }`；`DELETE` 幂等删除并置空 `image`；`GET` 返回图片字节，`Content-Type` 按存储值、`X-Content-Type-Options: nosniff`、`Cache-Control: private, max-age=3600`，不存在 404 `avatar_not_found` |
 | `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
 | `POST /api/settings/credentials/:id/test` | 已实现 | 解密 Key 后按协议类型（anthropic-messages / openai-responses / openai-completions / google-generative-ai）发一次 `ping` 最小请求（20s 超时，401/403/404/429/5xx 归一为中文提示），结果写回 `last_test_status / last_test_error / last_tested_at` 并返回 `{ ok, error, latencyMs, model }`；模型取 `defaultModel`，没有则退到预设推荐模型 |
 | `GET /api/projects/:id/materials` | 已实现 | 材料列表（含 `dlpHits`） |
