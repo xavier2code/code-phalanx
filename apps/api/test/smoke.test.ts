@@ -132,6 +132,27 @@ async function listRuns(app: App, s: Session, projectId: string): Promise<Array<
   return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
 }
 
+function uploadSkill(app: App, s: Session, projectId: string, filename: string, content: string) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const payload = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: text/markdown\r\n\r\n`,
+    ),
+    Buffer.from(content, "utf8"),
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return app.inject({
+    method: "POST",
+    url: `/api/projects/${projectId}/skills`,
+    payload,
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
 test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async () => {
 
   // 0. 健康检查
@@ -555,6 +576,94 @@ test("API smoke：项目提示词模板 CRUD、权限与重名约束", async () 
     method: "DELETE", url: `/api/projects/${projectId}/prompt-templates/${template.id}`, headers: { cookie: s.cookie },
   });
   assert.equal(removed.statusCode, 200);
+});
+
+test("API smoke：项目自定义技能上传、校验、权限与删除", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+
+  const valid = "---\nname: retail-demo\ndescription: 把零售资料做成可交互演示站\n---\n\n# 步骤\n\n先读资料再改页面。\n";
+  const created = await uploadSkill(app, s, projectId, "SKILL.md", valid);
+  assert.equal(created.statusCode, 201, created.body);
+  const skill = (created.json() as { skill: { id: string; name: string; description: string; content?: string } }).skill;
+  assert.equal(skill.name, "retail-demo");
+  assert.equal(skill.description, "把零售资料做成可交互演示站");
+  assert.equal(skill.content, undefined, "响应不回传正文");
+
+  // 同名冲突
+  const dup = await uploadSkill(app, s, projectId, "other.md", valid);
+  assert.equal(dup.statusCode, 409);
+  assert.equal((dup.json() as { error: string }).error, "skill_name_exists");
+
+  // 保留名（内置 build-site）
+  const reserved = await uploadSkill(
+    app, s, projectId, "SKILL.md",
+    "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n",
+  );
+  assert.equal(reserved.statusCode, 400);
+  assert.equal((reserved.json() as { error: string }).error, "skill_name_reserved");
+
+  // 非法 frontmatter
+  const invalid = await uploadSkill(app, s, projectId, "bad.md", "# 没有 frontmatter\n");
+  assert.equal(invalid.statusCode, 400);
+  assert.equal((invalid.json() as { error: string }).error, "invalid_skill");
+
+  // 非 .md
+  const wrongType = await uploadSkill(app, s, projectId, "skill.txt", valid);
+  assert.equal(wrongType.statusCode, 400);
+  assert.equal((wrongType.json() as { error: string }).error, "unsupported_file_type");
+
+  // 含高危密钥（DLP 与守卫 / 材料同一份规则）
+  const secret = await uploadSkill(
+    app, s, projectId, "secret.md",
+    "---\nname: leaky\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n",
+  );
+  assert.equal(secret.statusCode, 400);
+  assert.equal((secret.json() as { error: string }).error, "skill_contains_secret");
+
+  // viewer 可读不可写
+  const viewer = await newSession(app);
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerRead = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: viewer.cookie } });
+  assert.equal(viewerRead.statusCode, 200, viewerRead.body);
+  const viewerSkills = (viewerRead.json() as { skills: Array<{ id: string; name: string }> }).skills;
+  assert.equal(viewerSkills.length, 1);
+  assert.equal(viewerSkills[0]?.name, "retail-demo");
+  const viewerWrite = await uploadSkill(
+    app, viewer, projectId, "viewer.md",
+    "---\nname: viewer-skill\ndescription: 越权上传\n---\n\n正文\n",
+  );
+  assert.equal(viewerWrite.statusCode, 403);
+  const viewerDelete = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerDelete.statusCode, 403);
+
+  // 归档后不可修改
+  await db.execute(sql`update projects set status = 'archived', archived_at = now() where id = ${projectId}`);
+  const archivedUpload = await uploadSkill(
+    app, s, projectId, "archived.md",
+    "---\nname: archived-skill\ndescription: 归档后上传\n---\n\n正文\n",
+  );
+  assert.equal(archivedUpload.statusCode, 409);
+  assert.equal((archivedUpload.json() as { error: string }).error, "project_archived");
+  const archivedDelete = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(archivedDelete.statusCode, 409);
+  await db.execute(sql`update projects set status = 'active', archived_at = null where id = ${projectId}`);
+
+  // 删除与不存在
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const removedAgain = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${skill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removedAgain.statusCode, 404);
+  const afterDelete = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
+  assert.equal((afterDelete.json() as { skills: unknown[] }).skills.length, 0);
 });
 
 test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {
