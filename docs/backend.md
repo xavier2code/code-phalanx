@@ -1,4 +1,6 @@
-# 数据库设计
+# 后端设计：数据模型、运行生命周期与 API
+
+本文件是后端契约的单一事实来源：表结构、状态机、存储布局、运行生命周期、预览鉴权与 HTTP 接口。产品定位与部署步骤见 [README](../README.md)，前端设计契约见 [DESIGN](../DESIGN.md)。
 
 PostgreSQL 16，所有表都在一个库 `phalanx` 的 `public` schema 下。DDL 见 [`packages/db/migrations/0000_init.sql`](../packages/db/migrations/0000_init.sql)，Drizzle 镜像见 [`packages/db/src/schema.ts`](../packages/db/src/schema.ts)。
 
@@ -37,6 +39,9 @@ erDiagram
     projects ||--o{ preview_shares : shares
     versions ||--o{ preview_shares : shared_as
     preview_shares ||--o{ preview_share_visits : aggregates
+    projects ||--o{ prompt_templates : has
+    projects ||--o{ session_operations : manages
+    users ||--o{ session_operations : requests
 ```
 
 ## 表说明
@@ -72,9 +77,16 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
+| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（当前 Pi 会话；restore / 手动重置会换新）、`current_version_id`（循环外键，ON DELETE SET NULL）、`session_stats` / `session_stats_updated_at` | 一个项目 = 一个演示站 + 一条当前 Pi 会话 + 一段迭代历史。`session_stats` 只含上下文与用量统计，不含对话 / 摘要原文。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
 | `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行、切换当前版本，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
+
+### 提示词模板与会话操作
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `prompt_templates` | `project_id`、`name`、`prompt`、`created_by`、`created_at` / `updated_at`，`UNIQUE(project_id, name)` | 项目共享的自定义提示词模板；viewer 可读取使用，editor+ 增删改。内置四类生成向导在 `@phalanx/shared/prompt-wizard`，不写库。 |
+| `session_operations` | `project_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
 
 ### 运行、版本、事件
 
@@ -138,6 +150,8 @@ RETURNING ...;
 
 **并发数**：worker 的调度循环（`index.ts` 的 `currentConcurrency()`）最多每 2s 读一次 `platform_settings.concurrency`，读失败沿用上次值；`.env` 的 `WORKER_CONCURRENCY` 只是行不存在时的初始默认。调低不会中断在跑的任务，只是不再抢新的。
 
+**生成与会话操作互斥**：`claimNextSessionOperation` 只在项目没有 queued/preparing/running/publishing 的 run 时抢占；`claimNextRun` 只排除 **running** 的会话操作，不被 queued 操作反向卡住。因此两边同时排队时已存在的生成先执行，不会互相等待死锁；会话操作一旦执行，同项目生成不能抢占。API 在会话操作已排队后也拒绝新生成，部分唯一索引兜底并发。worker 重启把非终态操作标 failed。
+
 ### 对外分享
 
 | 表 | 关键列 | 说明 |
@@ -174,11 +188,13 @@ data/
 2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site/SKILL.md`）→ `chown 1000:1000`。
 3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
-5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`；按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
+5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `projects.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
 6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
 **restore 运行**（`runs.kind = 'restore'`，`executor.ts` 的 `executeRestore` → `restore.ts`）不调模型：现有 `site/` **原子 rename 到备份**（同文件系统，瞬时，是失败时的还原点）→ `seedSite` 从模板播种一份干净的（拿到 `node_modules` 与构建配置）→ 一次性容器（断网、只读根、加固 flag，`--user 1000`）`unzip` 覆盖，源码包以**独立只读 bind mount** 挂到 `/restore/source.zip`（`runOneShot` 的 `readOnlyMounts`，解压容器对它只有读权限）→ 走**同一个** `publishVersion`（独立构建 + 门禁 + 事务写版本，`versions.restored_from_version_id` 指向来源）→ `projects.agent_session_id` 换新值（旧会话记忆里的代码与新工作区不一致）。**任何一步失败都把备份挪回去**，工作区不会卡在半成品；排队阶段可直接取消，构建阶段不响应取消。`unzip` 由 runner 镜像提供（`node:24-bookworm-slim` 不自带，Dockerfile 的 apt 层装了）。
+
+**手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载项目当前会话与临时凭据。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `projects.agent_session_id`；旧 JSONL 保留，页面与版本不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
 
 ## 预览鉴权与分享访问
 
@@ -213,6 +229,10 @@ data/
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | 列表按项目返回最近 50 条，附 `compacted`（未中止的压缩事件）与 `userName`；行上带 `kind` / `restoreFromVersionId` / `materialIds`，前端据此隐藏 restore 的「重试」并把 generate 的 prompt + 材料回填创作区。`queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
+| `GET/POST /api/projects/:id/prompt-templates`、`PATCH/DELETE .../:templateId` | 已实现 | 项目共享模板；viewer 可读取使用，editor+ 且未归档可增删改。名称每项目唯一、最多 50 个、prompt 最长 4000 字。内置生成向导不下发模型，只在浏览器组成提示词 |
+| `GET /api/projects/:id/session` | 已实现 | 项目成员可见：当前 `session_stats`、统计更新时间与最近 10 次 compact / reset 操作；不含对话或摘要原文 |
+| `POST /api/projects/:id/session/compact` | 已实现 | editor+ 且未归档；body `{ customInstructions?, credentialId? }`，默认用户默认 Key。整理要求走高危 DLP；入队独立 session 操作，与生成互斥。摘要调用 token / 费用记到操作并计入管理页用量 |
+| `POST /api/projects/:id/session/reset` | 已实现 | editor+ 且未归档；入队 `new_session`，成功后更新项目会话 ID，页面 / 版本 / 历史运行不受影响 |
 | `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 项目 owner / 成员 / admin；每条带 `isMine`（只有自己发起的才发通知）、`queuePosition`（按全局 FIFO `created_at` 算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id`。列表带 `createdByName` 与 `restoredFromVersionId`（非空 = 由该历史版本恢复而来，前端显示「恢复自 vN」） |
@@ -229,7 +249,7 @@ data/
 | `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
 | `GET /api/settings/platform` | 已实现 | 任意登录用户可读 `{ concurrency, min, max }`（排队提示要显示并发数）。行不存在时返回 `.env` 的 `WORKER_CONCURRENCY` |
 | `PATCH /api/admin/settings` | 已实现 | 仅管理员。body `{ concurrency }`（1~8，越界 400）；单行 upsert 进 `platform_settings`，**worker 下一个调度 tick 生效，无需重启**；调低不中断在跑的任务，只是不再接新任务 |
-| `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率=`succeeded/(succeeded+failed+canceled+timed_out)`、输入/输出/缓存读/缓存写与总 Token、费用合计、平均耗时）、`byUser`（按用户聚合，含姓名邮箱，按费用降序）、`byDay`（按天聚合，补齐区间内无运行的日期为 0） |
+| `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率、Token、费用、平均耗时）、`byUser`、`byDay`。**手动 compact 的 token / 费用合并进总量、成员与日期统计，但不计生成次数 / 成功率** |
 
 事件类型（`run_events.kind`，定义在 `@phalanx/shared`）：
 
@@ -244,14 +264,6 @@ data/
 | `error` | `{ code, message }` | 失败原因 |
 | `usage` | `{ inputTokens, ... }` | 预留（当前用量在 `runs` 表，结束时写入） |
 
-## 待定与后续演进
+## 后续演进
 
-按优先级：
-
-- 容器出站网络限制（当前 Pi 容器可访问外网以调用模型 API，自定义端点需要；后续改为只放行模型域名）。
-- 材料类型扩到 pptx / xlsx / 图片；解析结果（脱敏后 Markdown）预览。
-- 按用户配额：现在只有全局 `RUN_MAX_COST_USD` / `RUN_MAX_TOKENS` / `RUN_MAX_TURNS`，管理员只能事后看用量。
-- 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入）。
-- 多 worker：`resetStaleRuns` 改为按 `worker_id` 清理 + 租约心跳（`locked_at` 超时回收）。当前单 worker 部署，并发靠 `platform_settings.concurrency` 在进程内开多个 run。
-- SSE 轮询换 Postgres `LISTEN/NOTIFY`。
-- 用量统计目前每次查询实时聚合 `runs`（按 `created_at` 过滤），数据量变大后可加 `(created_at)` 索引或按日归档到汇总表。
+产品与工程待办统一维护在 [README](../README.md) 的「当前完成度 → 待办」列表，避免两处清单漂移；本文件只描述已实现的契约。

@@ -7,10 +7,23 @@
 - 所有数据库、中间件全部自托管在同一台服务器（Postgres + Caddy + Docker Compose），无外部 SaaS 依赖。
 - 认证为邮箱 + 密码，邀请制注册（管理员生成邀请链接），不接公司 SSO。
 
+## 文档地图
+
+| 文档 | 读者 | 职责 |
+|---|---|---|
+| `README.md`（本文件） | 使用者 / 贡献者 | 项目门面：定位、架构、核心设计摘要、本地开发、部署步骤、命令与路线图 |
+| `AGENTS.md` | 编码代理、维护者 | 仓库约束：必须遵守的规则（联调踩坑）、常用命令、代码与提交约定 |
+| `DESIGN.md` | 前端开发者 | `apps/web` 设计契约：token、组件、页面规则与动效 |
+| [docs/backend.md](docs/backend.md) | 后端开发者、排障 | 后端单一事实来源：数据模型与状态机、存储布局、运行生命周期、预览鉴权、API 一览 |
+| [docs/pi-agent/](docs/pi-agent/README.md) | 需要了解 Pi 的开发者 | 第三方依赖 Pi 1.10.0 的中文参考（非本项目代码文档） |
+| `runner/resources/*.md` | 生成站点时的运行时注入 | 不属于项目文档：注入给生成过程的系统提示、设计语言与 `build-site` 技能 |
+
+服务器的真实地址、ssh 别名、DNS 记录等私有部署实况不写进本仓库，只记录在本机被 `.gitignore` 排除的 `docs/ops.local.md`。
+
 ## 架构
 
 ```text
-                ┌─────────────────────────────── 43.136.46.101 ───────────────────────────────┐
+                ┌─────────────────────────── 部署服务器 · Docker Compose ───────────────────────────┐
 app.xavier2book.site ──► Caddy :80/:443
                           ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
                           └─ 其他      ──► /srv/web (React SPA 构建产物)
@@ -24,7 +37,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
                         → 发布前三道检查 → 校验构建（断网一次性容器）→ 发布版本（previews + source.zip）
 ```
 
-关键设计：
+关键设计（摘要；表结构、状态机、运行生命周期与接口细节以 [docs/backend.md](docs/backend.md) 为准）：
 
 | 关注点 | 方案 |
 |---|---|
@@ -47,8 +60,10 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 后台执行与通知 | 任务由 worker 在服务端执行，**离开页面不会中断**。顶栏常驻「进行中 N」指示器（`GET /api/runs/active`），自己的任务结束时发浏览器通知 + 站内 toast，失败带下一步建议 |
 | 从历史版本继续 | 迭代到 v6 觉得 v4 更好时，可把 v4 的 `source.zip` 重放回工作区并发布为**新版本**（`runs.kind = 'restore'`）。不调模型、不花 token；仍走 worker 队列与生成互斥；复用同一条发布链路（独立构建 + 门禁）；现有 `site/` 先原子 rename 到备份，失败回滚；发布后换新的 pi 会话（旧记忆与新代码不一致） |
 | 迭代体验 | 提示词与材料勾选在提交后**保留**（迭代就是在上一版上改）；运行记录一键「重试 / 以此为基础再改」把 prompt 与材料回填创作区 |
+| 模板与生成向导 | 内置客户方案 / 产品介绍 / 数据汇报 / 活动页四类向导，把受众、场景、卖点、页面结构与风格组成中文提示词；`buildGuidedPrompt` 在 `@phalanx/shared` 纯函数同源。项目可保存最多 50 个共享模板，editor+ 维护、viewer 使用，填入创作区后仍可编辑 |
+| 会话管理 | 生成结束通过 Pi `get_session_stats` 保存上下文占用、消息数、累计 token / 费用；顶栏显示百分比。手动 `compact` 可附整理重点，`new_session` 开始全新对话并更新项目会话 ID。操作走独立 `session_operations` 队列，与生成 / restore 严格互斥；摘要原文不进统计，整理费用并入管理页用量 |
 
-数据表、状态机、存储布局详见 [docs/database.md](docs/database.md)。
+数据表、状态机、存储布局、预览鉴权与 API 一览详见 [docs/backend.md](docs/backend.md)。
 
 ## 仓库结构
 
@@ -65,7 +80,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 ├── packages/
 │   ├── shared/                       # @phalanx/shared：供应商预设、运行状态与常量、DTO、AES-GCM 工具（node:crypto 只走深路径 /crypto，桶文件被浏览器引用）
 │   └── db/                           # @phalanx/db：Drizzle schema、迁移 SQL、迁移执行器
-│       └── migrations/              # 0000_init / 0001_dlp_hits / 0002_project_members / 0003_platform_settings / 0004_restore_version / 0005_preview_shares
+│       └── migrations/              # 0000~0006：init / DLP / 成员 / 并发 / restore / 分享 / 模板与会话
 ├── apps/
 │   ├── api/                          # @phalanx/api：Fastify 5 + better-auth + zod 4
 │   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / shares / preview / admin
@@ -73,7 +88,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │   │   ├── test/smoke.test.ts        # 真实 Postgres 上的 API 冒烟（app.inject → 路由 → SQL）
 │   │   └── src/scripts/create-invite.ts
 │   ├── worker/                       # @phalanx/worker：队列抢占、事件归一化、容器编排、发布
-│   │   ├── src/{index,claim,executor,restore,convert,publish,rpc,events,sandbox,workspace,site-gate,housekeeping,hardening}.ts
+│   │   ├── src/{index,claim,executor,restore,session,session-stats,convert,publish,rpc,events,sandbox,workspace,site-gate,housekeeping,hardening}.ts
 │   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider）+ fixtures/fake-provider.ts + 纯函数单测
 │   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
 │       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
@@ -84,9 +99,10 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │   ├── resources/                    # APPEND_SYSTEM.md、design-language.md（默认视觉语言）、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）+ dlp-rules.ts（DLP 规则唯一来源，worker/api 共用）
 │   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
 └── docs/
-    ├── database.md                  # 表、状态机、存储布局、运行生命周期、API 一览
-    └── pi-agent/                    # Pi 1.10.0 中文参考文档（12 章）
+    ├── backend.md                   # 后端单一事实来源：表、状态机、存储布局、运行生命周期、预览鉴权、API 一览
+    └── pi-agent/                    # Pi 1.10.0 中文参考文档（12 章，第三方依赖参考）
 
+AGENTS.md                              # 给编码代理的仓库约束与踩坑规则
 DESIGN.md                              # 前端设计契约（颜色 / 字体 / 组件 / 各页面规则），改前端先读它
 ```
 
@@ -112,16 +128,20 @@ pnpm dev:web                          # :5173，/api 代理到 :3000
 
 本地联调登录时注意：better-auth 校验 `trustedOrigins = APP_BASE_URL`，开发环境把 `.env` 里的 `APP_BASE_URL` 改成 `http://localhost:5173`；`DATA_DIR` 必须是宿主机绝对路径（worker 拉起容器时要挂载它）。
 
-## 部署（服务器 43.136.46.101）
+## 部署
 
-**前提**：4G swap、docker-ce + docker compose（已配腾讯镜像源与日志轮转）、安全组放行 80/443。原有 1111 端口的 zola 不受影响。
+> 真实服务器地址、ssh 别名与 DNS 记录只保存在本机 `docs/ops.local.md`（已 gitignore），不写入仓库。
 
-**DNS**：`xavier2book.site` 托管在 DNSPod，需要两条 A 记录指向 `43.136.46.101`：主机记录 `app` 与 `preview`（线路默认）。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效，直接问权威服务器、不受缓存影响：
+**前提**：一台装有 docker-ce 与 docker compose 的 Linux 服务器（建议 ≥ 2 核 4G，配好 swap 与容器日志轮转），安全组放行 80/443。
+
+**DNS**：两条 A 记录指向服务器公网 IP：主机记录 `app` 与 `preview`。记录生效后 Caddy 自动向 Let's Encrypt 签证书（http-01 / tls-alpn-01）。核对是否生效：
 
 ```bash
-dig +short @chimpanzee.dnspod.net app.xavier2book.site      # 应返回 43.136.46.101
-dig +short @chimpanzee.dnspod.net preview.xavier2book.site
+dig +short app.xavier2book.site        # 应返回服务器公网 IP
+dig +short preview.xavier2book.site
 ```
+
+> 下文以 `xavier2book.site` 为例；换成自己的域名时，同步修改 `deploy/Caddyfile` 的站点地址与 `.env` 里的 `APP_BASE_URL` / `PREVIEW_BASE_URL`。
 
 ```bash
 # 1. 放置代码：约定目录 /srv/code-phalanx（使 DATA_DIR 与宿主机 ./data 路径一致）
@@ -130,7 +150,7 @@ cd /srv/code-phalanx
 cp .env.example .env && vim .env       # 生成密钥：openssl rand -base64 32 / openssl rand -hex 32
 #    （服务器到 GitHub 不稳时：本地 git bundle create x.bundle --all → scp → 在服务器 git fetch <bundle> 'refs/heads/*:refs/remotes/origin/*'）
 
-# 2. 构建运行镜像（pi + markitdown + 模板依赖）。国内（腾讯云）走内网镜像源约 2 分钟；不传 build-arg 则走官方源（apt 实测 6 分钟以上）
+# 2. 构建运行镜像（pi + markitdown + 模板依赖）。国内服务器走内网镜像源约 2 分钟；不传 build-arg 则走官方源（apt 实测 6 分钟以上）
 docker build -t phalanx/pi-runner:local \
   --build-arg APT_MIRROR=mirrors.tencentyun.com \
   --build-arg PIP_INDEX_URL=https://mirrors.tencentyun.com/pypi/simple \
@@ -180,30 +200,28 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 | `pnpm --filter @phalanx/db generate` | 改完 `schema.ts` 后用 drizzle-kit 生成新迁移 |
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
 | `docker compose up -d --build api worker` | 更新 API / worker |
-| `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、阈值自动压缩（`compaction` 事件与摘要 usage 累计）、思考增量与工具关键参数（`stream` 场景）、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
-| `pnpm --filter @phalanx/worker test:unit` | 纯函数与单一来源断言：加固 flag（TS 与 Python 对 `deploy/hardening.json` 的拼装逐字节一致、只有 pi 允许出网）、DLP 规则（8 条各自命中/替换、不误伤、severity 过滤）、启动清理孤儿盘点（`housekeeping`）、`RunRecorder` 增量合并（`text_delta` / `thinking_delta`）、站点门禁（`site-gate`）、事件归一化（`compaction` 事件与摘要 usage 累计、`thinking_delta`、工具关键参数脱敏与截断） |
-| `pnpm --filter @phalanx/api test` | 真实 Postgres 上的 API 冒烟：跑完整迁移后 `app.inject` 走真实路由与 SQL。覆盖曾出过线上 500 的 runs 列表查询、`/runs/active` 可见性、并发设置权限与越界、restore 运行与生成互斥、预览换证与分享链接（密码/撤销/过期/资源不计访问） |
-| `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown、`unzip` 存在性与 restore 解压后重建 |
+| `pnpm --filter @phalanx/worker test:it` | 真实 pi + 假 provider 的 RPC 集成测试（守卫、`agent_error`、自动/手动压缩、会话统计与重置、流式增量、pi 早退）。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
+| `pnpm --filter @phalanx/worker test:unit` | 纯函数与单一来源断言：加固 flag 双侧逐字节一致、DLP 规则、孤儿产物盘点、`RunRecorder` 合并、站点门禁、事件归一化、会话统计解析、提示词向导 |
+| `pnpm --filter @phalanx/api test` | 真实 Postgres 上的 API 冒烟：完整迁移后走真实路由与 SQL，含模板 CRUD、会话操作入队、生成与会话队列互斥、整理费用并入用量 |
+| `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown、restore 解压后重建 |
 | `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
 
 ## 当前完成度
 
 **已实现（2026-12-22）**
 
-- 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；6 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复 / 分享链接）。
-- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计。
-- Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
-- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计三个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
+- 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；7 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复 / 分享链接 / 模板与会话）。
+- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、**项目提示词模板与生成向导**、**会话统计与手动整理 / 重置**、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计。
+- Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**会话管理**（生成后采集统计，手动 compact / new_session 与生成互斥）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
+- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、**模板与向导**、**会话上下文与整理/重置**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计三个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词、design-language、build-site 技能、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 5 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 冒烟 6/6、worker 单测 30 条、pi RPC 集成测试、runner 5 场景冒烟与 Caddyfile 校验在 CI 执行。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 冒烟 10/10、worker 单测 35 条、pi RPC 集成测试（含手动 compact / new_session）与 runner 5 场景冒烟、Caddyfile 校验在 CI 执行。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 
 1. 出站网络白名单（Pi 容器现在可访问任意外网，守卫只是纵深防御）。
 2. 材料类型扩到 pptx / xlsx / 图片（白名单硬编码在 `packages/shared/src/runs.ts`，markitdown 本身支持）；材料解析结果（DLP 脱敏后的 Markdown）预览。
-3. 提示词模板库 / 结构化向导（销售不会写「页面结构 / 数据 / 交互」这种规格）。
-4. 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入；restore 换新会话算间接提供了「重置」）。
-5. 按用户配额（只有全局 `RUN_MAX_*`）；api / worker 镜像约 1.2GB 可拆 multi-stage；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
-6. 多 worker 租约心跳、SSE 换 `LISTEN/NOTIFY`、用量统计加索引——数据量大了再说。
+3. 按用户配额（只有全局 `RUN_MAX_*`）；api / worker 镜像约 1.2GB 可拆 multi-stage；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
+4. 多 worker 租约心跳、SSE 换 `LISTEN/NOTIFY`、用量统计加索引——数据量大了再说。

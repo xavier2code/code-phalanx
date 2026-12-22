@@ -1,6 +1,6 @@
 # AGENTS.md
 
-给在本仓库里干活的编码代理（包括 pi 自己——pi 会自动读取本文件）。面向人的完整说明见 `README.md`，数据模型与运行生命周期见 `docs/database.md`，Pi 1.10.0 机制参考见 `docs/pi-agent/`。
+给在本仓库里干活的编码代理（包括 pi 自己——pi 会自动读取本文件）。面向人的完整说明见 `README.md`，前端设计契约见 `DESIGN.md`，后端数据模型 / 运行生命周期 / API 见 `docs/backend.md`，Pi 1.10.0 机制参考见 `docs/pi-agent/`。各文档的职责边界见 `README.md` 的「文档地图」。
 
 ## 这是什么
 
@@ -42,7 +42,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 9. **`.dockerignore` 必须排除 `data/` 与 `.env`**：api / worker 的 Dockerfile 都是 `COPY . .`，而 `data/` 是 Postgres 卷和用户上传。
 10. **脚本里调用 `docker compose exec` 必须带 `-T`**，否则它会吃掉脚本的 stdin（`bash -s` 的剩余内容会被吞掉，表现为脚本"中途静默结束"）。
 11. **`runner/` 下任何改动都要重建 `phalanx/pi-runner:local` 并重跑 `deploy/smoke_runner.py`**；api / worker 的改动要 `docker compose build` 后 `up -d`；web 的改动要重新构建并拷到 `data/web/`。
-12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，腾讯云上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
+12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，国内云服务器上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
 13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
 14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
 15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
@@ -54,6 +54,8 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 21. **「从历史版本继续」必须走 worker 队列并复用 `publishVersion`，不要在 API 里直接改工作区**。`runs.kind = 'restore'` 的运行不绑凭据、不调模型，但仍经 `claimNextRun` 抢占（与生成互斥靠 `runs_one_active_per_project`）；`restore.ts` 先把现有 `site/` 原子 rename 到备份，任何一步失败都要把备份挪回去；发布后必须换新的 `projects.agent_session_id`（旧会话记忆里的代码与新工作区不一致）。不要绕过独立构建与门禁。
 22. **`WORKER_CONCURRENCY` 的真实值在 `platform_settings` 单行表，`.env` 只是初始默认**。worker 在 `index.ts` 的 `currentConcurrency()` 最多每 2s 读一次 DB，读失败沿用上次值；api 的 `readConcurrency()` 行不存在时回退 env。改并发数的入口只有管理页（`PATCH /api/admin/settings`），不要在别处再写这张表。
 23. **平台登录 cookie 绝不能共享到预览域**。生成页面是不可信代码；better-auth cookie 不要配父域 Domain。平台预览走 `/api/.../preview` 签 5 分钟 grant，预览域 `/access` 直接由 API 响应并种独立的 `phalanx_preview` cookie；不要指望 forward_auth 把子请求的 Set-Cookie 转给浏览器。`/s/<token>` 同理种 `phalanx_share`。静态文件仍由 Caddy 直出，`/p/` 必须过 forward_auth，撤销/过期必须每次查库。访问统计只算版本根文档，不能把每个 JS/CSS 请求计成一次访问。
+24. **手动 compact / reset 只能经 `session_operations` 队列在 worker 里执行**，API 不能直接碰工作区或会话 JSONL。与 runs 的互斥按 `claim.ts`：操作等待所有活跃 run；run 只排除 running 操作，不能被 queued 操作卡死。不要在两侧都排除 queued，否则会死锁。统计与操作 result 不存摘要原文；reset 后必须用 `get_session_stats` 返回的新 ID 更新项目。
+25. **提示词向导是纯函数并放 `@phalanx/shared/prompt-wizard`**，前端预览和最终填入共用 `buildGuidedPrompt`，不要在组件里另拼一套。项目自定义模板走 `prompt_templates`，内置模板不写库；模板只是填入创作区，不得自动发起生成。
 
 ## 代码约定
 
@@ -61,8 +63,8 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 - 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
 - 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
 - 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。
-- 密钥、Token、服务器口令不进代码、文档、提交信息和对话；需要时走环境变量或服务器上的 `.env`。
+- 密钥、Token、服务器口令、服务器公网 IP、ssh 别名不进代码、文档、提交信息和对话；需要时走环境变量、服务器上的 `.env` 或本机 `docs/ops.local.md`（已 gitignore）。
 
 ## 部署速查
 
-服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git fetch origin main && git merge --ff-only origin/main`（服务器到 GitHub 偶尔很慢，`git pull` 会超时，分开跑更稳）→ `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。`runner/` 有改动必须先重建 `phalanx/pi-runner:local`（见 README「部署」步骤 2）并重跑 `smoke_runner.py`；`web` 有改动要重新构建并拷到 `data/web/`；`deploy/Caddyfile` 有改动要 `docker compose restart caddy`。api 容器启动时自动跑新迁移。部署后验证：`/api/health` 返回 200，新接口未登录返回 401 而非 404。完整步骤与 DNS 核对命令见 `README.md`「部署」。
+服务器地址、ssh 别名等私有信息只记录在本机 `docs/ops.local.md`（已 gitignore）——**不要写进仓库里的任何文档、代码或提交信息**；代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git fetch origin main && git merge --ff-only origin/main`（服务器到 GitHub 偶尔很慢，`git pull` 会超时，分开跑更稳）→ `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。`runner/` 有改动必须先重建 `phalanx/pi-runner:local`（见 README「部署」步骤 2）并重跑 `smoke_runner.py`；`web` 有改动要重新构建并拷到 `data/web/`；`deploy/Caddyfile` 有改动要 `docker compose restart caddy`。api 容器启动时自动跑新迁移。部署后验证：`/api/health` 返回 200，新接口未登录返回 401 而非 404。完整步骤见 `README.md`「部署」。
