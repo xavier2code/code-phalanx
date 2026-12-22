@@ -19,6 +19,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const createBody = z.object({
   prompt: z.string().trim().min(1).max(LIMITS.maxPromptChars),
   materialIds: z.array(z.uuid()).max(LIMITS.maxMaterialsPerProject).optional(),
+  /** 本次生成使用的模型 Key；缺省仍为用户的默认 Key */
+  credentialId: z.uuid().optional(),
 });
 
 async function loadDefaultCredential(userId: string) {
@@ -46,12 +48,24 @@ export async function runRoutes(app: FastifyInstance) {
       );
     }
 
-    const credential = await loadDefaultCredential(user.id);
+    const credential = body.credentialId
+      ? (
+          await db
+            .select()
+            .from(providerCredentials)
+            .where(
+              and(
+                eq(providerCredentials.id, body.credentialId),
+                eq(providerCredentials.userId, user.id),
+              ),
+            )
+        )[0]
+      : await loadDefaultCredential(user.id);
     if (!credential) {
-      throw new HttpError(400, "no_model_key", "请先在「设置」里配置模型 Key 并设为默认");
+      throw new HttpError(400, "no_model_key", "请先在「模型与 Key」里配置模型 Key 并设为默认");
     }
     if (!credential.defaultModel) {
-      throw new HttpError(400, "no_default_model", "默认模型 Key 还没有指定模型");
+      throw new HttpError(400, "no_default_model", "所选模型 Key 还没有指定模型");
     }
 
     const ready = await db

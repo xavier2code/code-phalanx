@@ -14,6 +14,7 @@ import { requireUser } from "../auth";
 import { db } from "../db";
 import { allowCustomBaseUrl, allowedProviders, env } from "../env";
 import { HttpError } from "../lib/errors";
+import { listProviderModels } from "../lib/provider-models";
 import { testProviderConnection } from "../lib/provider-test";
 
 const createBody = z.object({
@@ -60,6 +61,53 @@ export async function credentialRoutes(app: FastifyInstance) {
       .where(eq(providerCredentials.userId, user.id))
       .orderBy(desc(providerCredentials.createdAt));
     return { credentials: rows };
+  });
+
+  app.post("/settings/models", async (req) => {
+    const user = await requireUser(req);
+    const body = z
+      .object({
+        credentialId: z.uuid().optional(),
+        provider: z.string().min(1).optional(),
+        baseUrl: z.url().optional(),
+        apiKind: z.enum(CUSTOM_API_KINDS as [string, ...string[]]).optional(),
+        apiKey: z.string().trim().min(8).max(400).optional(),
+      })
+      .parse(req.body);
+
+    let input: { provider: string; baseUrl: string | null; apiKind: string | null; apiKey: string };
+    if (body.credentialId) {
+      const [cred] = await db
+        .select()
+        .from(providerCredentials)
+        .where(
+          and(
+            eq(providerCredentials.id, body.credentialId),
+            eq(providerCredentials.userId, user.id),
+          ),
+        );
+      if (!cred) throw new HttpError(404, "credential_not_found", "模型 Key 不存在");
+      input = {
+        provider: cred.provider,
+        baseUrl: cred.baseUrl,
+        apiKind: cred.apiKind,
+        apiKey: decryptSecret(cred.apiKeyEnc, env.CREDENTIALS_ENC_KEY),
+      };
+    } else {
+      if (!body.provider || !body.apiKey) {
+        throw new HttpError(400, "missing_credential", "请先选择供应商并填写 API Key");
+      }
+      input = {
+        provider: body.provider,
+        baseUrl: body.baseUrl ?? null,
+        apiKind: body.apiKind ?? null,
+        apiKey: body.apiKey,
+      };
+    }
+    if (!allowedProviders.has(input.provider)) {
+      throw new HttpError(400, "provider_not_allowed", "平台未开放该模型供应商");
+    }
+    return listProviderModels(input);
   });
 
   app.post("/settings/credentials", async (req, reply) => {

@@ -1,7 +1,7 @@
 import { getPreset, type ApiKind } from "@phalanx/shared";
 
 // 与 pi-ai 内置 provider 定义保持一致（见 pi-ai/dist/providers/*.js）
-const DEFAULT_BASE_URLS: Record<string, string> = {
+export const DEFAULT_BASE_URLS: Record<string, string> = {
   anthropic: "https://api.anthropic.com",
   openai: "https://api.openai.com/v1",
   google: "https://generativelanguage.googleapis.com/v1beta",

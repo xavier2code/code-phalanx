@@ -29,6 +29,13 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -66,6 +73,9 @@ export default function Settings() {
   });
 
   const [provider, setProvider] = useState("anthropic");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [modelsWarning, setModelsWarning] = useState<string | null>(null);
   const [label, setLabel] = useState("");
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKind, setApiKind] = useState("openai-completions");
@@ -81,6 +91,10 @@ export default function Settings() {
   >({});
 
   const preset = providers.data?.providers.find((p) => p.id === provider);
+  const availableModels =
+    modelOptions.length > 0
+      ? modelOptions
+      : (preset?.catalogModels ?? preset?.suggestedModels ?? []);
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["credentials"] });
 
@@ -102,6 +116,7 @@ export default function Settings() {
     onSuccess: ({ credential }) => {
       setLabel("");
       setApiKey("");
+      setCreateOpen(false);
       refresh();
       if (submitActionRef.current === "test") testConnection.mutate(credential.id);
     },
@@ -151,6 +166,30 @@ export default function Settings() {
       : { ok: false, text: `上次测试：${c.lastTestError ?? "失败"}` };
   };
 
+  const fetchModels = useMutation({
+    mutationFn: () =>
+      apiFetch<{ models: string[]; source: "live" | "catalog"; warning?: string }>(
+        "/api/settings/models",
+        {
+          method: "POST",
+          json: {
+            provider,
+            baseUrl: provider === "custom" ? baseUrl.trim() : undefined,
+            apiKind: provider === "custom" ? apiKind : undefined,
+            apiKey: apiKey.trim(),
+          },
+        },
+      ),
+    onSuccess: (res) => {
+      setModelOptions(res.models);
+      setModelsWarning(res.warning ?? null);
+      if (!res.models.includes(defaultModel)) setDefaultModel(res.models[0] ?? "");
+    },
+    onError: (err) => {
+      setModelsWarning(errorMessage(err));
+    },
+  });
+
   const onSubmit = (e: FormEvent) => {
     e.preventDefault();
     create.mutate();
@@ -164,6 +203,12 @@ export default function Settings() {
       <PageHeader
         title="模型与 Key"
         description="平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
+        actions={
+          <Button size="sm" onClick={() => setCreateOpen(true)} rolling>
+            <Plus />
+            添加 Key
+          </Button>
+        }
       />
 
       <Card>
@@ -300,14 +345,14 @@ export default function Settings() {
         </CardContent>
       </Card>
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2 text-base">
-            <Plus className="size-4 text-muted-foreground" aria-hidden="true" />
-            添加 Key
-          </CardTitle>
-        </CardHeader>
-        <CardContent>
+      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+        <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>添加模型 Key</DialogTitle>
+            <DialogDescription>
+              选择供应商并填写 API Key，获取可用模型后再保存
+            </DialogDescription>
+          </DialogHeader>
           <form onSubmit={onSubmit} className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="provider">模型供应商</Label>
@@ -315,6 +360,8 @@ export default function Settings() {
                 value={provider}
                 onValueChange={(value) => {
                   setProvider(value);
+                  setModelOptions([]);
+                  setModelsWarning(null);
                   const next = providers.data?.providers.find((p) => p.id === value);
                   setDefaultModel(next?.suggestedModels[0] ?? "");
                 }}
@@ -404,21 +451,53 @@ export default function Settings() {
               />
             </div>
 
-            <div className="space-y-1.5">
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="defaultModel">默认模型</Label>
-              <Input
-                id="defaultModel"
-                required
-                list="model-suggestions"
-                value={defaultModel}
-                onChange={(e) => setDefaultModel(e.target.value)}
-                placeholder="例如：claude-sonnet-4-5"
-              />
-              <datalist id="model-suggestions">
-                {preset?.suggestedModels.map((m) => (
-                  <option key={m} value={m} />
-                ))}
-              </datalist>
+              <div className="flex flex-wrap gap-2">
+                <div className="min-w-0 flex-1">
+                  {availableModels.length > 0 ? (
+                    <Select value={defaultModel} onValueChange={setDefaultModel}>
+                      <SelectTrigger id="defaultModel" className="w-full">
+                        <SelectValue placeholder="选择模型" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {availableModels.map((m) => (
+                          <SelectItem key={m} value={m}>
+                            {m}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  ) : (
+                    <Input
+                      id="defaultModel"
+                      required
+                      value={defaultModel}
+                      onChange={(e) => setDefaultModel(e.target.value)}
+                      placeholder="自定义端点可手动填写模型 ID"
+                    />
+                  )}
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => fetchModels.mutate()}
+                  disabled={
+                    fetchModels.isPending ||
+                    !apiKey.trim() ||
+                    (provider === "custom" && !baseUrl.trim())
+                  }
+                >
+                  {fetchModels.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
+                  {fetchModels.isPending ? "获取中…" : "获取模型列表"}
+                </Button>
+              </div>
+              {modelsWarning && (
+                <p className="text-xs break-words text-amber-600">{modelsWarning}</p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                优先从供应商在线获取全部可用模型；失败时使用内置目录
+              </p>
             </div>
 
             {showAdvanced && (
@@ -484,8 +563,8 @@ export default function Settings() {
               )}
             </div>
           </form>
-        </CardContent>
-      </Card>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

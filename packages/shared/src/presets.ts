@@ -10,6 +10,8 @@ export interface ProviderPreset {
   api: ApiKind;
   needsBaseUrl: boolean;
   suggestedModels: string[];
+  /** 与 pi 内置目录一致的完整回退模型列表；在线获取失败时使用 */
+  catalogModels?: string[];
   keyHint: string;
 }
 
@@ -60,6 +62,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "openai-completions",
     needsBaseUrl: false,
     suggestedModels: ["glm-5.4", "glm-5.3", "glm-5.3-flash"],
+    catalogModels: ["glm-5.4", "glm-5.3", "glm-5.3-flash"],
     keyHint: "智谱开放平台 API Key",
   },
   {
@@ -68,6 +71,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "anthropic-messages",
     needsBaseUrl: false,
     suggestedModels: ["MiniMax-M3", "MiniMax-M2.7", "MiniMax-M3.1-Flash", "MiniMax-M4"],
+    catalogModels: ["MiniMax-M4", "MiniMax-M3", "MiniMax-M3.1-Flash", "MiniMax-M2.7", "MiniMax-M2.7-highspeed"],
     keyHint: "MiniMax API Key",
   },
   {
@@ -76,6 +80,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "openai-completions",
     needsBaseUrl: false,
     suggestedModels: ["kimi-k2.7-code", "kimi-k2.6", "kimi-k3", "kimi-k3.1-pro"],
+    catalogModels: ["kimi-k3.1-pro", "kimi-k3.1-pro-highspeed", "kimi-k3", "kimi-k2.7-code", "kimi-k2.7-code-highspeed", "kimi-k2.6"],
     keyHint: "sk-...",
   },
   {
@@ -84,6 +89,7 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     api: "openai-completions",
     needsBaseUrl: false,
     suggestedModels: ["qwen3.7-plus", "qwen3.8-max", "qwen3.6-flash"],
+    catalogModels: ["qwen4-max", "qwen3.8-max", "qwen3.8-flash", "qwen3.7-max", "qwen3.7-plus", "qwen3.6-plus", "qwen3.6-flash"],
     keyHint: "Qwen Token Plan API Key",
   },
   {

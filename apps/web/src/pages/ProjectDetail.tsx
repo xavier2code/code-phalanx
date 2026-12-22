@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isTerminalRunStatus, LIMITS, previewPath } from "@phalanx/shared";
+import { isTerminalRunStatus, LIMITS, previewPath, type ProviderPreset } from "@phalanx/shared";
 import {
   Activity,
   Archive,
@@ -21,7 +21,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
-import { useParams } from "react-router-dom";
+import { Link, useParams } from "react-router-dom";
 import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { MaterialUploader } from "@/components/material-uploader";
@@ -142,8 +142,20 @@ export default function ProjectDetail() {
     queryFn: () => apiFetch<{ versions: Version[] }>(`/api/projects/${id}/versions`),
     enabled: !!id,
   });
+  const credentials = useQuery({
+    queryKey: ["credentials"],
+    queryFn: () =>
+      apiFetch<{ credentials: Array<{ id: string; provider: string; defaultModel: string | null; isDefault: boolean }> }>(
+        "/api/settings/credentials",
+      ),
+  });
+  const providers = useQuery({
+    queryKey: ["providers"],
+    queryFn: () => apiFetch<{ providers: ProviderPreset[] }>("/api/settings/providers"),
+  });
 
   const [prompt, setPrompt] = useState("");
+  const [credentialId, setCredentialId] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<"versions" | "runs">("versions");
@@ -230,6 +242,15 @@ export default function ProjectDetail() {
     ? undefined
     : runs.data?.runs.find((r) => !isTerminalRunStatus(r.status));
 
+  // 默认使用用户的默认 Key；删除后自动回退到当前默认项
+  useEffect(() => {
+    const list = credentials.data?.credentials;
+    if (!list) return;
+    if (credentialId && list.some((c) => c.id === credentialId)) return;
+    const def = list.find((c) => c.isDefault) ?? list[0];
+    setCredentialId(def?.id ?? "");
+  }, [credentials.data, credentialId]);
+
   // 有活跃任务时自动在创作区下方展示过程，但不滚动页面、不抢夺浏览位置
   useEffect(() => {
     if (liveRun && !viewingRunParam && autoOpenedRef.current !== liveRun.id) {
@@ -261,6 +282,7 @@ export default function ProjectDetail() {
         json: {
           prompt,
           materialIds: selected.size > 0 ? [...selected] : undefined,
+          credentialId: credentialId || undefined,
         },
       }),
     onSuccess: ({ run }) => {
@@ -505,6 +527,36 @@ export default function ProjectDetail() {
                   className="min-h-28"
                 />
 
+                {credentials.data && credentials.data.credentials.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label htmlFor="run-credential" className="text-xs text-muted-foreground">
+                      本次使用
+                    </label>
+                    <select
+                      id="run-credential"
+                      value={credentialId}
+                      onChange={(e) => setCredentialId(e.target.value)}
+                      className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2 text-xs focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none"
+                    >
+                      {credentials.data.credentials.map((c) => {
+                        const name = providers.data?.providers.find((p) => p.id === c.provider)?.name ?? c.provider;
+                        return (
+                          <option key={c.id} value={c.id}>
+                            {name} · {c.defaultModel ?? "未指定模型"}{c.isDefault ? "（默认）" : ""}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                )}
+                {credentials.data && credentials.data.credentials.length === 0 && (
+                  <p className="text-xs text-muted-foreground">
+                    还没有模型 Key，请先到{" "}
+                    <Link to="/settings" className="text-primary hover:underline">模型与 Key</Link>
+                    {" "}完成配置。
+                  </p>
+                )}
+
                 <div className="rounded-lg border border-border/70">
                   <button
                     type="button"
@@ -644,7 +696,11 @@ export default function ProjectDetail() {
                       </Button>
                     </ReasonTip>
                   ) : (
-                    <Button type="submit" disabled={startRun.isPending} rolling>
+                    <Button
+                      type="submit"
+                      disabled={startRun.isPending || credentials.data?.credentials.length === 0}
+                      rolling
+                    >
                       {startRun.isPending ? <Loader2 className="animate-spin" /> : <Sparkles />}
                       {startRun.isPending ? "提交中…" : "开始生成"}
                     </Button>
