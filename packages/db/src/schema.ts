@@ -9,12 +9,13 @@ import {
   jsonb,
   numeric,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   date,
-  primaryKey,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({
@@ -161,6 +162,7 @@ export const projects = pgTable(
     agentSessionId: uuid("agent_session_id").notNull().defaultRandom(),
     // 循环外键（projects.current_version_id → versions.id）建在 SQL 迁移里
     currentVersionId: uuid("current_version_id"),
+    workspaceVersionId: uuid("workspace_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     /** 最近一次生成 / 整理 / 重置后由 worker 通过 pi get_session_stats 保存 */
     sessionStats: jsonb("session_stats"),
@@ -239,6 +241,14 @@ export const runs = pgTable(
       .notNull()
       .default(sql`'{}'::uuid[]`),
     agentSessionId: uuid("agent_session_id").notNull(),
+    parentRunId: uuid("parent_run_id").references((): AnyPgColumn => runs.id, {
+      onDelete: "set null",
+    }),
+    parentEntryId: text("parent_entry_id"),
+    startEntryId: text("start_entry_id"),
+    endEntryId: text("end_entry_id"),
+    baseVersionId: uuid("base_version_id"),
+    // main 的 restore 运行不调用模型，因此 provider/model 可空。
     provider: text("provider"),
     model: text("model"),
     thinkingLevel: text("thinking_level"),
@@ -279,6 +289,8 @@ export const runs = pgTable(
       .where(sql`status = 'queued'`),
     index("runs_project_idx").on(t.projectId, t.createdAt),
     index("runs_user_idx").on(t.userId, t.createdAt),
+    index("runs_parent_idx").on(t.parentRunId, t.createdAt),
+    index("runs_parent_entry_idx").on(t.parentEntryId),
   ],
 );
 
@@ -290,6 +302,9 @@ export const versions = pgTable(
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
     runId: uuid("run_id"),
+    parentVersionId: uuid("parent_version_id").references((): AnyPgColumn => versions.id, {
+      onDelete: "set null",
+    }),
     versionNo: integer("version_no").notNull(),
     prompt: text("prompt"),
     /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'）。自引用外键建在 SQL 迁移里 */
@@ -304,6 +319,7 @@ export const versions = pgTable(
   (t) => [
     uniqueIndex("versions_project_version_no").on(t.projectId, t.versionNo),
     index("versions_project_idx").on(t.projectId, t.createdAt),
+    index("versions_parent_idx").on(t.parentVersionId, t.createdAt),
   ],
 );
 
@@ -320,6 +336,55 @@ export const runEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("run_events_run_seq").on(t.runId, t.seq)],
+);
+
+export const runSessionEntries = pgTable(
+  "run_session_entries",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    entryId: text("entry_id").notNull(),
+    parentEntryId: text("parent_entry_id"),
+    entryType: text("entry_type").notNull(),
+    role: text("role"),
+    entryTimestamp: timestamp("entry_timestamp", { withTimezone: true }).notNull().defaultNow(),
+    payload: jsonb("payload").notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.runId, t.entryId] }),
+    index("run_session_entries_entry_idx").on(t.entryId),
+    index("run_session_entries_parent_idx").on(t.parentEntryId),
+  ],
+);
+
+export const runFiles = pgTable(
+  "run_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id").references(() => versions.id, { onDelete: "set null" }),
+    category: text("category").notNull(),
+    path: text("path").notNull(),
+    changeType: text("change_type").notNull().default("unchanged"),
+    storageKey: text("storage_key"),
+    beforeStorageKey: text("before_storage_key"),
+    materialId: uuid("material_id").references(() => materials.id, { onDelete: "set null" }),
+    mime: text("mime"),
+    sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
+    sha256: text("sha256"),
+    previewKind: text("preview_kind").notNull().default("none"),
+    metadata: jsonb("metadata").notNull().default(sql`'{}'::jsonb`),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("run_files_run_category_idx").on(t.runId, t.category, t.path),
+    index("run_files_version_category_idx").on(t.versionId, t.category, t.path),
+    index("run_files_material_idx").on(t.materialId),
+  ],
 );
 
 // ---------------------------------------------------------------------------

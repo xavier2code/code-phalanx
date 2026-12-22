@@ -1,3 +1,5 @@
+import type { RunFile, RunSessionEntry } from "@phalanx/shared";
+
 export type ProjectRole = "owner" | "editor" | "viewer";
 /** admin 对任意项目拥有全部权限，但不是项目成员角色 */
 export type ProjectAccessRole = ProjectRole | "admin";
@@ -10,6 +12,7 @@ export interface Project {
   status: "active" | "archived";
   agentSessionId: string;
   currentVersionId: string | null;
+  workspaceVersionId: string | null;
   archivedAt: string | null;
   sessionStats?: SessionStats | null;
   sessionStatsUpdatedAt?: string | null;
@@ -160,6 +163,11 @@ export interface Run {
   errorCode: string | null;
   errorMessage: string | null;
   versionId: string | null;
+  parentRunId: string | null;
+  parentEntryId: string | null;
+  startEntryId: string | null;
+  endEntryId: string | null;
+  baseVersionId: string | null;
   inputTokens: number;
   outputTokens: number;
   costUsd: string;
@@ -177,6 +185,7 @@ export interface Version {
   id: string;
   projectId: string;
   runId: string | null;
+  parentVersionId: string | null;
   versionNo: number;
   prompt: string;
   previewKey: string;
@@ -188,6 +197,13 @@ export interface Version {
   /** 生成者姓名（GET /api/projects/:id/versions 附带） */
   createdByName?: string | null;
   createdAt: string;
+}
+
+export interface RunDetails {
+  run: Run;
+  entries: RunSessionEntry[];
+  files: RunFile[];
+  finalResponse: string | null;
 }
 
 export interface ProjectShare {

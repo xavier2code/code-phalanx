@@ -103,4 +103,25 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   console.log("✓ thinking_delta 独立合并；text / thinking 切换与非增量事件保持顺序");
 }
 
+// 同 kind 但 Turn / 消息 / 内容块不同也不能合并
+{
+  const { pool, inserted } = fakePool();
+  const rec = new RunRecorder(pool, "run-5");
+  await rec.init();
+  await rec.append("text_delta", { delta: "一", turnSeq: 1, messageSeq: 1, contentIndex: 0 });
+  await rec.append("text_delta", { delta: "二", turnSeq: 1, messageSeq: 1, contentIndex: 1 });
+  await rec.append("text_delta", { delta: "三", turnSeq: 2, messageSeq: 2, contentIndex: 0 });
+  await rec.append("status", { status: "settled" });
+  assert.deepEqual(
+    inserted.map((e) => [e.kind, e.payload.delta, e.payload.turnSeq, e.payload.contentIndex]),
+    [
+      ["text_delta", "一", 1, 0],
+      ["text_delta", "二", 1, 1],
+      ["text_delta", "三", 2, 0],
+      ["status", undefined, undefined, undefined],
+    ],
+  );
+  console.log("✓ 同 kind 跨 Turn / 内容块独立合并");
+}
+
 console.log("ALL PASSED");

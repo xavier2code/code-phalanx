@@ -18,6 +18,7 @@ import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
   agentDir,
+  artifactsDir,
   inputsDir,
   platformSkillsDir,
   runTmpDir,
@@ -38,7 +39,13 @@ export interface RunRow {
   prompt: string;
   materialIds: string[];
   agentSessionId: string;
-  /** restore 运行不调模型，这三项为 null */
+  /** Pi 分支字段对 generate 可选；main 的 restore/session 操作不经过对话树。 */
+  parentRunId?: string | null;
+  parentEntryId?: string | null;
+  startEntryId?: string | null;
+  endEntryId?: string | null;
+  baseVersionId?: string | null;
+  /** restore 运行不调模型，这两项为 null */
   provider: string | null;
   model: string | null;
   thinkingLevel: string | null;
@@ -94,6 +101,7 @@ export async function prepareProjectWorkspace(projectId: string): Promise<void> 
   await mkdir(platformSkillsDir(projectId), { recursive: true });
   await mkdir(sessionsDir(projectId), { recursive: true });
   await mkdir(siteDir(projectId), { recursive: true });
+  await mkdir(artifactsDir(projectId), { recursive: true });
   if (!(await exists(path.join(siteDir(projectId), "package.json")))) {
     await seedSite(projectId);
   }
@@ -229,7 +237,7 @@ export async function writeAgentDir(
   );
 }
 
-async function chownRecursive(target: string): Promise<void> {
+export async function chownRecursive(target: string): Promise<void> {
   const stat = await lstat(target);
   if (stat.isSymbolicLink()) return;
   await chown(target, RUNNER_UID, RUNNER_GID);
@@ -252,7 +260,7 @@ async function chownRecursive(target: string): Promise<void> {
  */
 export async function fixOwnership(projectId: string): Promise<void> {
   await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
-  for (const dir of [inputsDir(projectId), skillsDir(projectId), platformSkillsDir(projectId), sessionsDir(projectId), runTmpDir(projectId)]) {
+  for (const dir of [inputsDir(projectId), skillsDir(projectId), platformSkillsDir(projectId), sessionsDir(projectId), artifactsDir(projectId), runTmpDir(projectId)]) {
     try {
       await chownRecursive(dir);
     } catch (err) {
@@ -268,7 +276,7 @@ const FINGERPRINT_IGNORE_DIRS = new Set(["node_modules", "dist", ".git", ".vite"
  * 运行前后对比：指纹一致说明没有任何文件被改动，
  * 不论 agent 用的是 write/edit 还是 bash 重定向/sed。
  */
-export async function fingerprintSite(projectId: string): Promise<string> {
+async function fingerprintDirectory(root: string): Promise<string> {
   const hash = createHash("sha256");
   const walk = async (dir: string, rel: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -290,6 +298,19 @@ export async function fingerprintSite(projectId: string): Promise<string> {
       }
     }
   };
-  await walk(siteDir(projectId), "");
+  await walk(root, "");
   return hash.digest("hex");
+}
+
+export async function fingerprintSite(projectId: string): Promise<string> {
+  return fingerprintDirectory(siteDir(projectId));
+}
+
+/** 站点或持久附件任一发生变化都算本次运行有产出。 */
+export async function fingerprintRunOutputs(projectId: string): Promise<string> {
+  return createHash("sha256")
+    .update(await fingerprintDirectory(siteDir(projectId)))
+    .update("\nartifacts\n")
+    .update(await fingerprintDirectory(artifactsDir(projectId)))
+    .digest("hex");
 }

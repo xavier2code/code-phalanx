@@ -11,6 +11,25 @@ export interface RpcResponse {
 
 type RecordHandler = (record: Record<string, any>) => void;
 
+export interface PiSessionEntry {
+  id: string;
+  parentId: string | null;
+  type: string;
+  timestamp?: string;
+  [key: string]: unknown;
+}
+
+export interface PiEntriesResult {
+  entries: PiSessionEntry[];
+  leafId: string | null;
+}
+
+const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+
+function commandFailed(command: string, message?: string): Error & { code: string } {
+  return Object.assign(new Error(message || `Pi ${command} 命令失败`), { code: "pi_command_failed" });
+}
+
 interface Pending {
   resolve: (res: RpcResponse) => void;
   reject: (err: Error) => void;
@@ -119,6 +138,42 @@ export class PiRpc {
 
   prompt(message: string): Promise<RpcResponse> {
     return this.send({ type: "prompt", message }, 60000);
+  }
+
+  /** Pi 会话条目按追加顺序读取；since 必须是上一次结果的最后条目，不是当前 leaf。 */
+  async getEntries(since?: string): Promise<PiEntriesResult> {
+    const res = await this.send({ type: "get_entries", ...(since ? { since } : {}) });
+    if (!res.success) throw commandFailed("get_entries", res.error);
+    const data = (res.data ?? {}) as { entries?: unknown; leafId?: unknown };
+    if (!Array.isArray(data.entries) || !(data.leafId === null || typeof data.leafId === "string")) {
+      throw commandFailed("get_entries", "Pi get_entries 返回了无效数据");
+    }
+    const entries = data.entries.map((raw) => {
+      const entry = raw as Partial<PiSessionEntry> | null;
+      if (
+        !entry ||
+        typeof entry.id !== "string" ||
+        typeof entry.type !== "string" ||
+        !(entry.parentId === null || typeof entry.parentId === "string")
+      ) {
+        throw commandFailed("get_entries", "Pi get_entries 包含无效条目");
+      }
+      return entry as PiSessionEntry;
+    });
+    return { entries, leafId: data.leafId };
+  }
+
+  /** 通过守卫内注册的扩展命令使用官方 navigateTree；handled 不会触发 agent_settled。 */
+  async navigateTree(entryId: string): Promise<void> {
+    if (!ENTRY_ID_PATTERN.test(entryId)) {
+      throw Object.assign(new Error("无效的 Pi 会话节点 ID"), { code: "invalid_entry_id" });
+    }
+    const res = await this.prompt(`/phalanx-navigate ${entryId}`);
+    if (!res.success) throw commandFailed("navigateTree", res.error);
+    const disposition = (res.data as { disposition?: unknown } | undefined)?.disposition;
+    if (disposition !== "handled") {
+      throw commandFailed("navigateTree", "Pi 未执行会话树导航命令");
+    }
   }
 
   steer(message: string): Promise<RpcResponse> {

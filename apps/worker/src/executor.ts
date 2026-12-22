@@ -2,16 +2,19 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { env } from "./env";
 import { pool } from "./db";
+import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
 import { publishVersion, isRetryablePublishError } from "./publish";
+import { restoreVersionWorkspace } from "./branch";
+import { RunSessionTracker } from "./run-session";
 import { PiRpc } from "./rpc";
 import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
 import { captureSessionStats } from "./session";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
-  fingerprintSite,
+  fingerprintRunOutputs,
   fixOwnership,
   prepareProjectWorkspace,
   syncInputs,
@@ -234,8 +237,10 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
     await syncPlatformSkills(run.projectId, await loadPlatformSkills());
     await writeAgentDir(run, credential);
+    if (run.baseVersionId && run.parentEntryId) await restoreVersionWorkspace(run);
     await fixOwnership(run.projectId);
-    const beforeFingerprint = await fingerprintSite(run.projectId);
+    const beforeFingerprint = await fingerprintRunOutputs(run.projectId);
+    await createRunBaseline(run);
 
     await pool.query(
       "UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1",
@@ -283,6 +288,8 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     rpc.onRecord((record) => {
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
+    const sessionTracker = new RunSessionTracker(run, rpc);
+    await sessionTracker.initialize();
 
     const waitForSettled = (): Promise<{ aborted: boolean }> => {
       const settled = new Promise<{ aborted: boolean }>((resolve) => {
@@ -352,8 +359,12 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
         code: "prompt_rejected",
       });
     }
+    if ((accepted.data as { disposition?: unknown } | undefined)?.disposition !== "started") {
+      throw Object.assign(new Error("提示词被作为命令处理，未启动生成任务"), { code: "prompt_rejected" });
+    }
 
     const outcome = await waitForSettled();
+    await sessionTracker.sync();
     await persistUsage(run.id, normalizer.usage);
     // 统计展示失败不该把一次成功生成判死；只记录并继续发布链路
     try {
@@ -418,7 +429,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       await recorder.append("status", { status: "failed" });
       return;
     }
-    if ((await fingerprintSite(run.projectId)) === beforeFingerprint) {
+    if ((await fingerprintRunOutputs(run.projectId)) === beforeFingerprint) {
       await finalizeRun(run.id, "failed", {
         errorCode: "no_changes",
         errorMessage: "模型没有修改任何文件",
@@ -441,7 +452,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
 
       try {
         const published = await publishVersion(run);
-        await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
+        await recorder.append("files", { count: published.runFileCount });
         await recorder.append("status", {
           status: "succeeded",
           versionId: published.versionId,
@@ -469,6 +480,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
         if (!follow.success) throw err;
 
         const retryOutcome = await waitForSettled();
+        await sessionTracker.sync();
         await persistUsage(run.id, normalizer.usage);
         try {
           await captureSessionStats(run.projectId, rpc);
@@ -481,6 +493,19 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     }
   } catch (err) {
     clearTimers();
+    // 版本、清单与 succeeded 已在 publish 事务原子提交；后续遥测失败不能反向降级。
+    try {
+      const { rows } = await pool.query<{ status: string; version_id: string | null }>(
+        "SELECT status, version_id FROM runs WHERE id = $1",
+        [run.id],
+      );
+      if (rows[0]?.status === "succeeded" && rows[0].version_id) {
+        console.error(`[worker] run ${run.id} succeeded; post-commit event failed:`, err);
+        return;
+      }
+    } catch (statusErr) {
+      console.error(`[worker] run ${run.id} status check failed:`, statusErr);
+    }
     const e = (err ?? {}) as Error & { code?: string; stderr?: string };
     const code = e.code && !/^E[A-Z]+$/.test(e.code) ? e.code : "internal";
     const rawDetail = e.stderr || e.message || String(err);
@@ -501,6 +526,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     } catch {
       // 进程可能已退出
     }
+    await cleanupRunBaseline(run.projectId);
     // agent 目录里有解密后的 Key，运行结束立即清除
     await rm(agentDir(run.projectId), { recursive: true, force: true });
   }

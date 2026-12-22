@@ -26,6 +26,8 @@ export interface ValidRefs {
   materials: Set<string>;
   /** "pid/mid"，仅 ready */
   readyMaterials: Set<string>;
+  /** "pid/runId"，只有成功 Run 可以保留文件快照 */
+  successfulRuns: Set<string>;
 }
 
 export interface ArtifactListing {
@@ -39,6 +41,8 @@ export interface ArtifactListing {
   uploads: Array<{ pid: string; mid: string; mtimeMs: number }>;
   /** workspaces/<pid>/ */
   workspaces: Array<{ pid: string; mtimeMs: number }>;
+  /** storage/runs/<pid>/<runId>/ */
+  runDirs: Array<{ pid: string; runIds: string[] }>;
 }
 
 export interface OrphanPlan {
@@ -50,6 +54,7 @@ export interface OrphanPlan {
   uploads: string[];
   /** "pid" */
   workspaces: string[];
+  runDirs: string[];
 }
 
 /** api 写的产物的宽限期：正有上传在落盘时不能被当成孤儿 */
@@ -57,7 +62,7 @@ export const UPLOAD_GRACE_MS = 10 * 60 * 1000;
 
 export function planOrphanArtifacts(listing: ArtifactListing, refs: ValidRefs, opts: { nowMs: number; uploadGraceMs?: number }): OrphanPlan {
   const grace = opts.uploadGraceMs ?? UPLOAD_GRACE_MS;
-  const plan: OrphanPlan = { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [] };
+  const plan: OrphanPlan = { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] };
 
   const versionOrphans = (groups: Array<{ pid: string; vids: string[] }>): string[] => {
     const out: string[] = [];
@@ -83,6 +88,14 @@ export function planOrphanArtifacts(listing: ArtifactListing, refs: ValidRefs, o
 
   for (const w of listing.workspaces) {
     if (!refs.projects.has(w.pid)) plan.workspaces.push(w.pid);
+  }
+
+  for (const group of listing.runDirs) {
+    for (const runId of group.runIds) {
+      if (!refs.projects.has(group.pid) || !refs.successfulRuns.has(`${group.pid}/${runId}`)) {
+        plan.runDirs.push(`${group.pid}/${runId}`);
+      }
+    }
   }
 
   return plan;
@@ -151,11 +164,20 @@ async function loadRefs(): Promise<ValidRefs> {
     (await pool.query<{ id: string; project_id: string }>("SELECT id, project_id FROM versions")).rows.map((r) => `${r.project_id}/${r.id}`),
   );
   const mats = (await pool.query<{ id: string; project_id: string; status: string }>("SELECT id, project_id, status FROM materials")).rows;
+  const successfulRuns = new Set(
+    (await pool.query<{ id: string; project_id: string }>(
+      `SELECT id, project_id FROM runs
+        WHERE status = 'succeeded'
+           OR EXISTS (SELECT 1 FROM run_files f WHERE f.run_id = runs.id)`,
+    )).rows
+      .map((r) => `${r.project_id}/${r.id}`),
+  );
   return {
     projects,
     versions,
     materials: new Set(mats.map((r) => `${r.project_id}/${r.id}`)),
     readyMaterials: new Set(mats.filter((r) => r.status === "ready").map((r) => `${r.project_id}/${r.id}`)),
+    successfulRuns,
   };
 }
 
@@ -180,16 +202,18 @@ async function removeUnder(root: string, relPaths: string[]): Promise<number> {
 }
 
 export async function cleanupOrphanArtifacts(opts: { nowMs?: number; uploadGraceMs?: number } = {}): Promise<OrphanPlan & { _counts: Record<string, number> }> {
-  const { materialsMdDir, previewsDir, uploadsDir, versionsDir, workspacesDir } = await import("./paths");
+  const { materialsMdDir, previewsDir, uploadsDir, versionsDir, workspacesDir, runsStorageDir } = await import("./paths");
   const refs = await loadRefs();
-  const [previews, versionDirs, materialMd, uploads, workspaces] = await Promise.all([
+  const [previews, versionDirs, materialMd, uploads, workspaces, runGroups] = await Promise.all([
     listGrouped(previewsDir),
     listGrouped(versionsDir),
     listMaterialMd(materialsMdDir),
     listLeafDirs(uploadsDir),
     listWorkspaces(workspacesDir),
+    listGrouped(runsStorageDir),
   ]);
-  const plan = planOrphanArtifacts({ previews, versionDirs, materialMd, uploads, workspaces }, refs, {
+  const runDirs = runGroups.map((group) => ({ pid: group.pid, runIds: group.vids }));
+  const plan = planOrphanArtifacts({ previews, versionDirs, materialMd, uploads, workspaces, runDirs }, refs, {
     nowMs: opts.nowMs ?? Date.now(),
     uploadGraceMs: opts.uploadGraceMs,
   });
@@ -199,6 +223,7 @@ export async function cleanupOrphanArtifacts(opts: { nowMs?: number; uploadGrace
     materialMd: await removeUnder(materialsMdDir, plan.materialMd.map((r) => `${r}.md`)),
     uploads: await removeUnder(uploadsDir, plan.uploads),
     workspaces: await removeUnder(workspacesDir, plan.workspaces),
+    runDirs: await removeUnder(runsStorageDir, plan.runDirs),
   };
   return { ...plan, _counts: counts };
 }

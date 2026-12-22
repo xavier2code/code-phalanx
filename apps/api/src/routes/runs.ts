@@ -6,7 +6,18 @@ import {
   LIMITS,
   isTerminalRunStatus,
 } from "@phalanx/shared";
-import { materials, projects, providerCredentials, runEvents, runs, sessionOperations, users, versions } from "@phalanx/db/schema";
+import {
+  materials,
+  projects,
+  providerCredentials,
+  runEvents,
+  runFiles,
+  runSessionEntries,
+  runs,
+  sessionOperations,
+  users,
+  versions,
+} from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db, pool } from "../db";
 import { readConcurrency } from "../lib/platform-settings";
@@ -17,16 +28,30 @@ import {
   loadVisibleRun,
 } from "../lib/access";
 import { HttpError, pgErrorCode } from "../lib/errors";
+import { presentRunFile } from "../lib/run-file-presenter";
 // DLP 规则的唯一来源（与守卫、材料转换同一份）
 import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function finalMessageText(payload: unknown): string | null {
+  const content = (payload as { content?: unknown } | null)?.content;
+  if (!Array.isArray(content)) return null;
+  const text = content
+    .filter((block) => (block as { type?: unknown })?.type === "text")
+    .map((block) => (block as { text?: unknown }).text)
+    .filter((value): value is string => typeof value === "string")
+    .join("\n\n");
+  return text || null;
+}
 
 const createBody = z.object({
   prompt: z.string().trim().min(1).max(LIMITS.maxPromptChars),
   materialIds: z.array(z.uuid()).max(LIMITS.maxMaterialsPerProject).optional(),
   /** 本次生成使用的模型 Key；缺省仍为用户的默认 Key */
   credentialId: z.uuid().optional(),
+  /** 从历史成功版本继续：同时恢复其源码快照和关联 Run 的 Pi 终点 */
+  baseVersionId: z.uuid().optional(),
 });
 
 const restoreBody = z.object({
@@ -209,6 +234,35 @@ export async function runRoutes(app: FastifyInstance) {
 
     await assertNoActiveRun(project.id);
 
+    let baseVersionId = project.workspaceVersionId;
+    let parentRunId: string | null = null;
+    let parentEntryId: string | null = null;
+    if (body.baseVersionId) {
+      const [base] = await db
+        .select({
+          id: versions.id,
+          runId: versions.runId,
+          endEntryId: runs.endEntryId,
+          runStatus: runs.status,
+        })
+        .from(versions)
+        .leftJoin(runs, eq(runs.id, versions.runId))
+        .where(and(eq(versions.id, body.baseVersionId), eq(versions.projectId, project.id)));
+      const [snapshot] = base
+        ? await db
+            .select({ id: runFiles.id })
+            .from(runFiles)
+            .where(and(eq(runFiles.versionId, base.id), eq(runFiles.category, "source")))
+            .limit(1)
+        : [];
+      if (!base?.runId || base.runStatus !== "succeeded" || !base.endEntryId || !snapshot) {
+        throw new HttpError(409, "branch_base_unavailable", "该旧版本缺少可恢复的源码或会话终点，不能作为分支起点");
+      }
+      baseVersionId = base.id;
+      parentRunId = base.runId;
+      parentEntryId = base.endEntryId;
+    }
+
     const [run] = await db
       .insert(runs)
       .values({
@@ -217,6 +271,9 @@ export async function runRoutes(app: FastifyInstance) {
         prompt: body.prompt,
         materialIds,
         agentSessionId: project.agentSessionId,
+        baseVersionId,
+        parentRunId,
+        parentEntryId,
         provider: credential.provider,
         model: credential.defaultModel,
         thinkingLevel: credential.thinkingLevel,
@@ -314,6 +371,96 @@ export async function runRoutes(app: FastifyInstance) {
       .orderBy(desc(runs.createdAt))
       .limit(50);
     return { runs: rows.map((r) => ({ ...r.run, compacted: r.compacted, userName: r.userName })) };
+  });
+
+  app.get("/projects/:id/tree", async (req) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    const project = await loadVisibleProject(user, projectId);
+    const [allRuns, allVersions] = await Promise.all([
+      db.select().from(runs).where(eq(runs.projectId, projectId)).orderBy(asc(runs.createdAt)),
+      db.select().from(versions).where(eq(versions.projectId, projectId)).orderBy(asc(versions.createdAt)),
+    ]);
+    const snapshotRows = allRuns.length
+      ? await db
+          .select({ runId: runFiles.runId })
+          .from(runFiles)
+          .where(inArray(runFiles.runId, allRuns.map((run) => run.id)))
+          .groupBy(runFiles.runId)
+      : [];
+    const snapshotRuns = new Set(snapshotRows.map((row) => row.runId));
+    const runMap = new Map(allRuns.map((run) => [run.id, run]));
+    return {
+      currentVersionId: project.currentVersionId,
+      workspaceVersionId: project.workspaceVersionId,
+      runs: allRuns.map((run) => ({
+        id: run.id,
+        projectId,
+        parentRunId: run.parentRunId,
+        parentEntryId: run.parentEntryId,
+        startEntryId: run.startEntryId,
+        endEntryId: run.endEntryId,
+        baseVersionId: run.baseVersionId,
+        versionId: run.versionId,
+        status: run.status,
+        prompt: run.prompt,
+        model: run.model,
+        errorMessage: run.errorMessage,
+        durationMs: run.durationMs,
+        createdAt: run.createdAt,
+        legacy: !run.endEntryId && isTerminalRunStatus(run.status),
+        canContinue: Boolean(
+          run.status === "succeeded" && run.versionId && run.endEntryId && snapshotRuns.has(run.id),
+        ),
+      })),
+      versions: allVersions.map((version) => {
+        const sourceRun = version.runId ? runMap.get(version.runId) : null;
+        return {
+          id: version.id,
+          projectId,
+          runId: version.runId,
+          parentVersionId: version.parentVersionId,
+          versionNo: version.versionNo,
+          prompt: version.prompt,
+          fileCount: version.fileCount,
+          createdAt: version.createdAt,
+          legacy: !sourceRun?.endEntryId || !snapshotRuns.has(version.runId ?? ""),
+          canContinue: Boolean(
+            sourceRun?.status === "succeeded" && sourceRun.endEntryId && snapshotRuns.has(sourceRun.id),
+          ),
+        };
+      }),
+    };
+  });
+
+  app.get("/runs/:runId/details", async (req) => {
+    const user = await requireUser(req);
+    const runId = z.uuid().parse((req.params as { runId: string }).runId);
+    const run = await loadVisibleRun(user, runId);
+    const [entries, files, finalMessage] = await Promise.all([
+      db
+        .select()
+        .from(runSessionEntries)
+        .where(eq(runSessionEntries.runId, run.id))
+        .orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
+      db
+        .select()
+        .from(runFiles)
+        .where(eq(runFiles.runId, run.id))
+        .orderBy(asc(runFiles.category), asc(runFiles.path)),
+      db
+        .select({ payload: runEvents.payload })
+        .from(runEvents)
+        .where(and(eq(runEvents.runId, run.id), eq(runEvents.kind, "message")))
+        .orderBy(desc(runEvents.seq))
+        .limit(1),
+    ]);
+    return {
+      run,
+      entries,
+      files: files.map(presentRunFile),
+      finalResponse: finalMessageText(finalMessage[0]?.payload),
+    };
   });
 
   app.get("/runs/:runId", async (req) => {

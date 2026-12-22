@@ -34,8 +34,11 @@ export const RUN_EVENT_KINDS = [
   "stage",
   "text_delta",
   "thinking_delta",
+  "turn",
+  "message",
   "tool_activity",
   "compaction",
+  "files",
   "error",
   "usage",
 ] as const;

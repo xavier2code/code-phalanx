@@ -158,7 +158,13 @@ function Layout() {
           </div>
         </div>
       </header>
-      <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-8">
+      <main
+        className={
+          location.pathname.startsWith("/projects/")
+            ? "mx-auto h-[calc(100svh-3.5rem)] min-h-0 w-full max-w-none flex-none overflow-hidden px-4 py-4"
+            : "mx-auto w-full max-w-7xl flex-1 px-4 py-8"
+        }
+      >
         <ErrorBoundary
           scope="page"
           resetKey={location.pathname}

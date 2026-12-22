@@ -172,6 +172,7 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
           FOR UPDATE SKIP LOCKED LIMIT 1
         ) AND status = 'queued'
         RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,
+                  parent_run_id, parent_entry_id, start_entry_id, end_entry_id, base_version_id,
                   provider, model, thinking_level, credential_id, kind, restore_from_version_id`,
       [workerId],
     );
@@ -185,6 +186,11 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
       prompt: row.prompt,
       materialIds: row.material_ids ?? [],
       agentSessionId: row.agent_session_id,
+      parentRunId: row.parent_run_id ?? null,
+      parentEntryId: row.parent_entry_id ?? null,
+      startEntryId: row.start_entry_id ?? null,
+      endEntryId: row.end_entry_id ?? null,
+      baseVersionId: row.base_version_id ?? null,
       provider: row.provider,
       model: row.model,
       thinkingLevel: row.thinking_level,

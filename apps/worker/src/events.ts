@@ -13,8 +13,13 @@ type DeltaKind = "text_delta" | "thinking_delta";
 
 export class RunRecorder {
   private seq = 0;
-  /** 高频增量合并缓冲：同一 kind 在 100ms 窗口内合成一条事件，减少 run_events 行数 */
-  private pendingDelta: { kind: DeltaKind; parts: string[] } | null = null;
+  /** 高频增量按 kind + Turn + 消息 + 内容块合并，既减少行数也避免跨轮次串联。 */
+  private pendingDelta: {
+    kind: DeltaKind;
+    key: string;
+    meta: Record<string, unknown>;
+    parts: string[];
+  } | null = null;
   private deltaTimer: NodeJS.Timeout | null = null;
   private deltaFlushChain: Promise<void> = Promise.resolve();
 
@@ -31,18 +36,20 @@ export class RunRecorder {
     this.seq = rows[0]?.seq ?? 0;
   }
 
-  /**
-   * text_delta / thinking_delta 在 100ms 窗口内按 kind 合并（借鉴 Mobius CommitThrottle）；
-   * 切换 kind 或遇到其他事件时先 flush，保证 run_events 的顺序与真实发生顺序一致。
-   */
+  /** text_delta / thinking_delta 在 100ms 窗口内合并；Turn、消息或内容块切换时先 flush。 */
   async append(kind: RunEventKind, payload: Record<string, unknown>): Promise<void> {
     if (kind === "text_delta" || kind === "thinking_delta") {
       const delta = (payload as { delta?: unknown }).delta;
       if (typeof delta === "string" && delta.length > 0) {
-        if (this.pendingDelta && this.pendingDelta.kind !== kind) {
+        const meta: Record<string, unknown> = {};
+        for (const key of ["turnSeq", "messageSeq", "contentIndex"] as const) {
+          if (typeof payload[key] === "number") meta[key] = payload[key];
+        }
+        const groupKey = `${kind}:${String(meta.turnSeq ?? "")}:${String(meta.messageSeq ?? "")}:${String(meta.contentIndex ?? "")}`;
+        if (this.pendingDelta && this.pendingDelta.key !== groupKey) {
           await this.flushDelta();
         }
-        const pending = this.pendingDelta ?? (this.pendingDelta = { kind, parts: [] });
+        const pending = this.pendingDelta ?? (this.pendingDelta = { kind, key: groupKey, meta, parts: [] });
         pending.parts.push(delta);
         if (!this.deltaTimer) {
           this.deltaTimer = setTimeout(() => {
@@ -74,7 +81,7 @@ export class RunRecorder {
         this.seq += 1;
         await this.pool.query(
           "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
-          [this.runId, this.seq, pending.kind, JSON.stringify({ delta })],
+          [this.runId, this.seq, pending.kind, JSON.stringify({ ...pending.meta, delta })],
         );
       });
     }
@@ -155,6 +162,55 @@ function describeToolDetail(tool: string, args: unknown): string | undefined {
   return text.length > TOOL_DETAIL_LIMIT ? `${text.slice(0, TOOL_DETAIL_LIMIT - 1).trimEnd()}…` : text;
 }
 
+interface SanitizedValue {
+  value: unknown;
+  truncated: boolean;
+}
+
+/** RPC 已是无环 JSON；再做一层递归 DLP、深度/数量/长度限制，防止详细日志无限膨胀。 */
+export function sanitizeDetailed(value: unknown, maxChars: number): SanitizedValue {
+  let truncated = false;
+  const walk = (input: unknown, depth: number): unknown => {
+    if (typeof input === "string") {
+      const safe = dlpRedact(input).text;
+      const limit = Math.min(12_000, maxChars);
+      if (safe.length > limit) {
+        truncated = true;
+        return `${safe.slice(0, Math.max(0, limit - 1))}…`;
+      }
+      return safe;
+    }
+    if (input === null || typeof input === "number" || typeof input === "boolean") return input;
+    if (depth >= 6) {
+      truncated = true;
+      return "[嵌套过深]";
+    }
+    if (Array.isArray(input)) {
+      if (input.length > 40) truncated = true;
+      return input.slice(0, 40).map((item) => walk(item, depth + 1));
+    }
+    if (typeof input === "object") {
+      const entries = Object.entries(input as Record<string, unknown>);
+      if (entries.length > 50) truncated = true;
+      return Object.fromEntries(entries.slice(0, 50).map(([key, val]) => [key, walk(val, depth + 1)]));
+    }
+    return String(input ?? "");
+  };
+  const safe = walk(value, 0);
+  const json = JSON.stringify(safe) ?? "null";
+  if (json.length <= maxChars) return { value: safe, truncated };
+  return {
+    value: { truncatedText: `${json.slice(0, Math.max(0, maxChars - 1))}…` },
+    truncated: true,
+  };
+}
+
+function safeToolInput(args: unknown): SanitizedValue | null {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+  if (Object.keys(args as Record<string, unknown>).length === 0) return null;
+  return sanitizeDetailed(args, 24_000);
+}
+
 function deriveStage(tool: string, args: unknown): StageKey | null {
   const raw = JSON.stringify(args ?? {});
   if ((tool === "write" || tool === "edit") && raw.includes("site")) return "code";
@@ -189,6 +245,10 @@ export class PiEventNormalizer {
   settled: { aborted: boolean } | null = null;
   onSettled?: (info: { aborted: boolean }) => void;
   private currentStage: StageKey | null = null;
+  private turnSeq = 0;
+  private messageSeq = 0;
+  private currentTurnToolIds: string[] = [];
+  private toolUpdateAt = new Map<string, number>();
 
   /**
    * 最后一条 assistant 消息的 stopReason（stop | toolUse | length | error | aborted）。
@@ -220,25 +280,46 @@ export class PiEventNormalizer {
 
   async handle(record: Record<string, any>): Promise<void> {
     switch (record.type) {
+      case "turn_start": {
+        this.turnSeq += 1;
+        this.currentTurnToolIds = [];
+        await this.recorder.append("turn", { state: "start", turnSeq: this.turnSeq });
+        break;
+      }
+      case "message_start": {
+        if (record.message?.role === "assistant") this.messageSeq += 1;
+        break;
+      }
       case "message_update": {
         const ev = record.assistantMessageEvent;
         if (typeof ev?.delta !== "string" || ev.delta.length === 0) break;
+        const meta = {
+          ...(this.turnSeq > 0 ? { turnSeq: this.turnSeq } : {}),
+          ...(this.messageSeq > 0 ? { messageSeq: this.messageSeq } : {}),
+          ...(typeof ev.contentIndex === "number" ? { contentIndex: ev.contentIndex } : {}),
+        };
         if (ev.type === "text_delta") {
-          await this.recorder.append("text_delta", { delta: ev.delta } satisfies TextDeltaPayload);
+          await this.recorder.append("text_delta", { delta: ev.delta, ...meta } satisfies TextDeltaPayload);
         } else if (ev.type === "thinking_delta") {
-          await this.recorder.append("thinking_delta", { delta: ev.delta } satisfies ThinkingDeltaPayload);
+          await this.recorder.append("thinking_delta", { delta: ev.delta, ...meta } satisfies ThinkingDeltaPayload);
         }
         break;
       }
       case "tool_execution_start": {
         this.usage.toolCallCount += 1;
         const tool = String(record.toolName ?? "tool");
+        const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : undefined;
+        if (toolCallId) this.currentTurnToolIds.push(toolCallId);
         const detail = describeToolDetail(tool, record.args);
+        const input = safeToolInput(record.args);
         await this.recorder.append("tool_activity", {
           tool,
           label: describeTool(tool),
           state: "start",
+          ...(toolCallId ? { toolCallId } : {}),
+          ...(this.turnSeq > 0 ? { turnSeq: this.turnSeq } : {}),
           ...(detail ? { detail } : {}),
+          ...(input ? { input: input.value as Record<string, unknown>, inputTruncated: input.truncated } : {}),
         } satisfies ToolActivityPayload);
         const stage = deriveStage(tool, record.args);
         if (stage && stage !== this.currentStage) {
@@ -247,15 +328,38 @@ export class PiEventNormalizer {
         }
         break;
       }
+      case "tool_execution_update": {
+        const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : undefined;
+        const now = Date.now();
+        if (toolCallId && now - (this.toolUpdateAt.get(toolCallId) ?? 0) < 100) break;
+        if (toolCallId) this.toolUpdateAt.set(toolCallId, now);
+        const output = sanitizeDetailed(record.partialResult, 24_000);
+        await this.recorder.append("tool_activity", {
+          tool: String(record.toolName ?? "tool"),
+          label: describeTool(String(record.toolName ?? "tool")),
+          state: "update",
+          ...(toolCallId ? { toolCallId } : {}),
+          ...(this.turnSeq > 0 ? { turnSeq: this.turnSeq } : {}),
+          output: output.value,
+          outputTruncated: output.truncated,
+        } satisfies ToolActivityPayload);
+        break;
+      }
       case "tool_execution_end": {
-        if (record.isError) {
-          await this.recorder.append("tool_activity", {
-            tool: String(record.toolName ?? "tool"),
-            label: "上一步失败，正在换方式重试",
-            state: "end",
-            isError: true,
-          });
-        }
+        const toolCallId = typeof record.toolCallId === "string" ? record.toolCallId : undefined;
+        if (toolCallId) this.toolUpdateAt.delete(toolCallId);
+        const output = sanitizeDetailed(record.result, 32_000);
+        await this.recorder.append("tool_activity", {
+          tool: String(record.toolName ?? "tool"),
+          label: record.isError ? "上一步失败，正在换方式重试" : describeTool(String(record.toolName ?? "tool")),
+          state: "end",
+          ...(toolCallId ? { toolCallId } : {}),
+          ...(this.turnSeq > 0 ? { turnSeq: this.turnSeq } : {}),
+          isError: Boolean(record.isError),
+          ...(typeof record.durationMs === "number" ? { durationMs: record.durationMs } : {}),
+          output: output.value,
+          outputTruncated: output.truncated,
+        } satisfies ToolActivityPayload);
         break;
       }
       case "message_end": {
@@ -265,6 +369,19 @@ export class PiEventNormalizer {
           this.lastStopReason = typeof msg.stopReason === "string" ? msg.stopReason : null;
           this.lastErrorMessage = typeof msg.errorMessage === "string" ? msg.errorMessage : null;
           this.addUsage(msg.usage);
+          if (this.turnSeq > 0) {
+            if (this.messageSeq === 0) this.messageSeq = 1;
+            const content = Array.isArray(msg.content)
+              ? msg.content.slice(0, 30).map((block: unknown) => sanitizeDetailed(block, 12_000).value)
+              : [];
+            await this.recorder.append("message", {
+              turnSeq: this.turnSeq,
+              messageSeq: this.messageSeq,
+              role: "assistant",
+              ...(typeof msg.stopReason === "string" ? { stopReason: msg.stopReason } : {}),
+              content,
+            });
+          }
         }
         break;
       }
@@ -301,6 +418,13 @@ export class PiEventNormalizer {
       }
       case "turn_end": {
         this.usage.turnCount += 1;
+        if (this.turnSeq > 0) {
+          await this.recorder.append("turn", {
+            state: "end",
+            turnSeq: this.turnSeq,
+            toolCallIds: [...this.currentTurnToolIds],
+          });
+        }
         break;
       }
       case "agent_settled": {

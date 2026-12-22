@@ -20,3 +20,16 @@ export function materialMdRelKey(projectId: string, materialId: string): string 
 export function absStoragePath(relKey: string): string {
   return path.join(storageRoot, relKey);
 }
+
+/** 新工作台文件键相对 DATA_DIR；即使 DB 被污染也不能越出数据目录。 */
+export function absDataPath(relKey: string): string {
+  if (!relKey || relKey.includes("\0") || path.isAbsolute(relKey)) {
+    throw new Error("无效的文件存储键");
+  }
+  const root = path.resolve(dataDir);
+  const target = path.resolve(root, relKey);
+  if (target !== root && !target.startsWith(`${root}${path.sep}`)) {
+    throw new Error("文件存储键越出数据目录");
+  }
+  return target;
+}
