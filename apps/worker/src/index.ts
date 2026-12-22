@@ -4,6 +4,7 @@ import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
 import { executeSessionOperation } from "./session";
+import { claimNextSkillImport, executeSkillImport } from "./skill-import";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -60,6 +61,17 @@ async function tick(): Promise<boolean> {
         });
       return true;
     }
+    const skillImport = await claimNextSkillImport();
+    if (skillImport) {
+      running += 1;
+      console.log(`[worker] claimed skill ${skillImport.kind} ${skillImport.id}`);
+      void executeSkillImport(skillImport)
+        .catch((err) => console.error(`[worker] skill import ${skillImport.id} crashed:`, err))
+        .finally(() => {
+          running -= 1;
+        });
+      return true;
+    }
   }
   return false;
 }
@@ -84,7 +96,7 @@ async function main(): Promise<void> {
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
-      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleMaterials=${cleaned.staleMaterials}` +
+      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );

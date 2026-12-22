@@ -481,6 +481,10 @@ export const projectSkills = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     content: text("content").notNull(),
+    sourceUrl: text("source_url"),
+    sourceCommit: text("source_commit"),
+    sourcePath: text("source_path"),
+    sourceCliVersion: text("source_cli_version"),
     uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -516,6 +520,10 @@ export const platformSkills = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     content: text("content").notNull(),
+    sourceUrl: text("source_url"),
+    sourceCommit: text("source_commit"),
+    sourcePath: text("source_path"),
+    sourceCliVersion: text("source_cli_version"),
     uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -537,6 +545,32 @@ export const platformSkillFiles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
+export const skillImports = pgTable(
+  "skill_imports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    kind: text("kind").notNull(),
+    scope: text("scope").notNull(),
+    projectId: uuid("project_id").references(() => projects.id, { onDelete: "cascade" }),
+    requestedBy: text("requested_by")
+      .notNull()
+      .references(() => users.id),
+    sourceUrl: text("source_url").notNull(),
+    skillName: text("skill_name"),
+    status: text("status").notNull().default("queued"),
+    result: jsonb("result"),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("skill_imports_claim_idx").on(t.status, t.createdAt).where(sql`status = 'queued'`),
+    index("skill_imports_requester_idx").on(t.requestedBy, t.createdAt),
+  ],
 );
 
 export const sessionOperations = pgTable(

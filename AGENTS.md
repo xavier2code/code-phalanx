@@ -45,7 +45,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，国内云服务器上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
 13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
 14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
-15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
+15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi / skillImport 容器允许出网"。
 16. **DLP 规则只在 `runner/resources/extensions/dlp-rules.ts` 改**（纯 RegExp，不 import 任何 Node/浏览器 API）。守卫（写入拦截 / 工具输出脱敏）、worker（markitdown 材料脱敏后落盘，命中存 `materials.dlp_hits`）、api（提示词含高危密钥 → 400）三处共用这一份；worker / api 通过相对路径 import 它。`test:unit` 里的 `dlp.test.ts` 守住语义。
 17. **产物是"先写盘、后写库"**（发布 / 转换 / 上传都是）。中途崩溃会留下没有 DB 行的孤儿文件，只在 worker **启动时**盘点删除（`housekeeping.ts`，纯函数 `planOrphanArtifacts` 有单测）。`storage/uploads/` 是 api 写的，正可能有上传在落盘，必须保留 10 分钟宽限期；不要把它改成运行时的周期清理——会和正在进行的发布竞争。纯函数模块不要顶层 import `./db` / `./paths`（加载时就解析 `process.env`，单测会炸）。
 18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 **`prompt`** 回灌同一会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
@@ -57,6 +57,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 24. **手动 compact / reset 只能经 `session_operations` 队列在 worker 里执行**，API 不能直接碰工作区或会话 JSONL。与 runs 的互斥按 `claim.ts`：操作等待所有活跃 run；run 只排除 running 操作，不能被 queued 操作卡死。不要在两侧都排除 queued，否则会死锁。统计与操作 result 不存摘要原文；reset 后必须用 `get_session_stats` 返回的新 ID 更新项目。
 25. **提示词向导是纯函数并放 `@phalanx/shared/prompt-wizard`**，前端预览和最终填入共用 `buildGuidedPrompt`，不要在组件里另拼一套。项目自定义模板走 `prompt_templates`，内置模板不写库；模板只是填入创作区，不得自动发起生成。
 26. **技能只走 `--skill` 整目录加载，不要把 SKILL.md 拷进 `.pi-run/agent/`**。通用生成与验收规则只在 `APPEND_SYSTEM.md`，不再内置 `build-site` skill；`build-site` 是允许上传的普通名称。平台与项目技能的 frontmatter / 多文件路径校验只在 `@phalanx/shared/skills`，上传复用同一管线；worker 每轮分别重建 `/workspace/platform-skills` 与 `/workspace/skills`。`executor.ts`、`session.ts` 的参数顺序固定为平台 → 项目，重名先加载者胜；目录必须在受保护的 `.pi-run/` 外且不在可写的 `site/` 内。探测技能时系统消息的 `sections.skills` 与 content 要一起看。
+27. **仓库技能导入只能经 `skill_imports` 队列在 worker 的一次性容器中执行**，不得在 API / 宿主机直接 npx。CLI 固定 `skills@1.12.2` 并用 programmatic API；第一版只接受公开 GitHub，禁止 SSH / 本地路径 / 凭据 URL。CLI 输出只是候选与临时文件，写库前必须调用 Fastify 无关的 `skill-validation.ts` 完整校验，保存 commit / source path / CLI 版本并清理临时目录。新增出网用途只能加 `skillImport`，不要给其他断网容器开口。
 
 ## 代码约定
 

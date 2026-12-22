@@ -6,6 +6,7 @@ import {
   inspectSkillEntryPath,
   isValidSkillName,
   normalizeSkillBundle,
+  normalizeSkillSource,
   parseSkillManifest,
 } from "@phalanx/shared";
 
@@ -20,6 +21,14 @@ function fail(content: string, pattern: RegExp) {
   assert.equal(result.ok, false, `应当解析失败：${JSON.stringify(result)}`);
   assert.match((result as { ok: false; error: string }).error, pattern);
 }
+
+// 仓库导入来源：仅公开 GitHub / owner/repo，拒绝本地、SSH、userinfo 与查询凭据
+assert.equal(normalizeSkillSource("vercel-labs/skills"), "https://github.com/vercel-labs/skills");
+assert.equal(normalizeSkillSource("https://github.com/vercel-labs/skills/tree/main/skills/find-skills"), "https://github.com/vercel-labs/skills/tree/main/skills/find-skills");
+for (const bad of ["file:///tmp/a", "git@github.com:a/b.git", "https://github.com/a/b?token=x", "https://user:pass@github.com/a/b", "https://evil.example/a/b"]) {
+  assert.equal(normalizeSkillSource(bad), null, bad);
+}
+console.log("✓ 仓库来源规范化且拒绝非公开 / 带凭据输入");
 
 // 基本格式（标准 SKILL.md frontmatter）
 const basic = ok(

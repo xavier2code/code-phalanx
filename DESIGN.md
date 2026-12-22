@@ -327,6 +327,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台并发设置在管理二级导航的独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示；不再占用一级菜单，也不放进用量统计。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
 - 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。

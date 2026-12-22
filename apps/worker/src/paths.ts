@@ -9,6 +9,8 @@ export const versionsDir = path.join(storageDir, "versions");
 export const runsStorageDir = path.join(storageDir, "runs");
 export const previewsDir = path.join(dataDir, "previews");
 export const workspacesDir = path.join(dataDir, "workspaces");
+export const skillImportsDir = path.join(dataDir, "skill-imports");
+export const skillImportJobDir = (id: string) => path.join(skillImportsDir, id);
 
 export const workspaceDir = (projectId: string) => path.join(workspacesDir, projectId);
 export const siteDir = (projectId: string) => path.join(workspaceDir(projectId), "site");

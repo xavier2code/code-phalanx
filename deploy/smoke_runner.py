@@ -12,6 +12,7 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
   4. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
   5. markitdown 一次性容器能跑
   6. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
+  7. 技能仓库导入：本地 fixture 在断网容器中完成发现与安装（不依赖真实 GitHub）
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -290,6 +291,31 @@ def main():
     check(os.path.isfile(os.path.join(ws, "site/src/App.tsx")), "source.zip 里的 src/App.tsx 解回来了")
     ok, err = build_one_shot(ws)
     check(ok, "解压后的源码能独立构建", err)
+
+    print("\n[7] 技能仓库导入：固定 CLI + 本地 fixture 断网发现与安装")
+    repo = os.path.join(ROOT, "repo-fixture")
+    fixture_skill = os.path.join(repo, "skills", "demo-skill")
+    os.makedirs(fixture_skill, exist_ok=True)
+    with open(os.path.join(fixture_skill, "SKILL.md"), "w") as f:
+        f.write("---\nname: demo-skill\ndescription: 本地仓库导入冒烟技能\n---\n\n读取参考文档后执行。\n")
+    job = os.path.join(ROOT, "import-job")
+    os.makedirs(job, exist_ok=True)
+    chown_to_runner(job)
+    base = ["docker", "run", "--rm", "--network", "none", *hardened("skillImport"),
+            "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{repo}:/source:ro", "-v", f"{job}:/workspace",
+            "-w", "/workspace", "-e", "DO_NOT_TRACK=1", "-e", "DISABLE_TELEMETRY=1", IMAGE,
+            "node", "/opt/skills-cli/import.mjs"]
+    r = run([*base, "discover", "/source"], 120)
+    check(r.returncode == 0, "skills resolveSource 在断网容器发现本地技能", (r.stdout + r.stderr)[-400:])
+    with open(os.path.join(job, "result.json")) as f:
+        discovered = json.load(f)
+    check(any(s.get("name") == "demo-skill" for s in discovered.get("skills", [])), "发现结果含 demo-skill", discovered)
+    r = run([*base, "install", "/source", "demo-skill"], 120)
+    check(r.returncode == 0, "installSkills universal copy 在断网容器成功", (r.stdout + r.stderr)[-400:])
+    check(os.path.isfile(os.path.join(job, ".agents", "skills", "demo-skill", "SKILL.md")), "安装目录含 SKILL.md")
+    with open(os.path.join(job, "result.json")) as f:
+        installed = json.load(f)
+    check(installed.get("name") == "demo-skill", "安装结果含选中技能名", installed)
 
     shutil.rmtree(ROOT, ignore_errors=True)
     print("\nALL PASSED" if failures == 0 else f"\n{failures} FAILED")
