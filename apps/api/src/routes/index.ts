@@ -3,6 +3,7 @@ import { adminRoutes } from "./admin";
 import { credentialRoutes } from "./credentials";
 import { materialRoutes } from "./materials";
 import { memberRoutes } from "./members";
+import { platformSkillRoutes } from "./platform-skills";
 import { projectRoutes } from "./projects";
 import { promptTemplateRoutes } from "./prompt-templates";
 import { shareRoutes } from "./shares";
@@ -23,6 +24,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(shareRoutes);
   await app.register(promptTemplateRoutes);
   await app.register(skillRoutes);
+  await app.register(platformSkillRoutes);
   await app.register(sessionRoutes);
   await app.register(adminRoutes);
 }

@@ -430,6 +430,38 @@ export const projectSkillFiles = pgTable(
   (t) => [uniqueIndex("project_skill_files_skill_path").on(t.skillId, t.path)],
 );
 
+// 平台级 skill（管理员维护，对所有项目生效）：worker 每轮写成 /workspace/platform-skills/<name>/，
+// pi 用 --skill 整目录加载（优先级：内置 > 平台 > 项目，重名时先加载者胜）
+export const platformSkills = pgTable(
+  "platform_skills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    content: text("content").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("platform_skills_name").on(t.name)],
+);
+
+// 平台技能的附带文件；SKILL.md 正文仍存 platform_skills.content
+export const platformSkillFiles = pgTable(
+  "platform_skill_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => platformSkills.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    data: bytea("data").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
 export const sessionOperations = pgTable(
   "session_operations",
   {

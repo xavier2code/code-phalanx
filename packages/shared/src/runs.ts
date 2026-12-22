@@ -64,6 +64,7 @@ export const LIMITS = {
   maxNameChars: 80,
   maxGoalChars: 500,
   maxSkillsPerProject: 10,
+  maxPlatformSkills: 20,
   maxSkillBytes: 64 * 1024,
   maxSkillFileBytes: 2 * 1024 * 1024,
   maxSkillBundleBytes: 5 * 1024 * 1024,
