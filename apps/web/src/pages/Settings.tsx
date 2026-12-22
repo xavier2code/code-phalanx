@@ -438,45 +438,48 @@ export default function Settings() {
               </>
             )}
 
-            <div className="space-y-1.5">
-              <Label htmlFor="apiKey">API Key</Label>
-              <Input
-                id="apiKey"
-                required
-                type="password"
-                autoComplete="off"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={preset?.keyHint || "粘贴你的 API Key"}
-              />
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label htmlFor="defaultModel">默认模型</Label>
+              {availableModels.length > 0 ? (
+                <Select value={defaultModel} onValueChange={setDefaultModel}>
+                  <SelectTrigger id="defaultModel" className="w-full">
+                    <SelectValue placeholder="选择模型" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {availableModels.map((m) => (
+                      <SelectItem key={m} value={m}>
+                        {m}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  id="defaultModel"
+                  required
+                  value={defaultModel}
+                  onChange={(e) => setDefaultModel(e.target.value)}
+                  placeholder="自定义端点可手动填写模型 ID"
+                />
+              )}
+              <p className="text-xs text-muted-foreground">
+                内置供应商可直接从目录选择；填写 API Key 后可在下方在线刷新完整列表
+              </p>
             </div>
 
             <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="defaultModel">默认模型</Label>
+              <Label htmlFor="apiKey">API Key</Label>
               <div className="flex flex-wrap gap-2">
                 <div className="min-w-0 flex-1">
-                  {availableModels.length > 0 ? (
-                    <Select value={defaultModel} onValueChange={setDefaultModel}>
-                      <SelectTrigger id="defaultModel" className="w-full">
-                        <SelectValue placeholder="选择模型" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {availableModels.map((m) => (
-                          <SelectItem key={m} value={m}>
-                            {m}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : (
-                    <Input
-                      id="defaultModel"
-                      required
-                      value={defaultModel}
-                      onChange={(e) => setDefaultModel(e.target.value)}
-                      placeholder="自定义端点可手动填写模型 ID"
-                    />
-                  )}
+                  <Input
+                    id="apiKey"
+                    required
+                    type="password"
+                    autoComplete="off"
+                    value={apiKey}
+                    onChange={(e) => setApiKey(e.target.value)}
+                    placeholder={preset?.keyHint || "粘贴你的 API Key"}
+                  />
                 </div>
                 <Button
                   type="button"
@@ -489,15 +492,12 @@ export default function Settings() {
                   }
                 >
                   {fetchModels.isPending ? <Loader2 className="animate-spin" /> : <PlugZap />}
-                  {fetchModels.isPending ? "获取中…" : "获取模型列表"}
+                  {fetchModels.isPending ? "获取中…" : "在线更新模型列表"}
                 </Button>
               </div>
               {modelsWarning && (
                 <p className="text-xs break-words text-amber-600">{modelsWarning}</p>
               )}
-              <p className="text-xs text-muted-foreground">
-                优先从供应商在线获取全部可用模型；失败时使用内置目录
-              </p>
             </div>
 
             {showAdvanced && (
