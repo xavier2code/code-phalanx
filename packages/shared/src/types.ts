@@ -10,9 +10,15 @@ export interface ToolActivityPayload {
   label: string;
   state: "start" | "end";
   isError?: boolean;
+  /** 关键参数的单行摘要（已截断、已脱敏），如 bash 命令、文件路径、搜索模式 */
+  detail?: string;
 }
 
 export interface TextDeltaPayload {
+  delta: string;
+}
+
+export interface ThinkingDeltaPayload {
   delta: string;
 }
 

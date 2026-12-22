@@ -4,12 +4,13 @@
  *
  *   pnpm --filter @phalanx/worker test:it
  *
- * 覆盖四件事：
+ * 覆盖五件事：
  *   A. happy   —— 守卫在真实工具管线里拦截 / 放行 / 脱敏，事件归一化正确，agent_settled 正常
  *   B. error   —— provider 返回 stopReason=error 时 agent_settled 仍是 aborted=false，
  *                 normalizer 必须记下 lastStopReason="error"（executor 据此落 agent_error，而不是发布空模板）
  *   C. pi 早退 —— PiRpc.prompt 快速以 code=pi_exited 拒绝，进程不崩，不等超时
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
+ *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -94,7 +95,7 @@ interface Harness {
 
 function startPi(
   ws: string,
-  opts: { sessionId: string; scenario: "happy" | "error" | "compact"; extraArgs?: string[] },
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream"; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
   const child = spawn(
@@ -360,6 +361,58 @@ async function scenarioCompaction(): Promise<void> {
   }
 }
 
+async function scenarioStreaming(): Promise<void> {
+  console.log("\n[E] stream：思考过程与工具关键参数进入事件流");
+  const ws = await mkWorkspace("stream", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+  });
+  const h = startPi(ws, { sessionId: "it-stream", scenario: "stream" });
+  try {
+    const res = await h.rpc.prompt("做一个演示站");
+    check(res.success === true, "prompt 被 pi 受理", res);
+
+    const outcome = await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    check(outcome.aborted === false, "agent_settled aborted=false");
+    check(h.normalizer.lastStopReason === "stop", "最后一条 assistant stopReason=stop", h.normalizer.lastStopReason);
+
+    const thinking = h.events
+      .filter((e) => e.kind === "thinking_delta")
+      .map((e) => (e.payload as { delta?: string }).delta ?? "");
+    check(
+      thinking.join("") === "先读取产品资料，再决定页面结构。资料齐全，开始生成演示站。",
+      "thinking_delta 事件按序发出",
+      thinking,
+    );
+    const text = h.events
+      .filter((e) => e.kind === "text_delta")
+      .map((e) => (e.payload as { delta?: string }).delta ?? "")
+      .join("");
+    check(text === "演示站已生成。", "text_delta 不受影响", text);
+
+    const starts = h.events
+      .filter((e) => e.kind === "tool_activity")
+      .map((e) => e.payload as Record<string, unknown>)
+      .filter((p) => p.state === "start");
+    check(
+      starts.length === 1 && starts[0]?.tool === "read" && starts[0]?.detail === "inputs/01-doc.md",
+      "tool_activity 带截断后的关键参数 detail",
+      starts,
+    );
+  } finally {
+    await h.close();
+  }
+}
+
 async function scenarioEarlyExit(): Promise<void> {
   console.log("\n[C] pi 早退：快速失败，不崩进程，不等超时");
   const ws = await mkWorkspace("exit", { defaultProvider: "fake", defaultModel: "fake-1" });
@@ -387,6 +440,7 @@ await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
 await scenarioError();
 await scenarioCompaction();
+await scenarioStreaming();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

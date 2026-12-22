@@ -1,12 +1,22 @@
 import type pg from "pg";
-import type { CompactionPayload, RunEventKind, StagePayload } from "@phalanx/shared";
+import type {
+  CompactionPayload,
+  RunEventKind,
+  StagePayload,
+  TextDeltaPayload,
+  ThinkingDeltaPayload,
+  ToolActivityPayload,
+} from "@phalanx/shared";
+import { dlpRedact } from "../../../runner/resources/extensions/dlp-rules";
+
+type DeltaKind = "text_delta" | "thinking_delta";
 
 export class RunRecorder {
   private seq = 0;
-  /** text_delta 合并缓冲：高频 delta 在 100ms 窗口内合成一条事件，减少 run_events 行数 */
-  private textBuffer: string[] = [];
-  private textTimer: NodeJS.Timeout | null = null;
-  private textFlushChain: Promise<void> = Promise.resolve();
+  /** 高频增量合并缓冲：同一 kind 在 100ms 窗口内合成一条事件，减少 run_events 行数 */
+  private pendingDelta: { kind: DeltaKind; parts: string[] } | null = null;
+  private deltaTimer: NodeJS.Timeout | null = null;
+  private deltaFlushChain: Promise<void> = Promise.resolve();
 
   constructor(
     private pool: pg.Pool,
@@ -22,24 +32,28 @@ export class RunRecorder {
   }
 
   /**
-   * text_delta 在 100ms 窗口内合并（借鉴 Mobius CommitThrottle）；其他事件先来先 flush，
-   * 保证 run_events 的顺序与真实发生顺序一致。
+   * text_delta / thinking_delta 在 100ms 窗口内按 kind 合并（借鉴 Mobius CommitThrottle）；
+   * 切换 kind 或遇到其他事件时先 flush，保证 run_events 的顺序与真实发生顺序一致。
    */
   async append(kind: RunEventKind, payload: Record<string, unknown>): Promise<void> {
-    if (kind === "text_delta") {
+    if (kind === "text_delta" || kind === "thinking_delta") {
       const delta = (payload as { delta?: unknown }).delta;
       if (typeof delta === "string" && delta.length > 0) {
-        this.textBuffer.push(delta);
-        if (!this.textTimer) {
-          this.textTimer = setTimeout(() => {
-            this.textTimer = null;
-            void this.flushText().catch((err) => console.error("[worker] text_delta flush failed:", err));
+        if (this.pendingDelta && this.pendingDelta.kind !== kind) {
+          await this.flushDelta();
+        }
+        const pending = this.pendingDelta ?? (this.pendingDelta = { kind, parts: [] });
+        pending.parts.push(delta);
+        if (!this.deltaTimer) {
+          this.deltaTimer = setTimeout(() => {
+            this.deltaTimer = null;
+            void this.flushDelta().catch((err) => console.error(`[worker] ${kind} flush failed:`, err));
           }, 100);
         }
       }
       return;
     }
-    await this.flushText();
+    await this.flushDelta();
     this.seq += 1;
     await this.pool.query(
       "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
@@ -47,18 +61,24 @@ export class RunRecorder {
     );
   }
 
-  private async flushText(): Promise<void> {
-    this.textFlushChain = this.textFlushChain.then(async () => {
-      if (this.textBuffer.length === 0) return;
-      const delta = this.textBuffer.join("");
-      this.textBuffer = [];
-      this.seq += 1;
-      await this.pool.query(
-        "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
-        [this.runId, this.seq, "text_delta", JSON.stringify({ delta })],
-      );
-    });
-    await this.textFlushChain;
+  private async flushDelta(): Promise<void> {
+    if (this.deltaTimer) {
+      clearTimeout(this.deltaTimer);
+      this.deltaTimer = null;
+    }
+    const pending = this.pendingDelta;
+    this.pendingDelta = null;
+    if (pending && pending.parts.length > 0) {
+      const delta = pending.parts.join("");
+      this.deltaFlushChain = this.deltaFlushChain.then(async () => {
+        this.seq += 1;
+        await this.pool.query(
+          "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
+          [this.runId, this.seq, pending.kind, JSON.stringify({ delta })],
+        );
+      });
+    }
+    await this.deltaFlushChain;
   }
 }
 
@@ -93,6 +113,46 @@ const TOOL_LABELS: Record<string, string> = {
 
 function describeTool(tool: string): string {
   return TOOL_LABELS[tool] ?? `调用工具 ${tool}`;
+}
+
+const TOOL_DETAIL_LIMIT = 160;
+
+function strField(args: Record<string, unknown>, key: string): string {
+  const value = args[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+/** 只挑关键参数，write 的正文等大字段不进事件流 */
+function rawToolDetail(tool: string, args: unknown): string | undefined {
+  if (!args || typeof args !== "object") return undefined;
+  const a = args as Record<string, unknown>;
+  switch (tool) {
+    case "bash":
+      return strField(a, "command") || undefined;
+    case "read":
+    case "write":
+    case "edit":
+    case "ls":
+      return strField(a, "path") || undefined;
+    case "grep":
+    case "find": {
+      const parts = [strField(a, "pattern"), strField(a, "path")].filter(Boolean);
+      return parts.length > 0 ? parts.join(" · ") : undefined;
+    }
+    default: {
+      const json = JSON.stringify(a);
+      return json && json !== "{}" ? json : undefined;
+    }
+  }
+}
+
+/** 关键参数的单行摘要：折空白 → DLP 脱敏 → 截断（先脱敏再截断，避免把密钥形态截成半截） */
+function describeToolDetail(tool: string, args: unknown): string | undefined {
+  const raw = rawToolDetail(tool, args);
+  if (!raw) return undefined;
+  const text = dlpRedact(raw.replace(/\s+/g, " ").trim()).text;
+  if (!text) return undefined;
+  return text.length > TOOL_DETAIL_LIMIT ? `${text.slice(0, TOOL_DETAIL_LIMIT - 1).trimEnd()}…` : text;
 }
 
 function deriveStage(tool: string, args: unknown): StageKey | null {
@@ -162,19 +222,24 @@ export class PiEventNormalizer {
     switch (record.type) {
       case "message_update": {
         const ev = record.assistantMessageEvent;
-        if (ev?.type === "text_delta" && typeof ev.delta === "string" && ev.delta.length > 0) {
-          await this.recorder.append("text_delta", { delta: ev.delta });
+        if (typeof ev?.delta !== "string" || ev.delta.length === 0) break;
+        if (ev.type === "text_delta") {
+          await this.recorder.append("text_delta", { delta: ev.delta } satisfies TextDeltaPayload);
+        } else if (ev.type === "thinking_delta") {
+          await this.recorder.append("thinking_delta", { delta: ev.delta } satisfies ThinkingDeltaPayload);
         }
         break;
       }
       case "tool_execution_start": {
         this.usage.toolCallCount += 1;
         const tool = String(record.toolName ?? "tool");
+        const detail = describeToolDetail(tool, record.args);
         await this.recorder.append("tool_activity", {
           tool,
           label: describeTool(tool),
           state: "start",
-        });
+          ...(detail ? { detail } : {}),
+        } satisfies ToolActivityPayload);
         const stage = deriveStage(tool, record.args);
         if (stage && stage !== this.currentStage) {
           this.currentStage = stage;

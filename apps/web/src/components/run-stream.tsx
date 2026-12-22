@@ -1,5 +1,5 @@
 import { isTerminalRunStatus } from "@phalanx/shared";
-import { ArrowDown, TriangleAlert } from "lucide-react";
+import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -10,9 +10,16 @@ import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { RUN_STEPS, runProgress, runStatusMeta, runStatusStep } from "@/lib/status";
 import type { Run } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 const TEXT_LIMIT = 20000;
+const THINKING_LIMIT = 20000;
 const ACTIVITY_LIMIT = 5;
+
+interface ActivityItem {
+  label: string;
+  detail?: string;
+}
 
 const COMPACTION_START_LABELS: Record<string, string> = {
   threshold: "对话上下文较长，正在压缩历史记录…",
@@ -62,8 +69,12 @@ export function RunStream({ run, onDone }: RunStreamProps) {
   const [status, setStatus] = useState(run.status);
   const [stage, setStage] = useState<{ stage: string; label: string } | null>(null);
   const [compaction, setCompaction] = useState<string | null>(null);
-  const [activity, setActivity] = useState<string[]>([]);
+  const [activity, setActivity] = useState<ActivityItem[]>([]);
   const [text, setText] = useState("");
+  const [thinking, setThinking] = useState("");
+  const [thinkingActive, setThinkingActive] = useState(false);
+  const [thinkingOpen, setThinkingOpen] = useState(false);
+  const [thinkingStick, setThinkingStick] = useState(true);
   const [reachedStep, setReachedStep] = useState(() => runStatusStep(run.status) ?? 0);
   const [error, setError] = useState<{ code?: string; message: string } | null>(() =>
     isTerminalRunStatus(run.status) && run.errorMessage
@@ -105,6 +116,43 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       }, 80);
     };
 
+    // 思考过程与正文分开累积：同样约 80ms 批量刷新，原文不解析 Markdown
+    let thinkingBuf = "";
+    let thinkingTimer: number | undefined;
+    let thinkingActiveRef = false;
+    const flushThinking = () => {
+      if (thinkingTimer !== undefined) {
+        window.clearTimeout(thinkingTimer);
+        thinkingTimer = undefined;
+      }
+      setThinking(thinkingBuf);
+    };
+    const appendThinking = (delta: string) => {
+      thinkingBuf = (thinkingBuf + delta).slice(-THINKING_LIMIT);
+      if (thinkingTimer !== undefined) return;
+      thinkingTimer = window.setTimeout(() => {
+        thinkingTimer = undefined;
+        setThinking(thinkingBuf);
+      }, 80);
+    };
+    const startThinking = () => {
+      if (thinkingActiveRef) return;
+      thinkingActiveRef = true;
+      setThinkingActive(true);
+      setThinkingOpen(true);
+      setThinkingStick(true);
+    };
+    const stopThinking = () => {
+      if (thinkingTimer !== undefined) flushThinking();
+      if (!thinkingActiveRef) return;
+      thinkingActiveRef = false;
+      setThinkingActive(false);
+      setThinkingOpen(false);
+    };
+    const pushActivity = (item: ActivityItem) => {
+      setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), item]);
+    };
+
     es.addEventListener("status", (e) => {
       const d = parse(e);
       if (!d.status) return;
@@ -116,26 +164,42 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       const d = parse(e);
       setStage({ stage: d.stage, label: d.label });
     });
+    es.addEventListener("thinking_delta", (e) => {
+      const d = parse(e);
+      if (typeof d.delta === "string" && d.delta) {
+        startThinking();
+        appendThinking(d.delta);
+      }
+    });
     es.addEventListener("text_delta", (e) => {
       const d = parse(e);
-      if (typeof d.delta === "string") appendText(d.delta);
+      if (typeof d.delta === "string") {
+        stopThinking();
+        appendText(d.delta);
+      }
     });
     es.addEventListener("tool_activity", (e) => {
       const d = parse(e);
+      // 出现工具动作说明本轮思考已结束；思考中如果同时出现工具动作，先收起再记录
+      stopThinking();
       if (d.state === "start") {
-        setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
+        pushActivity({
+          label: typeof d.label === "string" ? d.label : "执行操作",
+          detail: typeof d.detail === "string" && d.detail ? d.detail : undefined,
+        });
       } else if (d.isError) {
-        setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), d.label]);
+        pushActivity({ label: typeof d.label === "string" ? d.label : "上一步失败" });
       }
     });
     es.addEventListener("compaction", (e) => {
       const d = parse(e);
       if (d.state === "start") {
+        stopThinking();
         setCompaction(typeof d.reason === "string" ? d.reason : "");
       } else if (d.state === "end") {
         setCompaction(null);
         const label = compactionEndLabel(d);
-        if (label) setActivity((a) => [...a.slice(-(ACTIVITY_LIMIT - 1)), label]);
+        if (label) pushActivity({ label });
       }
     });
     es.addEventListener("error", (e) => {
@@ -151,6 +215,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     });
     es.addEventListener("done", (e) => {
       const d = parse(e);
+      stopThinking();
       flushText();
       setStatus(d.status);
       es.close();
@@ -164,6 +229,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     };
     return () => {
       if (flushTimer !== undefined) window.clearTimeout(flushTimer);
+      if (thinkingTimer !== undefined) window.clearTimeout(thinkingTimer);
       es.close();
     };
   }, [run.id]);
@@ -234,6 +300,18 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     setStickToBottom(true);
   };
 
+  const thinkingRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = thinkingRef.current;
+    if (el && thinkingActive && thinkingStick) el.scrollTop = el.scrollHeight;
+  }, [thinking, thinkingActive, thinkingStick, thinkingOpen]);
+
+  const handleThinkingScroll = () => {
+    const el = thinkingRef.current;
+    if (!el) return;
+    setThinkingStick(el.scrollHeight - el.scrollTop - el.clientHeight <= 24);
+  };
+
   const st = runStatusMeta(status);
   const progress = runProgress(status, reachedStep);
 
@@ -273,10 +351,55 @@ export function RunStream({ run, onDone }: RunStreamProps) {
 
       {activity.length > 0 && (
         <ul className="space-y-1 text-xs text-muted-foreground" aria-label="正在进行的操作">
-          {activity.map((label, i) => (
-            <li key={`${i}-${label}`}>· {label}</li>
+          {activity.map((item, i) => (
+            <li key={`${i}-${item.label}`} className="flex min-w-0 items-baseline gap-1.5">
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">{item.label}</span>
+              {item.detail && (
+                <code
+                  className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/80"
+                  title={item.detail}
+                >
+                  {item.detail}
+                </code>
+              )}
+            </li>
           ))}
         </ul>
+      )}
+
+      {thinking && (
+        <div className="rounded-lg border border-border/70 bg-muted/40">
+          <button
+            type="button"
+            onClick={() => setThinkingOpen((open) => !open)}
+            aria-expanded={thinkingOpen}
+            className="flex w-full items-center gap-1.5 rounded-lg px-3 py-2 text-left text-xs text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            {thinkingActive ? (
+              <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
+            ) : (
+              <Brain className="size-3.5 shrink-0" aria-hidden="true" />
+            )}
+            <span>{thinkingActive ? "思考中…" : `思考过程（${thinking.length} 字）`}</span>
+            <ChevronDown
+              className={cn(
+                "ml-auto size-3.5 shrink-0 transition-transform",
+                thinkingOpen && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
+          </button>
+          {thinkingOpen && (
+            <div
+              ref={thinkingRef}
+              onScroll={handleThinkingScroll}
+              className="max-h-48 overflow-y-auto border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground"
+            >
+              {thinking}
+            </div>
+          )}
+        </div>
       )}
 
       {text && (

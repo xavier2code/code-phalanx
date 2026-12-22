@@ -33,6 +33,7 @@ export const RUN_EVENT_KINDS = [
   "status",
   "stage",
   "text_delta",
+  "thinking_delta",
   "tool_activity",
   "compaction",
   "error",

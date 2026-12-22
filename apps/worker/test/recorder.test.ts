@@ -1,5 +1,6 @@
 /**
- * RunRecorder 的 text_delta 合并测试：100ms 窗口内合成一条，非文本事件先 flush 保序。
+ * RunRecorder 的增量合并测试：text_delta / thinking_delta 在 100ms 窗口内各自合成一条，
+ * 切换 kind 或遇到其他事件时先 flush 保序。
  *
  *   pnpm --filter @phalanx/worker test:unit
  */
@@ -76,6 +77,30 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0]!.payload.delta, "只有文字");
   console.log("✓ 空 delta 被忽略");
+}
+
+// thinking_delta 独立合并；text / thinking 切换时先 flush 前一种，与非增量事件交错也保序
+{
+  const { pool, inserted } = fakePool();
+  const rec = new RunRecorder(pool, "run-4");
+  await rec.init();
+  await rec.append("thinking_delta", { delta: "先想" });
+  await rec.append("thinking_delta", { delta: "一想" });
+  await rec.append("text_delta", { delta: "答" });
+  await rec.append("text_delta", { delta: "案" });
+  await rec.append("tool_activity", { tool: "read", label: "读取文件", state: "start", detail: "a.md" });
+  await rec.append("thinking_delta", { delta: "再想" });
+  await sleep(180);
+  assert.deepEqual(
+    inserted.map((e) => [e.seq, e.kind, e.payload.delta ?? e.payload.label]),
+    [
+      [1, "thinking_delta", "先想一想"],
+      [2, "text_delta", "答案"],
+      [3, "tool_activity", "读取文件"],
+      [4, "thinking_delta", "再想"],
+    ],
+  );
+  console.log("✓ thinking_delta 独立合并；text / thinking 切换与非增量事件保持顺序");
 }
 
 console.log("ALL PASSED");

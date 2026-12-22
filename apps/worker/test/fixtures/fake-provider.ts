@@ -2,7 +2,7 @@
  * 测试用假模型 provider：不联网、零 token，按脚本返回带工具调用的 assistant 消息。
  *
  * 用法：pi --mode rpc --provider fake --model fake-1 -e ./fake-provider.ts
- * 场景由环境变量 FAKE_SCENARIO 选择（happy | error | compact），默认 happy。
+ * 场景由环境变量 FAKE_SCENARIO 选择（happy | error | compact | stream），默认 happy。
  * 只在 worker 的集成测试里用，不进 runner 镜像。
  */
 import {
@@ -21,6 +21,8 @@ interface ScriptedCall {
 }
 
 interface ScriptedTurn {
+  /** 本轮在工具调用之前的思考过程（thinking_delta 流式输出） */
+  thinking?: string;
   calls?: ScriptedCall[];
   text?: string;
   stopReason: "stop" | "toolUse" | "error";
@@ -36,6 +38,7 @@ interface ScriptedTurn {
  * compact：第一轮 usage 逼近模型窗口（200k − reserveTokens 16384），
  *   工具结果追加后触发 pi 自动压缩（reason=threshold）；摘要调用占脚本第二步，
  *   压缩完成后继续最终回复（第三步）。
+ * stream：两轮都带思考过程，第一轮读材料后调用工具，第二轮输出思考与正文（验证流式事件归一化）。
  */
 const SCENARIOS: Record<string, ScriptedTurn[]> = {
   happy: [
@@ -64,6 +67,18 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
     },
     { text: "历史对话摘要：已读取产品资料。", stopReason: "stop" },
     { text: "演示站已生成。", stopReason: "stop" },
+  ],
+  stream: [
+    {
+      thinking: "先读取产品资料，再决定页面结构。",
+      calls: [{ name: "read", args: { path: "inputs/01-doc.md" } }],
+      stopReason: "toolUse",
+    },
+    {
+      thinking: "资料齐全，开始生成演示站。",
+      text: "演示站已生成。",
+      stopReason: "stop",
+    },
   ],
 };
 
@@ -95,7 +110,7 @@ export default function fakeProvider(pi: ExtensionAPI): void {
         api: API,
         provider: PROVIDER,
         baseUrl: "http://fake.local",
-        reasoning: false,
+        reasoning: true,
         input: ["text"],
         contextWindow: 200_000,
         maxTokens: 8192,
@@ -135,6 +150,29 @@ export default function fakeProvider(pi: ExtensionAPI): void {
       stream.push({ type: "start", partial: snap([...content], "pending") });
 
       let index = 0;
+      if (step.thinking !== undefined) {
+        const block = { type: "thinking" as const, thinking: "" };
+        content.push(block);
+        stream.push({ type: "thinking_start", contentIndex: index, partial: snap([...content], "pending") });
+        if (step.thinking) {
+          content[index] = { ...block, thinking: step.thinking };
+          stream.push({
+            type: "thinking_delta",
+            contentIndex: index,
+            delta: step.thinking,
+            partial: snap([...content], "pending"),
+          });
+        }
+        content[index] = { ...block, thinking: step.thinking };
+        stream.push({
+          type: "thinking_end",
+          contentIndex: index,
+          content: step.thinking,
+          partial: snap([...content], "pending"),
+        });
+        index += 1;
+      }
+
       for (const call of step.calls ?? []) {
         const block = { type: "toolCall" as const, id: `call_${turn}_${index}`, name: call.name, arguments: {} as Record<string, unknown> };
         content.push(block);
