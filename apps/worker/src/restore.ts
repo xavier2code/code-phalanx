@@ -89,8 +89,25 @@ export async function restoreSiteFromVersion(run: RunRow): Promise<{
       [published.versionId, run.restoreFromVersionId],
     );
     await pool.query(
-      "UPDATE projects SET agent_session_id = $2, updated_at = now() WHERE id = $1",
-      [run.projectId, newSessionId],
+      `UPDATE projects
+          SET agent_session_id = $2, session_stats = $3::jsonb,
+              session_stats_updated_at = now(), updated_at = now()
+        WHERE id = $1`,
+      [
+        run.projectId,
+        newSessionId,
+        JSON.stringify({
+          sessionId: newSessionId,
+          userMessages: 0,
+          assistantMessages: 0,
+          toolCalls: 0,
+          totalMessages: 0,
+          tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          cost: 0,
+          contextUsage: null,
+          resetFromRestore: true,
+        }),
+      ],
     );
     return { ...published, sourceVersionNo: source.version_no };
   } catch (err) {

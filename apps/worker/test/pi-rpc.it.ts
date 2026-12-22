@@ -4,13 +4,14 @@
  *
  *   pnpm --filter @phalanx/worker test:it
  *
- * 覆盖五件事：
+ * 覆盖六件事：
  *   A. happy   —— 守卫在真实工具管线里拦截 / 放行 / 脱敏，事件归一化正确，agent_settled 正常
  *   B. error   —— provider 返回 stopReason=error 时 agent_settled 仍是 aborted=false，
  *                 normalizer 必须记下 lastStopReason="error"（executor 据此落 agent_error，而不是发布空模板）
  *   C. pi 早退 —— PiRpc.prompt 快速以 code=pi_exited 拒绝，进程不崩，不等超时
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
+ *   F. session —— get_session_stats、手动 compact、new_session 返回新会话 ID 且消息归零
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -451,12 +452,67 @@ async function scenarioEarlyExit(): Promise<void> {
   }
 }
 
+async function scenarioSessionManagement(): Promise<void> {
+  console.log("\n[F] 会话管理：get_session_stats / 手动 compact / new_session");
+  const ws = await mkWorkspace("session-management", {
+    defaultProvider: "fake",
+    defaultModel: "fake-1",
+    defaultProjectTrust: "never",
+    enableAnalytics: false,
+    quietStartup: true,
+    retry: { enabled: false },
+    compaction: { keepRecentTokens: 1 },
+  });
+  const originalSessionId = crypto.randomUUID();
+  const h = startPi(ws, { sessionId: originalSessionId, scenario: "happy" });
+  try {
+    await h.rpc.prompt("做一个演示站");
+    await Promise.race([
+      h.settled,
+      h.rpc.closed.then(() => {
+        throw new Error(`pi 提前退出\n${h.stderr()}`);
+      }),
+    ]);
+    const statsResponse = await h.rpc.getSessionStats();
+    check(statsResponse.success === true, "get_session_stats 成功", statsResponse);
+    const stats = statsResponse.data as Record<string, any>;
+    check(stats.sessionId === originalSessionId, "统计对应当前项目会话", stats.sessionId);
+    check(Number(stats.totalMessages) > 0, "统计包含消息数", stats.totalMessages);
+    const context = stats.contextUsage as Record<string, unknown> | undefined;
+    check(context?.contextWindow === 200000, "统计包含模型上下文窗口", context);
+
+    const compact = await h.rpc.compact("保留页面结构与关键需求");
+    check(compact.success === true, "手动 compact 成功", compact.error ?? compact.data);
+    const compactData = compact.data as Record<string, unknown>;
+    check(
+      Number.isFinite(Number(compactData.tokensBefore)) && Number.isFinite(Number(compactData.estimatedTokensAfter)),
+      "compact 返回前后 token 规模（短会话估算值可能反而变大，不能假设一定下降）",
+      compactData,
+    );
+
+    const fresh = await h.rpc.newSession();
+    check(fresh.success === true, "new_session 成功", fresh.error ?? fresh.data);
+    const freshStatsResponse = await h.rpc.getSessionStats();
+    const freshStats = freshStatsResponse.data as Record<string, any>;
+    check(freshStatsResponse.success === true, "重置后能读取统计", freshStatsResponse);
+    check(
+      typeof freshStats.sessionId === "string" && freshStats.sessionId !== originalSessionId,
+      "new_session 返回不同的新会话 ID（worker 据此更新 projects.agent_session_id）",
+      { before: originalSessionId, after: freshStats.sessionId },
+    );
+    check(Number(freshStats.totalMessages) === 0, "新会话消息数归零", freshStats.totalMessages);
+  } finally {
+    await h.close();
+  }
+}
+
 await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
 await scenarioError();
 await scenarioCompaction();
 await scenarioStreaming();
+await scenarioSessionManagement();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

@@ -11,6 +11,7 @@ const execFileAsync = promisify(execFile);
 
 export interface RestartCleanup {
   staleRuns: number;
+  staleOperations: number;
   staleMaterials: number;
   agentDirs: number;
   containers: number;
@@ -27,11 +28,21 @@ export interface RestartCleanup {
  */
 export async function cleanupAfterRestart(): Promise<RestartCleanup> {
   const staleRuns = await resetStaleRuns();
+  const staleOperations = await resetStaleSessionOperations();
   const staleMaterials = await resetStaleMaterials();
   const agentDirs = await removeStaleAgentDirs();
   const containers = await removeStaleContainers();
   const artifacts = await cleanupOrphanArtifacts();
-  return { staleRuns, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
+  return { staleRuns, staleOperations, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
+}
+
+async function resetStaleSessionOperations(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE session_operations
+        SET status = 'failed', error = 'worker 重启导致会话操作中断', finished_at = now(), updated_at = now()
+      WHERE status IN ('queued', 'running')`,
+  );
+  return rowCount ?? 0;
 }
 
 export async function resetStaleRuns(): Promise<number> {
@@ -98,6 +109,52 @@ async function removeStaleContainers(): Promise<number> {
   }
 }
 
+export interface SessionOperationRow {
+  id: string;
+  projectId: string;
+  userId: string;
+  kind: "compact" | "reset";
+  credentialId: string | null;
+  provider: string | null;
+  model: string | null;
+  thinkingLevel: string | null;
+  customInstructions: string | null;
+}
+
+/** 会话操作只在项目没有活跃 run 时抢占；run 抢占侧也会反向排除活跃操作 */
+export async function claimNextSessionOperation(): Promise<SessionOperationRow | null> {
+  const { rows } = await pool.query(
+    `UPDATE session_operations
+        SET status = 'running', started_at = now(), updated_at = now()
+      WHERE id = (
+        SELECT o.id FROM session_operations o
+         WHERE o.status = 'queued'
+           AND NOT EXISTS (
+             SELECT 1 FROM runs r
+              WHERE r.project_id = o.project_id
+                AND r.status IN ('queued', 'preparing', 'running', 'publishing')
+           )
+         ORDER BY o.created_at
+         FOR UPDATE SKIP LOCKED LIMIT 1
+       ) AND status = 'queued'
+     RETURNING id, project_id, user_id, kind, credential_id, provider, model, thinking_level, custom_instructions`,
+  );
+  const row = rows[0];
+  return row
+    ? {
+        id: row.id,
+        projectId: row.project_id,
+        userId: row.user_id,
+        kind: row.kind,
+        credentialId: row.credential_id,
+        provider: row.provider,
+        model: row.model,
+        thinkingLevel: row.thinking_level,
+        customInstructions: row.custom_instructions,
+      }
+    : null;
+}
+
 export async function claimNextRun(workerId: string): Promise<RunRow | null> {
   const client = await pool.connect();
   try {
@@ -106,7 +163,12 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
       `UPDATE runs
           SET status = 'preparing', worker_id = $1, locked_at = now(), started_at = now(), updated_at = now()
         WHERE id = (
-          SELECT id FROM runs WHERE status = 'queued' ORDER BY created_at
+          SELECT id FROM runs WHERE status = 'queued'
+            AND NOT EXISTS (
+              SELECT 1 FROM session_operations o
+               WHERE o.project_id = runs.project_id AND o.status = 'running'
+            )
+          ORDER BY created_at
           FOR UPDATE SKIP LOCKED LIMIT 1
         ) AND status = 'queued'
         RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,

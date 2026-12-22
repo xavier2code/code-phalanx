@@ -9,6 +9,7 @@ import {
   invites,
   platformSettings,
   runs,
+  sessionOperations,
   sessions,
   users,
 } from "@phalanx/db/schema";
@@ -271,15 +272,26 @@ export async function adminRoutes(app: FastifyInstance) {
       .from(runs)
       .where(gte(runs.createdAt, from));
 
+    const [operationTotals] = await db
+      .select({
+        inputTokens: sql<number>`coalesce(sum(${sessionOperations.inputTokens}), 0)::bigint`,
+        outputTokens: sql<number>`coalesce(sum(${sessionOperations.outputTokens}), 0)::bigint`,
+        cacheReadTokens: sql<number>`coalesce(sum(${sessionOperations.cacheReadTokens}), 0)::bigint`,
+        cacheWriteTokens: sql<number>`coalesce(sum(${sessionOperations.cacheWriteTokens}), 0)::bigint`,
+        costUsd: sql<string>`coalesce(sum(${sessionOperations.costUsd}), 0)`,
+      })
+      .from(sessionOperations)
+      .where(gte(sessionOperations.createdAt, from));
+
     const succeeded = num(totals.succeeded);
     const failed = num(totals.failed);
     const canceled = num(totals.canceled);
     const timedOut = num(totals.timedOut);
     const finished = succeeded + failed + canceled + timedOut;
-    const inputTokens = num(totals.inputTokens);
-    const outputTokens = num(totals.outputTokens);
-    const cacheReadTokens = num(totals.cacheReadTokens);
-    const cacheWriteTokens = num(totals.cacheWriteTokens);
+    const inputTokens = num(totals.inputTokens) + num(operationTotals?.inputTokens);
+    const outputTokens = num(totals.outputTokens) + num(operationTotals?.outputTokens);
+    const cacheReadTokens = num(totals.cacheReadTokens) + num(operationTotals?.cacheReadTokens);
+    const cacheWriteTokens = num(totals.cacheWriteTokens) + num(operationTotals?.cacheWriteTokens);
 
     const summary = {
       runs: num(totals.runs),
@@ -295,7 +307,7 @@ export async function adminRoutes(app: FastifyInstance) {
       cacheReadTokens,
       cacheWriteTokens,
       totalTokens: inputTokens + outputTokens + cacheReadTokens + cacheWriteTokens,
-      costUsd: usd(totals.costUsd),
+      costUsd: usd(totals.costUsd) + usd(operationTotals?.costUsd),
       avgDurationMs:
         num(totals.durationCount) > 0
           ? Math.round(num(totals.durationTotal) / num(totals.durationCount))
@@ -346,6 +358,36 @@ export async function adminRoutes(app: FastifyInstance) {
       };
     });
 
+    const operationUserRows = await db
+      .select({
+        userId: sessionOperations.userId,
+        name: users.name,
+        email: users.email,
+        inputTokens: sql<number>`coalesce(sum(${sessionOperations.inputTokens}), 0)::bigint`,
+        outputTokens: sql<number>`coalesce(sum(${sessionOperations.outputTokens}), 0)::bigint`,
+        costUsd: sql<string>`coalesce(sum(${sessionOperations.costUsd}), 0)`,
+      })
+      .from(sessionOperations)
+      .leftJoin(users, eq(users.id, sessionOperations.userId))
+      .where(gte(sessionOperations.createdAt, from))
+      .groupBy(sessionOperations.userId, users.name, users.email);
+    for (const op of operationUserRows) {
+      const existing = byUser.find((r) => r.userId === op.userId);
+      if (existing) {
+        existing.inputTokens += num(op.inputTokens);
+        existing.outputTokens += num(op.outputTokens);
+        existing.costUsd += usd(op.costUsd);
+      } else {
+        byUser.push({
+          userId: op.userId, name: op.name ?? "", email: op.email ?? "",
+          runs: 0, succeeded: 0, failed: 0, canceled: 0, timedOut: 0, successRate: null,
+          inputTokens: num(op.inputTokens), outputTokens: num(op.outputTokens),
+          costUsd: usd(op.costUsd), lastRunAt: null,
+        });
+      }
+    }
+    byUser.sort((a, b) => b.costUsd - a.costUsd || b.runs - a.runs);
+
     const dayExpr = sql<string>`to_char(${runs.createdAt} at time zone 'Asia/Shanghai', 'YYYY-MM-DD')`;
     const dayRows = await db
       .select({
@@ -365,9 +407,22 @@ export async function adminRoutes(app: FastifyInstance) {
       .orderBy(asc(dayExpr));
 
     const dayMap = new Map(dayRows.map((r) => [r.day, r]));
+    const operationDayExpr = sql<string>`to_char(${sessionOperations.createdAt} at time zone 'Asia/Shanghai', 'YYYY-MM-DD')`;
+    const operationDayRows = await db
+      .select({
+        day: operationDayExpr,
+        inputTokens: sql<number>`coalesce(sum(${sessionOperations.inputTokens}), 0)::bigint`,
+        outputTokens: sql<number>`coalesce(sum(${sessionOperations.outputTokens}), 0)::bigint`,
+        costUsd: sql<string>`coalesce(sum(${sessionOperations.costUsd}), 0)`,
+      })
+      .from(sessionOperations)
+      .where(gte(sessionOperations.createdAt, from))
+      .groupBy(operationDayExpr);
+    const operationDayMap = new Map(operationDayRows.map((r) => [r.day, r]));
     const byDay = Array.from({ length: days }, (_, i) => {
       const date = cnDayKey(new Date(from.getTime() + i * DAY_MS));
       const r = dayMap.get(date);
+      const op = operationDayMap.get(date);
       return {
         date,
         runs: r ? num(r.runs) : 0,
@@ -375,9 +430,9 @@ export async function adminRoutes(app: FastifyInstance) {
         failed: r ? num(r.failed) : 0,
         canceled: r ? num(r.canceled) : 0,
         timedOut: r ? num(r.timedOut) : 0,
-        inputTokens: r ? num(r.inputTokens) : 0,
-        outputTokens: r ? num(r.outputTokens) : 0,
-        costUsd: r ? usd(r.costUsd) : 0,
+        inputTokens: (r ? num(r.inputTokens) : 0) + num(op?.inputTokens),
+        outputTokens: (r ? num(r.outputTokens) : 0) + num(op?.outputTokens),
+        costUsd: (r ? usd(r.costUsd) : 0) + usd(op?.costUsd),
       };
     });
 

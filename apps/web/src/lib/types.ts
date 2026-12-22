@@ -11,6 +11,42 @@ export interface Project {
   agentSessionId: string;
   currentVersionId: string | null;
   archivedAt: string | null;
+  sessionStats?: SessionStats | null;
+  sessionStatsUpdatedAt?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionStats {
+  sessionId: string | null;
+  userMessages: number;
+  assistantMessages: number;
+  toolCalls: number;
+  totalMessages: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+  cost: number;
+  contextUsage: { tokens: number | null; contextWindow: number | null; percent: number | null } | null;
+  lastCompaction?: { tokensBefore: number; estimatedTokensAfter: number };
+  contextEstimated?: boolean;
+}
+
+export interface SessionOperation {
+  id: string;
+  kind: "compact" | "reset";
+  status: "queued" | "running" | "succeeded" | "failed";
+  result?: { stats?: SessionStats } | null;
+  error: string | null;
+  costUsd: string;
+  createdAt: string;
+  finishedAt: string | null;
+}
+
+export interface PromptTemplate {
+  id: string;
+  projectId: string;
+  name: string;
+  prompt: string;
+  createdBy: string | null;
   createdAt: string;
   updatedAt: string;
 }

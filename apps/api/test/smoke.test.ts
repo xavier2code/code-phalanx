@@ -13,7 +13,10 @@ import { after, before, test } from "node:test";
 import type { LightMyRequestResponse } from "fastify";
 import { sql } from "drizzle-orm";
 import { runMigrations } from "@phalanx/db/migrate";
-import { projects, runs, versions } from "@phalanx/db/schema";
+import { projects, promptTemplates, providerCredentials, runs, sessionOperations, versions } from "@phalanx/db/schema";
+import { encryptSecret } from "@phalanx/shared/crypto";
+import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim";
+import { pool as workerPool } from "../../worker/src/db";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
 
@@ -29,6 +32,7 @@ before(async () => {
 after(async () => {
   await app.close();
   await pool.end();
+  await workerPool.end();
 });
 
 interface Session {
@@ -510,4 +514,147 @@ test("API smoke：分享链接与预览换证——密码 / 有效期 / 撤销 /
     method: "GET", url: "/api/preview/auth", headers: { cookie: protectedCookie, "x-original-uri": rootPath },
   });
   assert.equal(afterExpiry.statusCode, 401);
+});
+
+test("API smoke：项目提示词模板 CRUD、权限与重名约束", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const created = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`,
+    payload: { name: "零售方案", prompt: "基于材料制作连锁零售客户方案演示" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const template = (created.json() as { template: { id: string; name: string } }).template;
+
+  const duplicate = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`,
+    payload: { name: "零售方案", prompt: "另一个版本" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal((duplicate.json() as { error: string }).error, "template_name_exists");
+
+  const viewer = await newSession(app);
+  await db.insert(promptTemplates).values({ projectId, name: "第二个模板", prompt: "内容", createdBy: s.userId });
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerRead = await app.inject({ method: "GET", url: `/api/projects/${projectId}/prompt-templates`, headers: { cookie: viewer.cookie } });
+  assert.equal(viewerRead.statusCode, 200);
+  assert.equal((viewerRead.json() as { templates: unknown[] }).templates.length, 2);
+  const viewerWrite = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/prompt-templates`, payload: { name: "越权", prompt: "x" },
+    headers: { cookie: viewer.cookie, origin: APP },
+  });
+  assert.equal(viewerWrite.statusCode, 403);
+
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/prompt-templates/${template.id}`,
+    payload: { name: "零售方案 v2", prompt: "更新后的提示词" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/prompt-templates/${template.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(removed.statusCode, 200);
+});
+
+test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  // 没有默认 Key 时不能整理：压缩需要真实模型生成摘要
+  const noKey = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/compact`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(noKey.statusCode, 400);
+
+  await db.insert(providerCredentials).values({
+    userId: s.userId, provider: "custom", baseUrl: "https://models.invalid", apiKind: "openai-completions",
+    apiKeyEnc: encryptSecret("fake-session-key", "0".repeat(64)), keyLast4: "-key",
+    defaultModel: "session-test-model", isDefault: true,
+  });
+  const compact = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/compact`,
+    payload: { customInstructions: "保留页面结构" }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(compact.statusCode, 201, compact.body);
+  const operation = (compact.json() as { operation: { id: string; provider: string; model: string } }).operation;
+  assert.equal(operation.provider, "custom");
+  assert.equal(operation.model, "session-test-model");
+
+  const second = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/session/reset`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(second.statusCode, 409);
+  assert.equal((second.json() as { error: string }).error, "session_operation_active");
+
+  const generate = await app.inject({
+    method: "POST", url: `/api/projects/${projectId}/runs`, payload: { prompt: "会话操作期间不应生成" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(generate.statusCode, 409);
+  assert.equal((generate.json() as { error: string }).error, "session_operation_active");
+
+  const stats = { sessionId: crypto.randomUUID(), userMessages: 2, assistantMessages: 2, toolCalls: 3, totalMessages: 4,
+    tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, total: 120 }, cost: 0.01,
+    contextUsage: { tokens: 80, contextWindow: 128000, percent: 0.1 } };
+  await db.execute(sql`update projects set session_stats = ${JSON.stringify(stats)}::jsonb, session_stats_updated_at = now() where id = ${projectId}`);
+  const read = await app.inject({ method: "GET", url: `/api/projects/${projectId}/session`, headers: { cookie: s.cookie } });
+  assert.equal(read.statusCode, 200, read.body);
+  const body = read.json() as { session: { stats: { totalMessages: number }; operations: Array<{ id: string; status: string }> } };
+  assert.equal(body.session.stats.totalMessages, 4);
+  assert.equal(body.session.operations[0]?.id, operation.id);
+  assert.equal(body.session.operations[0]?.status, "queued");
+  // 不遗留 queued 操作，避免影响下一个全局 FIFO 队列契约用例
+  await db.execute(sql`update session_operations set status = 'succeeded', finished_at = now() where id = ${operation.id}`);
+});
+
+test("队列契约：生成与 session 操作同时排队不死锁，执行中严格互斥", async () => {
+  // claim 是全局 FIFO：先把其它冒烟用例故意留下的 queued 数据终结，隔离本用例
+  await db.execute(sql`update runs set status = 'canceled', finished_at = now() where status in ('queued', 'preparing', 'running', 'publishing')`);
+  await db.execute(sql`update session_operations set status = 'failed', finished_at = now() where status in ('queued', 'running')`);
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const firstRun = await insertRun(s, projectId, "先排队的生成", "queued");
+  const [op] = await db.insert(sessionOperations).values({ projectId, userId: s.userId, kind: "compact" }).returning({ id: sessionOperations.id });
+
+  // 会话操作等待已排队生成；生成不被 queued 操作反向卡住
+  assert.equal(await claimNextSessionOperation(), null);
+  const claimedRun = await claimNextRun("smoke-worker");
+  assert.equal(claimedRun?.id, firstRun);
+  assert.equal(await claimNextSessionOperation(), null, "生成执行中不能整理同一会话");
+
+  await db.execute(sql`update runs set status = 'succeeded', finished_at = now() where id = ${firstRun}`);
+  const claimedOp = await claimNextSessionOperation();
+  assert.equal(claimedOp?.id, op!.id);
+
+  const secondRun = await insertRun(s, projectId, "会话操作执行中的生成", "queued");
+  assert.equal(await claimNextRun("smoke-worker"), null, "session 操作执行中不能抢占同项目生成");
+  await db.execute(sql`update session_operations set status = 'succeeded', finished_at = now() where id = ${op!.id}`);
+  assert.equal((await claimNextRun("smoke-worker"))?.id, secondRun);
+  await db.execute(sql`update runs set status = 'succeeded', finished_at = now() where id = ${secondRun}`);
+});
+
+test("API smoke：手动会话整理的 token / 费用并入管理页用量统计", async () => {
+  const s = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+  const projectId = await createProject(app, s);
+  await db.insert(sessionOperations).values({
+    projectId, userId: s.userId, kind: "compact", status: "succeeded",
+    inputTokens: 1000, outputTokens: 200, cacheReadTokens: 30, cacheWriteTokens: 40,
+    costUsd: "0.250000", finishedAt: new Date(),
+  });
+  const res = await app.inject({ method: "GET", url: "/api/admin/usage?days=1", headers: { cookie: s.cookie } });
+  assert.equal(res.statusCode, 200, res.body);
+  const usage = res.json() as {
+    summary: { totalTokens: number; costUsd: number };
+    byUser: Array<{ userId: string; runs: number; inputTokens: number; outputTokens: number; costUsd: number }>;
+    byDay: Array<{ costUsd: number }>;
+  };
+  const row = usage.byUser.find((r) => r.userId === s.userId);
+  assert.equal(row?.runs, 0, "会话操作不计作生成次数");
+  assert.equal(row?.inputTokens, 1000);
+  assert.equal(row?.outputTokens, 200);
+  assert.equal(row?.costUsd, 0.25);
+  assert.ok(usage.summary.totalTokens >= 1270);
+  assert.ok(usage.summary.costUsd >= 0.25);
+  assert.ok(usage.byDay.some((d) => d.costUsd >= 0.25));
 });

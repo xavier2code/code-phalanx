@@ -1,8 +1,9 @@
-import { claimNextRun, cleanupAfterRestart, type RestartCleanup } from "./claim";
+import { claimNextRun, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";
 import { convertOnePendingMaterial } from "./convert";
 import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
+import { executeSessionOperation } from "./session";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -37,6 +38,17 @@ async function tick(): Promise<boolean> {
   if (await convertOnePendingMaterial()) return true;
 
   if (running < (await currentConcurrency())) {
+    const operation = await claimNextSessionOperation();
+    if (operation) {
+      running += 1;
+      console.log(`[worker] claimed session ${operation.kind} ${operation.id} (project ${operation.projectId})`);
+      void executeSessionOperation(operation)
+        .catch((err) => console.error(`[worker] session operation ${operation.id} crashed:`, err))
+        .finally(() => {
+          running -= 1;
+        });
+      return true;
+    }
     const run = await claimNextRun(env.WORKER_ID);
     if (run) {
       running += 1;
@@ -72,7 +84,7 @@ async function main(): Promise<void> {
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
-      ` staleRuns=${cleaned.staleRuns} staleMaterials=${cleaned.staleMaterials}` +
+      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleMaterials=${cleaned.staleMaterials}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );

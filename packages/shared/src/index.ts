@@ -2,5 +2,6 @@
 // Node 端从 @phalanx/shared/crypto 深路径导入。
 export * from "./compaction";
 export * from "./presets";
+export * from "./prompt-wizard";
 export * from "./runs";
 export * from "./types";

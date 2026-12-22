@@ -5,7 +5,7 @@ import { projectMembers, users } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
 import { loadManageableProject, loadVisibleProject } from "../lib/access";
-import { HttpError } from "../lib/errors";
+import { HttpError, pgErrorCode } from "../lib/errors";
 
 const addBody = z.object({
   email: z.email(),
@@ -65,7 +65,7 @@ export async function memberRoutes(app: FastifyInstance) {
       reply.code(201);
       return { member };
     } catch (err) {
-      if ((err as { code?: string }).code === "23505") {
+      if (pgErrorCode(err) === "23505") {
         throw new HttpError(409, "already_member", "该用户已是项目成员");
       }
       throw err;

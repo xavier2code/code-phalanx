@@ -150,6 +150,9 @@ export const projects = pgTable(
     // 循环外键（projects.current_version_id → versions.id）建在 SQL 迁移里
     currentVersionId: uuid("current_version_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
+    /** 最近一次生成 / 整理 / 重置后由 worker 通过 pi get_session_stats 保存 */
+    sessionStats: jsonb("session_stats"),
+    sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -366,4 +369,68 @@ export const previewShareVisits = pgTable(
     updatedAt: updatedAt(),
   },
   (t) => [primaryKey({ columns: [t.shareId, t.day] })],
+);
+
+// ---------------------------------------------------------------------------
+// 提示词模板与会话管理
+// ---------------------------------------------------------------------------
+export const promptTemplates = pgTable(
+  "prompt_templates",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    prompt: text("prompt").notNull(),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("prompt_templates_project_name").on(t.projectId, t.name),
+    index("prompt_templates_project_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
+export const sessionOperations = pgTable(
+  "session_operations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    kind: text("kind").notNull(),
+    status: text("status").notNull().default("queued"),
+    credentialId: uuid("credential_id").references(() => providerCredentials.id, {
+      onDelete: "set null",
+    }),
+    provider: text("provider"),
+    model: text("model"),
+    thinkingLevel: text("thinking_level"),
+    customInstructions: text("custom_instructions"),
+    result: jsonb("result"),
+    error: text("error"),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("session_operations_one_active_per_project")
+      .on(t.projectId)
+      .where(sql`status IN ('queued', 'running')`),
+    index("session_operations_claim_idx")
+      .on(t.status, t.createdAt)
+      .where(sql`status = 'queued'`),
+    index("session_operations_project_idx").on(t.projectId, t.createdAt),
+  ],
 );

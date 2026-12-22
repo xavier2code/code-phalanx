@@ -7,6 +7,7 @@ import { agentDir } from "./paths";
 import { publishVersion, isRetryablePublishError } from "./publish";
 import { PiRpc } from "./rpc";
 import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
+import { captureSessionStats } from "./session";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import {
   fingerprintSite,
@@ -340,6 +341,12 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
 
     const outcome = await waitForSettled();
     await persistUsage(run.id, normalizer.usage);
+    // 统计展示失败不该把一次成功生成判死；只记录并继续发布链路
+    try {
+      await captureSessionStats(run.projectId, rpc);
+    } catch (statsErr) {
+      console.warn(`[worker] capture session stats for run ${run.id} failed:`, statsErr);
+    }
 
     const finalizeAbortedOutcome = async (o: { aborted: boolean }): Promise<boolean> => {
       if (abortReason === "timeout") {
@@ -449,6 +456,11 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
 
         const retryOutcome = await waitForSettled();
         await persistUsage(run.id, normalizer.usage);
+        try {
+          await captureSessionStats(run.projectId, rpc);
+        } catch (statsErr) {
+          console.warn(`[worker] capture session stats after repair ${run.id} failed:`, statsErr);
+        }
         if (await finalizeAbortedOutcome(retryOutcome)) return;
         if (await failIfAgentError()) return;
       }

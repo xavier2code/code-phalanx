@@ -6,7 +6,7 @@ import {
   LIMITS,
   isTerminalRunStatus,
 } from "@phalanx/shared";
-import { materials, projects, providerCredentials, runEvents, runs, users, versions } from "@phalanx/db/schema";
+import { materials, projects, providerCredentials, runEvents, runs, sessionOperations, users, versions } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db, pool } from "../db";
 import { readConcurrency } from "../lib/platform-settings";
@@ -16,7 +16,7 @@ import {
   loadVisibleProject,
   loadVisibleRun,
 } from "../lib/access";
-import { HttpError } from "../lib/errors";
+import { HttpError, pgErrorCode } from "../lib/errors";
 // DLP 规则的唯一来源（与守卫、材料转换同一份）
 import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
 
@@ -135,7 +135,7 @@ export async function runRoutes(app: FastifyInstance) {
     };
   });
 
-  /** 项目已有进行中的生成任务（含 restore）时 409；部分唯一索引兜底并发 */
+  /** 项目已有进行中的生成任务（含 restore）或会话操作时 409；部分唯一索引兜底并发 */
   async function assertNoActiveRun(projectId: string): Promise<void> {
     const [active] = await db
       .select({ id: runs.id, kind: runs.kind })
@@ -143,6 +143,13 @@ export async function runRoutes(app: FastifyInstance) {
       .where(and(eq(runs.projectId, projectId), inArray(runs.status, [...ACTIVE_RUN_STATUSES])));
     if (active) {
       throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
+    }
+    const [operation] = await db
+      .select({ id: sessionOperations.id })
+      .from(sessionOperations)
+      .where(and(eq(sessionOperations.projectId, projectId), inArray(sessionOperations.status, ["queued", "running"])));
+    if (operation) {
+      throw new HttpError(409, "session_operation_active", "该项目正在整理或重置会话，请完成后再生成");
     }
   }
 
@@ -219,7 +226,7 @@ export async function runRoutes(app: FastifyInstance) {
       .catch((err: unknown) => {
         // 上面的活跃运行预检查有竞态窗口；部分唯一索引 runs_one_active_per_project 兜底，
         // 这里把 23505 翻译成 409，而不是让 Fastify 默认抛 500
-        if ((err as { code?: string }).code === "23505") {
+        if (pgErrorCode(err) === "23505") {
           throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
         }
         throw err;
@@ -269,7 +276,7 @@ export async function runRoutes(app: FastifyInstance) {
       })
       .returning()
       .catch((err: unknown) => {
-        if ((err as { code?: string }).code === "23505") {
+        if (pgErrorCode(err) === "23505") {
           throw new HttpError(409, "active_run_exists", "该项目已有进行中的生成任务");
         }
         throw err;

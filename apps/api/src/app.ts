@@ -5,7 +5,7 @@ import { ZodError } from "zod";
 import { LIMITS } from "@phalanx/shared";
 import { auth } from "./auth";
 import { env } from "./env";
-import { HttpError } from "./lib/errors";
+import { HttpError, pgErrorCode } from "./lib/errors";
 import { previewRoutes } from "./routes/preview";
 import { registerRoutes } from "./routes";
 
@@ -54,7 +54,7 @@ export async function buildApp(): Promise<FastifyInstance> {
       });
     }
     const e = err as { code?: string; statusCode?: number; message?: string };
-    if (e.code === "23505") {
+    if (pgErrorCode(err) === "23505") {
       return reply.code(409).send({ error: "conflict", message: "资源冲突，请刷新后重试" });
     }
     if (typeof e.statusCode === "number" && e.statusCode >= 400 && e.statusCode < 500) {

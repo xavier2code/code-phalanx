@@ -19,8 +19,10 @@ import { MaterialUploader } from "@/components/material-uploader";
 import { PageHeader } from "@/components/page-header";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
 import { ProjectMembersDialog } from "@/components/project-members-dialog";
+import { PromptLibraryDialog } from "@/components/prompt-library-dialog";
 import { ReasonTip } from "@/components/reason-tip";
 import { RunStream } from "@/components/run-stream";
+import { SessionDialog } from "@/components/session-dialog";
 import { ShareDialog } from "@/components/share-dialog";
 import {
   AlertDialog,
@@ -155,6 +157,8 @@ export default function ProjectDetail() {
   const [membersOpen, setMembersOpen] = useState(false);
   // null = 关闭；打开时 versionId 可空（弹窗默认选最新版本）
   const [shareTarget, setShareTarget] = useState<{ versionId: string | null } | null>(null);
+  const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
+  const [sessionOpen, setSessionOpen] = useState(false);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const [viewingRunParam, setViewingRunParam] = useUrlState("run");
   const viewingRunId = viewingRunParam || null;
@@ -173,6 +177,8 @@ export default function ProjectDetail() {
       setEditOpen(false);
       setMembersOpen(false);
       setShareTarget(null);
+      setPromptLibraryOpen(false);
+      setSessionOpen(false);
       setMaterialsOpen(false);
       autoOpenedRef.current = null;
       setViewingRunParam("");
@@ -476,6 +482,9 @@ export default function ProjectDetail() {
                 </a>
               </Button>
             )}
+            <Button type="button" variant="outline" size="sm" onClick={() => setSessionOpen(true)}>
+              会话{p.sessionStats?.contextUsage?.percent != null ? ` ${p.sessionStats.contextUsage.percent.toFixed(0)}%` : ""}
+            </Button>
             <Button type="button" variant="outline" size="sm" onClick={() => setShareTarget({ versionId: p.currentVersionId })}>
               分享
             </Button>
@@ -550,6 +559,27 @@ export default function ProjectDetail() {
         />
       )}
 
+      {promptLibraryOpen && (
+        <PromptLibraryDialog
+          projectId={p.id}
+          currentPrompt={prompt}
+          canEdit={canEdit}
+          archived={archived}
+          onApply={setPrompt}
+          onClose={() => setPromptLibraryOpen(false)}
+        />
+      )}
+      {sessionOpen && (
+        <SessionDialog
+          projectId={p.id}
+          canEdit={canEdit}
+          archived={archived}
+          hasActiveRun={Boolean(liveRun)}
+          hasCredential={(credentials.data?.credentials.length ?? 0) > 0}
+          onClose={() => setSessionOpen(false)}
+        />
+      )}
+
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {previewVersion ? (
           <span>当前 v{previewVersion.versionNo}</span>
@@ -590,6 +620,10 @@ export default function ProjectDetail() {
                 </div>
               ) : (
               <form onSubmit={onSubmitRun} className="space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs text-muted-foreground">提示词</span>
+                  <Button type="button" variant="outline" size="xs" onClick={() => setPromptLibraryOpen(true)}>模板与向导</Button>
+                </div>
                 <Textarea
                   required
                   maxLength={LIMITS.maxPromptChars}
