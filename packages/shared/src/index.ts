@@ -4,4 +4,5 @@ export * from "./compaction";
 export * from "./presets";
 export * from "./prompt-wizard";
 export * from "./runs";
+export * from "./skills";
 export * from "./types";

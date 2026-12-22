@@ -63,6 +63,8 @@ export const LIMITS = {
   maxSessionInstructionChars: 500,
   maxNameChars: 80,
   maxGoalChars: 500,
+  maxSkillsPerProject: 10,
+  maxSkillBytes: 64 * 1024,
   allowedExts: ["docx", "md", "pdf"] as const,
   inviteTtlDays: 7,
 } as const;
