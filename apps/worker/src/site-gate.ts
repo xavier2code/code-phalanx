@@ -1,5 +1,5 @@
 /**
- * 发布前的站点门禁（B2）：把 build-site skill 的验收清单变成可执行检查。
+ * 发布前的站点门禁（B2）：把系统提示词里的交付验收清单变成可执行检查。
  *
  * evaluateSiteFiles 是纯函数，test/site-gate.test.ts 直接喂文件内容；
  * assertSiteGate 负责读取工作区并在违规时抛出可回灌的 SiteGateError。

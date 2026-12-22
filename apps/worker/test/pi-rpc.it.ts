@@ -12,7 +12,7 @@
  *   D. compact —— 真实 pi 自动压缩（threshold）：compaction 事件归一化，摘要调用的 usage 计入总量
  *   E. stream  —— 真实 pi 转发 thinking_delta，工具动作附带截断 / 脱敏后的关键参数，正文流不受影响
  *   F. session —— get_session_stats、手动 compact、new_session 返回新会话 ID 且消息归零
- *   G. skills  —— 内置、平台与项目技能目录按优先级经 --skill 整目录加载进系统提示
+ *   G. skills  —— 平台与项目技能目录按优先级经 --skill 整目录加载进系统提示
  *
  * 前置：本机装有 pi（默认 ~/.pi/agent/bin/pi，可用 PI_BIN 覆盖）。
  */
@@ -26,7 +26,6 @@ import { PiRpc } from "../src/rpc";
 const PI_BIN = process.env.PI_BIN ?? path.join(process.env.HOME ?? "", ".pi/agent/bin/pi");
 const REPO = path.resolve(import.meta.dirname, "../../..");
 const GUARD = path.join(REPO, "runner/resources/extensions/phalanx-guard.ts");
-const BUILTIN_SKILLS = path.join(REPO, "runner/resources/skills");
 const FAKE = path.join(import.meta.dirname, "fixtures/fake-provider.ts");
 const ROOT = path.join(import.meta.dirname, "..", ".it-tmp");
 
@@ -123,9 +122,7 @@ function startPi(
       GUARD,
       "-e",
       FAKE,
-      // 与 executor / session 一致：内置 > 平台 > 项目，重名先加载者胜
-      "--skill",
-      BUILTIN_SKILLS,
+      // 与 executor / session 一致：平台 > 项目，重名先加载者胜
       "--skill",
       path.join(ws, "platform-skills"),
       "--skill",
@@ -518,7 +515,7 @@ async function scenarioSessionManagement(): Promise<void> {
 }
 
 async function scenarioSkills(): Promise<void> {
-  console.log("\n[G] skills：内置、平台与项目技能按优先级经 --skill 整目录加载");
+  console.log("\n[G] skills：平台与项目技能按优先级经 --skill 整目录加载");
   const ws = await mkWorkspace("skills", {
     defaultProvider: "fake",
     defaultModel: "fake-1",
@@ -560,7 +557,7 @@ async function scenarioSkills(): Promise<void> {
       .filter((e) => e.kind === "text_delta")
       .map((e) => (e.payload as { delta?: string }).delta ?? "")
       .join("");
-    check(text.includes("build-site=true"), "内置 /opt/pi-resources/skills（build-site）进入系统提示技能索引", text);
+    check(text.includes("builtin=false"), "系统提示不再注入内置 build-site 技能", text);
     check(text.includes("demo-skill=true"), "项目 /workspace/skills（demo-skill）进入系统提示技能索引", text);
     check(text.includes("platform-skill=true"), "平台 /workspace/platform-skills 进入系统提示技能索引", text);
     check(text.includes("platform-priority=true"), "同名时平台技能优先于项目技能", text);

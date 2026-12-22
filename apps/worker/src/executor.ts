@@ -26,8 +26,6 @@ import {
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
 const GUARD_EXTENSION = "/opt/pi-resources/extensions/phalanx-guard.ts";
-/** 内置 skills 整目录加载（runner 镜像 /opt/pi-resources/skills，如 build-site） */
-const BUILTIN_SKILLS_DIR = "/opt/pi-resources/skills";
 /** 平台自定义 skills：worker 每轮按 platform_skills 表重建到项目独立目录 */
 const PLATFORM_SKILLS_DIR = "/workspace/platform-skills";
 /** 项目自定义 skills 目录：worker 每轮按 project_skills 表重建，只读挂进容器 */
@@ -261,9 +259,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       ...(run.thinkingLevel ? ["--thinking", run.thinkingLevel] : []),
       "-e",
       GUARD_EXTENSION,
-      // 内置 > 平台 > 项目：pi 重名时先加载者胜，后加载的同名技能不会覆盖
-      "--skill",
-      BUILTIN_SKILLS_DIR,
+      // 平台 > 项目：pi 重名时先加载者胜，后加载的同名技能不会覆盖
       "--skill",
       PLATFORM_SKILLS_DIR,
       "--skill",

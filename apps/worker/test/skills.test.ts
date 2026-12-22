@@ -21,7 +21,7 @@ function fail(content: string, pattern: RegExp) {
   assert.match((result as { ok: false; error: string }).error, pattern);
 }
 
-// 基本格式（build-site 同款）
+// 基本格式（标准 SKILL.md frontmatter）
 const basic = ok(
   "---\nname: retail-demo\ndescription: 把零售资料做成可交互演示站，客户拜访时使用。\n---\n\n# 步骤\n\n先读资料。\n",
 );

@@ -10,27 +10,19 @@ import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import type { BuiltinSkill, ProjectSkill } from "@/lib/types";
+import type { ProjectSkill } from "@/lib/types";
 
 export default function PlatformSkills() {
   const { user } = useAuth();
   const qc = useQueryClient();
   const isAdmin = user.role === "admin";
   const [selected, setSelected] = useState<string | null>(null);
-  const [builtin, setBuiltin] = useState<BuiltinSkill | null>(null);
   const custom = useQuery({
     queryKey: ["platform-skills"],
     queryFn: () => apiFetch<{ skills: ProjectSkill[] }>("/api/platform/skills"),
-  });
-  const builtins = useQuery({
-    queryKey: ["builtin-skills"],
-    queryFn: () => apiFetch<{ skills: BuiltinSkill[] }>("/api/platform/skills/builtin"),
-    staleTime: 60 * 60 * 1000,
   });
   const remove = useMutation({
     mutationFn: (id: string) => apiFetch(`/api/platform/skills/${id}`, { method: "DELETE" }),
@@ -48,26 +40,9 @@ export default function PlatformSkills() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">加载顺序</CardTitle>
-          <CardDescription>内置技能 → 平台技能 → 项目技能。Pi 重名时先加载者生效，因此平台同名技能优先于项目技能，内置 build-site 不可覆盖。</CardDescription>
+          <CardDescription>平台技能 → 项目技能。Pi 重名时先加载者生效，因此平台同名技能优先于项目技能；通用生成规则统一由系统提示词维护，不再注入内置技能。</CardDescription>
         </CardHeader>
       </Card>
-
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold">内置技能</h2>
-        {builtins.isLoading && <Skeleton className="h-24 w-full" />}
-        {builtins.isError && <ErrorState message={errorMessage(builtins.error)} onRetry={() => void builtins.refetch()} />}
-        <div className="grid gap-3 md:grid-cols-2">
-          {builtins.data?.skills.map((skill) => (
-            <Card key={skill.id}>
-              <CardHeader>
-                <div className="flex items-center gap-2"><CardTitle className="font-mono text-base">{skill.name}</CardTitle><Badge variant="secondary">内置 · 只读</Badge></div>
-                <CardDescription>{skill.description}</CardDescription>
-              </CardHeader>
-              <CardContent><Button type="button" variant="outline" size="sm" onClick={() => setBuiltin(skill)}>查看 SKILL.md</Button></CardContent>
-            </Card>
-          ))}
-        </div>
-      </section>
 
       <section className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -105,14 +80,6 @@ export default function PlatformSkills() {
       </section>
 
       {selected && <SkillDialog projectId="platform" skillId={selected} endpoint={`/api/platform/skills/${selected}`} listQueryKey={["platform-skills"]} platform canEdit={isAdmin} archived={false} onClose={() => setSelected(null)} />}
-      {builtin && (
-        <Dialog open onOpenChange={(open) => { if (!open) setBuiltin(null); }}>
-          <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader><DialogTitle>{builtin.name}</DialogTitle><DialogDescription>内置技能随 runner 镜像分发，只读。需要修改内置生成规范时，应修改 runner 资源并重建镜像，而不是用上传技能覆盖。</DialogDescription></DialogHeader>
-            <Textarea readOnly value={builtin.content} rows={20} spellCheck={false} className="max-h-[60vh] min-h-72 bg-muted/30 font-mono text-xs leading-relaxed" aria-label="内置 SKILL.md 内容" />
-          </DialogContent>
-        </Dialog>
-      )}
     </div>
   );
 }

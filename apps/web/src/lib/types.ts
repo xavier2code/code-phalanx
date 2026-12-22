@@ -76,16 +76,6 @@ export interface ProjectSkillDetail extends ProjectSkill {
   files: ProjectSkillFile[];
 }
 
-export interface BuiltinSkill {
-  id: string;
-  name: string;
-  description: string;
-  content: string;
-  files: ProjectSkillFile[];
-  fileCount: number;
-  builtin: true;
-  updatedAt: null;
-}
 
 export interface ProjectWithRole extends Project {
   /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */

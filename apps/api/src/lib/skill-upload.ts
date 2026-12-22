@@ -2,7 +2,6 @@ import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   LIMITS,
-  RESERVED_SKILL_NAMES,
   SKILL_MANIFEST_FILENAME,
   normalizeSkillBundle,
   parseSkillManifest,
@@ -66,7 +65,7 @@ export const patchSkillBody = z.object({
   content: z.string().min(1).max(LIMITS.maxSkillBytes),
 });
 
-// 上传与在线编辑共用同一套 SKILL.md 校验：大小、UTF-8、frontmatter、保留名与 DLP
+// 上传与在线编辑共用同一套 SKILL.md 校验：大小、UTF-8、frontmatter 与 DLP
 export function validateSkillContent(content: string, action: "上传" | "保存"): { name: string; description: string } {
   if (Buffer.byteLength(content, "utf8") > LIMITS.maxSkillBytes) throw skillTooLargeError();
   if (content.includes("\0")) {
@@ -75,13 +74,6 @@ export function validateSkillContent(content: string, action: "上传" | "保存
   const parsed = parseSkillManifest(content);
   if (!parsed.ok) {
     throw new HttpError(400, "invalid_skill", parsed.error);
-  }
-  if ((RESERVED_SKILL_NAMES as readonly string[]).includes(parsed.name)) {
-    throw new HttpError(
-      400,
-      "skill_name_reserved",
-      `名称「${parsed.name}」是平台内置技能的保留名，请修改 frontmatter 里的 name`,
-    );
   }
   const hits = dlpScan(content, "high");
   if (hits.length > 0) {

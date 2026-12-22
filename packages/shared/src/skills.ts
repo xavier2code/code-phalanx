@@ -8,9 +8,6 @@ export const SKILL_MANIFEST_FILENAME = "SKILL.md";
 export const MAX_SKILL_PATH_LENGTH = 200;
 export const MAX_SKILL_PATH_SEGMENT_LENGTH = 100;
 
-/** runner 镜像 /opt/pi-resources/skills 下的内置技能名：项目技能不能同名（pi 重名时先加载者胜，用户同名会被静默忽略） */
-export const RESERVED_SKILL_NAMES = ["build-site"] as const;
-
 // 可执行文件、原生库与嵌套压缩包不进入技能包：第一步只做多文件存储，不引入二进制/归档分发面
 const BLOCKED_SKILL_FILE_EXTENSIONS = new Set([
   "exe", "dll", "so", "dylib", "bin", "o", "a", "class", "jar", "war", "msi",

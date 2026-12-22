@@ -1,10 +1,7 @@
 import { asc, eq, sql } from "drizzle-orm";
-import { readdir, readFile } from "node:fs/promises";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { LIMITS, parseSkillManifest, SKILL_MANIFEST_FILENAME } from "@phalanx/shared";
+import { LIMITS } from "@phalanx/shared";
 import { platformSkillFiles, platformSkills } from "@phalanx/db/schema";
 import { requireAdmin, requireUser } from "../auth";
 import { db } from "../db";
@@ -40,31 +37,6 @@ const skillListColumns = {
 };
 
 export async function platformSkillRoutes(app: FastifyInstance) {
-  // 内置技能随 runner 镜像分发，只读展示；必须注册在 /:skillId 之前
-  app.get("/platform/skills/builtin", async (req) => {
-    await requireUser(req);
-    const root = fileURLToPath(new URL("../../../../runner/resources/skills", import.meta.url));
-    const entries = await readdir(root, { withFileTypes: true });
-    const skills = [];
-    for (const entry of entries) {
-      if (!entry.isDirectory()) continue;
-      const content = await readFile(path.join(root, entry.name, SKILL_MANIFEST_FILENAME), "utf8");
-      const parsed = parseSkillManifest(content);
-      if (!parsed.ok) throw new HttpError(500, "builtin_skill_invalid", `内置技能 ${entry.name} 格式无效`);
-      skills.push({
-        id: `builtin:${parsed.name}`,
-        name: parsed.name,
-        description: parsed.description,
-        content,
-        files: [],
-        fileCount: 1,
-        builtin: true,
-        updatedAt: null,
-      });
-    }
-    return { skills };
-  });
-
   app.get("/platform/skills", async (req) => {
     await requireUser(req);
     const rows = await db

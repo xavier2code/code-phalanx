@@ -160,7 +160,7 @@ export async function syncSkills(projectId: string, skills: SkillForRun[]): Prom
   await writeSkillTree(skillsDir(projectId), skills, "项目");
 }
 
-/** 平台技能写入各项目独立目录；与项目技能分目录传给 pi，内置 > 平台 > 项目。 */
+/** 平台技能写入各项目独立目录；与项目技能分目录传给 pi，平台 > 项目。 */
 export async function syncPlatformSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
   await writeSkillTree(platformSkillsDir(projectId), skills, "平台");
 }

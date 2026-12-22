@@ -35,7 +35,7 @@
 | `DESIGN.md` | 前端开发者 | `apps/web` 设计契约：token、组件、页面规则与动效 |
 | [docs/backend.md](docs/backend.md) | 后端开发者、排障 | 后端单一事实来源：数据模型与状态机、存储布局、运行生命周期、预览鉴权、API 一览 |
 | [docs/pi-agent/](docs/pi-agent/README.md) | 需要了解 Pi 的开发者 | 第三方依赖 Pi 1.10.0 的中文参考（非本项目代码文档） |
-| `runner/resources/*.md` | 生成站点时的运行时注入 | 不属于项目文档：注入给生成过程的系统提示、设计语言与 `build-site` 技能 |
+| `runner/resources/*.md` | 生成站点时的运行时注入 | 不属于项目文档：系统提示与默认设计语言；通用交付规则集中在这里，不再使用内置技能 |
 
 服务器的真实地址、ssh 别名、DNS 记录等私有部署实况不写进本仓库，只记录在本机被 `.gitignore` 排除的 `docs/ops.local.md`。
 
@@ -81,7 +81,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 迭代体验 | 提示词与材料勾选在提交后**保留**（迭代就是在上一版上改）；运行记录一键「重试 / 以此为基础再改」把 prompt 与材料回填创作区 |
 | 模板与生成向导 | 内置客户方案 / 产品介绍 / 数据汇报 / 活动页四类向导，把受众、场景、卖点、页面结构与风格组成中文提示词；`buildGuidedPrompt` 在 `@phalanx/shared` 纯函数同源。项目可保存最多 50 个共享模板，editor+ 维护、viewer 使用，填入创作区后仍可编辑 |
 | 会话管理 | 生成结束通过 Pi `get_session_stats` 保存上下文占用、消息数、累计 token / 费用；顶栏显示百分比。手动 `compact` 可附整理重点，`new_session` 开始全新对话并更新项目会话 ID。操作走独立 `session_operations` 队列，与生成 / restore 严格互斥；摘要原文不进统计，整理费用并入管理页用量 |
-| 自定义技能 | 内置 `build-site` 技能在 runner 镜像 `/opt/pi-resources/skills`；项目成员（editor+）可在项目里上传自己的技能——单个 SKILL.md（`.md`）、技能包（`.zip`）或含脚本 / 参考文档 / 素材的整个文件夹（zip 或文件夹可带唯一一层顶层目录，入库时剥离），并在弹窗里查看 SKILL.md 全文与附带文件清单、在线编辑 SKILL.md（含 frontmatter 的 `name` / `description`，保存后下一次生成生效）；viewer 可只读查看。`SKILL.md` 存 `project_skills`，附带文件按相对路径与原始字节存 `project_skill_files`。限制：每项目 ≤ 10 个、每技能 ≤ 50 个文件（含 SKILL.md）、总大小 ≤ 5MB、单个附带文件 ≤ 2MB、SKILL.md ≤ 64KB、zip ≤ 6MB；拒绝路径穿越、绝对路径、隐藏文件、符号链接、嵌套 `SKILL.md`、可执行/压缩包扩展名、保留名 `build-site` 与高危密钥（SKILL.md 与文本附带文件都过 DLP），忽略 `.DS_Store` / `__MACOSX` 等系统垃圾文件。worker 每轮按库重建 `/workspace/skills/<name>/` 整个目录树，pi 以 `--skill /opt/pi-resources/skills --skill /workspace/skills` 整目录加载（内置在前），技能索引自动进入系统提示。脚本执行信任策略与出站白名单属于后续工作 |
+| 自定义技能 | **不再内置技能**；通用生成与验收规则只维护在 `APPEND_SYSTEM.md`。平台管理员与项目成员（editor+）可上传单个 SKILL.md、`.zip` 技能包或整个文件夹，查看 / 在线编辑 SKILL.md 与管理附带文件清单，viewer 只读。限制：平台 ≤ 20 个、项目 ≤ 10 个、每技能 ≤ 50 个文件、总大小 ≤ 5MB、单附带文件 ≤ 2MB、SKILL.md ≤ 64KB、zip ≤ 6MB；拒绝路径穿越、绝对路径、隐藏文件、符号链接、嵌套 SKILL.md、可执行/压缩包扩展名与高危密钥。worker 每轮重建独立的 `/workspace/platform-skills/` 与 `/workspace/skills/`，pi 按平台 → 项目加载，同名平台优先 |
 
 数据表、状态机、存储布局、预览鉴权与 API 一览详见 [docs/backend.md](docs/backend.md)。
 
@@ -116,7 +116,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │       └── src/hooks/                # use-active-runs、use-url-state
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
 │   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + unzip + 模板依赖；分层，支持镜像源 build-arg
-│   ├── resources/                    # APPEND_SYSTEM.md、design-language.md（默认视觉语言）、skills/build-site/SKILL.md、extensions/phalanx-guard.ts（守卫）+ dlp-rules.ts（DLP 规则唯一来源，worker/api 共用）
+│   ├── resources/                    # APPEND_SYSTEM.md、design-language.md、守卫扩展与 DLP 规则（无内置技能）
 │   └── template/                     # Vite + React 19 + Tailwind v4 + lucide-react + recharts 站点模板
 └── docs/
     ├── assets/                       # logo.svg、logo-mark.svg
@@ -233,12 +233,12 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 
 - 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；10 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复 / 分享链接 / 模板与会话 / 项目技能 / 项目技能附带文件 / 平台技能）。
 - API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、**项目自定义技能上传 / 列表 / 查看 / 编辑 / 删除**（支持单个 `.md`、`.zip` 技能包或文件夹 multipart `files` + `paths`；共用 `normalizeSkillBundle` 校验路径与目录结构，防 zip-slip / 符号链接 / 隐藏文件 / 可执行扩展名 / 重复文件，卡文件数与大小上限；SKILL.md 解析校验、保留名与 DLP 拦截（附带文本文件同样过 DLP）；同事务写入 `project_skills` + `project_skill_files`；列表与写响应带 `fileCount`；单条详情返回完整正文与附带文件清单；在线编辑 SKILL.md 复用上传校验与重名检查；删除级联清理附带文件）、**平台级技能**（所有成员可在「平台技能」页查看内置与全局技能；管理员上传 / 编辑 / 删除，复用同一套上传校验与 DLP 管线，最多 20 个）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、**项目提示词模板与生成向导**、**会话统计与手动整理 / 重置**、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计、服务器资源监控（仅管理员，实时采集宿主机 CPU / 内存 / 磁盘 / 负载 / 运行时间，不落库）。
-- Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、**项目与平台技能同步**（`syncSkills` / `syncPlatformSkills` 分别重建独立目录树并再次校验附带路径；pi 按内置 → 平台 → 项目顺序经 `--skill` 加载，同名先加载者生效）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**会话管理**（生成后采集统计，手动 compact / new_session 与生成互斥）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
+- Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、**项目与平台技能同步**（`syncSkills` / `syncPlatformSkills` 分别重建独立目录树并再次校验附带路径；pi 按平台 → 项目顺序经 `--skill` 加载，同名先加载者生效）、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**会话管理**（生成后采集统计，手动 compact / new_session 与生成互斥）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
 - 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、**技能折叠区（有技能时自动展开：上传 SKILL.md / `.zip` / 整个技能文件夹、列表显示文件数徽标、弹窗查看与在线编辑 SKILL.md 并展示附带文件清单 / 删除；viewer 只读查看）**、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、**模板与向导**、**会话上下文与整理/重置**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、两步添加 Key（供应商与 Key → 在线发现模型 → 选择并保存）、测试连接）、平台技能（成员查看内置 / 全局技能，管理员上传 / 编辑 / 删除）、独立管理员「平台设置」页（并发数）、管理（成员/邀请/用量统计/服务器资源四个 Tab）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
-- 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词、design-language、内置 `build-site` 技能目录（`--skill /opt/pi-resources/skills` 整目录加载）、守卫扩展与 DLP 规则。
+- 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词与 design-language（无内置技能）、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 6 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 20/20（冒烟 14 条 + 资源采集单测 6 条）、worker 单测 38 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 6 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、内置技能查看、管理员管理接口、worker 同步与内置 → 平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 21/21（冒烟 15 条 + 资源采集单测 6 条）、worker 单测 38 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 6 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 

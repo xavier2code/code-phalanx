@@ -443,7 +443,7 @@ export const projectSkillFiles = pgTable(
 );
 
 // 平台级 skill（管理员维护，对所有项目生效）：worker 每轮写成 /workspace/platform-skills/<name>/，
-// pi 用 --skill 整目录加载（优先级：内置 > 平台 > 项目，重名时先加载者胜）
+// pi 用 --skill 整目录加载（优先级：平台 > 项目，重名时先加载者胜；无内置技能）
 export const platformSkills = pgTable(
   "platform_skills",
   {

@@ -754,13 +754,15 @@ test("API smoke：项目自定义技能上传、查看、编辑、校验、权�
   assert.equal(dup.statusCode, 409);
   assert.equal((dup.json() as { error: string }).error, "skill_name_exists");
 
-  // 保留名（内置 build-site）
-  const reserved = await uploadSkill(
+  // 原内置名 build-site 现在只是普通技能名，可上传；上传后删除避免影响后续用例
+  const formerlyReserved = await uploadSkill(
     app, s, projectId, "SKILL.md",
-    "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n",
+    "---\nname: build-site\ndescription: 项目自定义生成流程\n---\n\n正文\n",
   );
-  assert.equal(reserved.statusCode, 400);
-  assert.equal((reserved.json() as { error: string }).error, "skill_name_reserved");
+  assert.equal(formerlyReserved.statusCode, 201, formerlyReserved.body);
+  const formerlyReservedId = (formerlyReserved.json() as { skill: { id: string } }).skill.id;
+  const formerlyReservedDelete = await app.inject({ method: "DELETE", url: `/api/projects/${projectId}/skills/${formerlyReservedId}`, headers: { cookie: s.cookie } });
+  assert.equal(formerlyReservedDelete.statusCode, 200);
 
   // 非法 frontmatter
   const invalid = await uploadSkill(app, s, projectId, "bad.md", "# 没有 frontmatter\n");
@@ -780,7 +782,7 @@ test("API smoke：项目自定义技能上传、查看、编辑、校验、权�
   assert.equal(secret.statusCode, 400);
   assert.equal((secret.json() as { error: string }).error, "skill_contains_secret");
 
-  // 在线编辑：校验与上传一致（frontmatter / 保留名 / 密钥）
+  // 在线编辑：校验与上传一致（frontmatter / 密钥），原内置名也可使用
   const badPatch = await app.inject({
     method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
     payload: { content: "# 没有 frontmatter\n" }, headers: { cookie: s.cookie, origin: APP },
@@ -792,8 +794,8 @@ test("API smoke：项目自定义技能上传、查看、编辑、校验、权�
     payload: { content: "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n" },
     headers: { cookie: s.cookie, origin: APP },
   });
-  assert.equal(reservedPatch.statusCode, 400);
-  assert.equal((reservedPatch.json() as { error: string }).error, "skill_name_reserved");
+  assert.equal(reservedPatch.statusCode, 200, reservedPatch.body);
+  assert.equal((reservedPatch.json() as { skill: { name: string } }).skill.name, "build-site");
   const secretPatch = await app.inject({
     method: "PATCH", url: `/api/projects/${projectId}/skills/${skill.id}`,
     payload: { content: "---\nname: retail-demo\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
@@ -1189,15 +1191,6 @@ test("API smoke：平台级技能（管理员维护、成员只读、多文件�
   assert.equal(memberList.statusCode, 200, memberList.body);
   assert.deepEqual((memberList.json() as { skills: unknown[] }).skills, []);
 
-  // 内置技能对所有登录成员只读可见，包含完整 SKILL.md，不能被当作 UUID 详情路由
-  const builtin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin", headers: { cookie: member.cookie } });
-  assert.equal(builtin.statusCode, 200, builtin.body);
-  const builtinSkills = (builtin.json() as { skills: Array<{ name: string; content: string; builtin: boolean }> }).skills;
-  const buildSite = builtinSkills.find((s) => s.name === "build-site");
-  assert.ok(buildSite?.content.includes("name: build-site"), "应读取 runner 资源里的真实 build-site/SKILL.md");
-  assert.equal(buildSite?.builtin, true);
-  const anonBuiltin = await app.inject({ method: "GET", url: "/api/platform/skills/builtin" });
-  assert.equal(anonBuiltin.statusCode, 401);
 
   const notMultipart = await app.inject({
     method: "POST", url: "/api/platform/skills", payload: { a: 1 },
@@ -1284,17 +1277,19 @@ test("API smoke：平台级技能（管理员维护、成员只读、多文件�
   assert.deepEqual(stored.rows[0]?.data, pngBytes);
   assert.equal(stored.rows[1]?.data.toString("utf8"), "print('hi')\n");
 
-  // 5. 校验与项目技能同一套：重名 / 保留名 / 非法 frontmatter / 密钥 / 路径穿越
+  // 5. 校验与项目技能同一套：重名 / 非法 frontmatter / 密钥 / 路径穿越
   const dup = await uploadSkillTo(app, admin, "/api/platform/skills", "other.md", md);
   assert.equal(dup.statusCode, 409, dup.body);
   assert.equal((dup.json() as { error: string }).error, "skill_name_exists");
 
-  const reserved = await uploadSkillTo(
+  // 原内置名在平台技能里同样可用，上传后清理
+  const formerlyReserved = await uploadSkillTo(
     app, admin, "/api/platform/skills", "SKILL.md",
-    "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n",
+    "---\nname: build-site\ndescription: 平台自定义生成流程\n---\n\n正文\n",
   );
-  assert.equal(reserved.statusCode, 400);
-  assert.equal((reserved.json() as { error: string }).error, "skill_name_reserved");
+  assert.equal(formerlyReserved.statusCode, 201, formerlyReserved.body);
+  const formerlyReservedId = (formerlyReserved.json() as { skill: { id: string } }).skill.id;
+  await app.inject({ method: "DELETE", url: `/api/platform/skills/${formerlyReservedId}`, headers: { cookie: admin.cookie } });
 
   const invalid = await uploadSkillTo(app, admin, "/api/platform/skills", "bad.md", "# 没有 frontmatter\n");
   assert.equal(invalid.statusCode, 400);
@@ -1345,8 +1340,8 @@ test("API smoke：平台级技能（管理员维护、成员只读、多文件�
     payload: { content: "---\nname: build-site\ndescription: 伪装内置技能\n---\n\n正文\n" },
     headers: { cookie: admin.cookie, origin: APP },
   });
-  assert.equal(reservedPatch.statusCode, 400);
-  assert.equal((reservedPatch.json() as { error: string }).error, "skill_name_reserved");
+  assert.equal(reservedPatch.statusCode, 200, reservedPatch.body);
+  assert.equal((reservedPatch.json() as { skill: { name: string } }).skill.name, "build-site");
   const secretPatch = await app.inject({
     method: "PATCH", url: `/api/platform/skills/${bundleSkill.id}`,
     payload: { content: "---\nname: smoke-plat-bundle\ndescription: 带密钥\n---\n\nkey: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
