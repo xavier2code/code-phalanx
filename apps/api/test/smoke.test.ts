@@ -19,6 +19,7 @@ import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim"
 import { pool as workerPool } from "../../worker/src/db";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
+import type { SystemResources } from "../src/lib/system-resources";
 
 const APP = "http://localhost:3000";
 type App = Awaited<ReturnType<typeof buildApp>>;
@@ -225,7 +226,12 @@ test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查
 test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async () => {
   const s = await newSession(app);
   assert.equal(s.role, "member", "非首个注册用户应为 member");
-  for (const path of ["/api/admin/invites", "/api/admin/users", "/api/admin/usage?days=7"]) {
+  for (const path of [
+    "/api/admin/invites",
+    "/api/admin/users",
+    "/api/admin/usage?days=7",
+    "/api/admin/resources",
+  ]) {
     const r = await app.inject({ method: "GET", url: path, headers: { cookie: s.cookie } });
     assert.equal(r.statusCode, 403, `member GET ${path} → ${r.statusCode}`);
     assert.equal((r.json() as { error: string }).error, "forbidden");
@@ -337,6 +343,53 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
 
   // 还原：避免影响其它用例（本文件共享一个 app 与库）
   await db.execute(sql`delete from platform_settings where id = 1`);
+});
+
+test("API smoke：服务器资源仅管理员可读，返回 CPU / 内存 / 磁盘 / 负载 / 运行时间", async () => {
+  const member = await newSession(app);
+  const denied = await app.inject({
+    method: "GET",
+    url: "/api/admin/resources",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal(denied.statusCode, 403, `member GET resources → ${denied.statusCode}`);
+  assert.equal((denied.json() as { error: string }).error, "forbidden");
+
+  const anon = await app.inject({ method: "GET", url: "/api/admin/resources" });
+  assert.equal(anon.statusCode, 401);
+
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  const res = await app.inject({
+    method: "GET",
+    url: "/api/admin/resources",
+    headers: { cookie: admin.cookie },
+  });
+  assert.equal(res.statusCode, 200, `resources ${res.statusCode}: ${res.body}`);
+  assert.match(String(res.headers["cache-control"] ?? ""), /no-store/);
+  const r = (res.json() as { resources: SystemResources }).resources;
+  assert.ok(!Number.isNaN(Date.parse(r.collectedAt)), "collectedAt 应为 ISO 时间");
+  assert.ok(r.cpu.cores > 0);
+  assert.ok(
+    r.cpu.usagePercent === null || (r.cpu.usagePercent >= 0 && r.cpu.usagePercent <= 100),
+    `cpu.usagePercent 越界: ${r.cpu.usagePercent}`,
+  );
+  assert.equal(r.cpu.loadAvg.length, 3);
+  assert.ok(r.memory.totalBytes > 0);
+  assert.ok(r.memory.usedBytes >= 0 && r.memory.usedBytes <= r.memory.totalBytes);
+  assert.ok(
+    r.memory.usagePercent === null || (r.memory.usagePercent >= 0 && r.memory.usagePercent <= 100),
+    `memory.usagePercent 越界: ${r.memory.usagePercent}`,
+  );
+  assert.ok(r.uptimeSec >= 0);
+  if (r.disk) {
+    assert.ok(r.disk.totalBytes > 0);
+    assert.ok(
+      r.disk.usagePercent !== null && r.disk.usagePercent >= 0 && r.disk.usagePercent <= 100,
+      `disk.usagePercent 越界: ${r.disk.usagePercent}`,
+    );
+  }
+  assert.ok(!res.body.includes("DATA_DIR"), "响应不暴露内部路径");
 });
 
 test("API smoke：从历史版本恢复——建 restore run、不调模型、与生成互斥", async () => {

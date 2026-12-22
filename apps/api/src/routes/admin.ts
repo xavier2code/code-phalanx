@@ -18,6 +18,7 @@ import { db } from "../db";
 import { env } from "../env";
 import { HttpError } from "../lib/errors";
 import { readConcurrency } from "../lib/platform-settings";
+import { collectSystemResources } from "../lib/system-resources";
 
 const patchUserBody = z
   .object({
@@ -442,5 +443,12 @@ export async function adminRoutes(app: FastifyInstance) {
       byUser,
       byDay,
     };
+  });
+
+  // 服务器资源：CPU / 内存 / 磁盘 / 负载 / 运行时间（容器内读到的 /proc 即宿主机内核视图）
+  app.get("/admin/resources", async (req, reply) => {
+    await requireAdmin(req);
+    reply.header("Cache-Control", "private, no-store");
+    return { resources: await collectSystemResources(env.DATA_DIR) };
   });
 }
