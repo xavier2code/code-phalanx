@@ -61,6 +61,11 @@ export interface ProjectSkill {
   updatedAt: string;
 }
 
+export interface ProjectSkillDetail extends ProjectSkill {
+  /** SKILL.md 全文（仅单个技能详情接口返回；列表不回传正文） */
+  content: string;
+}
+
 export interface ProjectWithRole extends Project {
   /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */
   role: ProjectAccessRole;

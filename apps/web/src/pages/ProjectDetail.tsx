@@ -24,6 +24,7 @@ import { ReasonTip } from "@/components/reason-tip";
 import { RunStream } from "@/components/run-stream";
 import { SessionDialog } from "@/components/session-dialog";
 import { ShareDialog } from "@/components/share-dialog";
+import { SkillDialog } from "@/components/skill-dialog";
 import { SkillUploader } from "@/components/skill-uploader";
 import {
   AlertDialog,
@@ -158,7 +159,9 @@ export default function ProjectDetail() {
   const [credentialId, setCredentialId] = useState("");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [materialsOpen, setMaterialsOpen] = useState(false);
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  // null = 跟随默认（有技能时自动展开）
+  const [skillsOpen, setSkillsOpen] = useState<boolean | null>(null);
+  const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
   const [historyTab, setHistoryTab] = useState<"versions" | "runs">("versions");
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
@@ -187,7 +190,8 @@ export default function ProjectDetail() {
       setPromptLibraryOpen(false);
       setSessionOpen(false);
       setMaterialsOpen(false);
-      setSkillsOpen(false);
+      setSkillsOpen(null);
+      setSkillDialogId(null);
       autoOpenedRef.current = null;
       setViewingRunParam("");
       toast.dismiss(DRAFT_TOAST_ID);
@@ -469,6 +473,118 @@ export default function ProjectDetail() {
   const latestRun = runs.data?.runs[0];
   const readyMaterialCount = materials.data?.materials.filter((m) => m.status === "ready").length ?? 0;
   const skillCount = skills.data?.skills.length ?? 0;
+  const skillsExpanded = skillsOpen ?? skillCount > 0;
+
+  const skillsSection = (
+    <div className="rounded-lg border border-border/70">
+      <button
+        type="button"
+        onClick={() => setSkillsOpen(!skillsExpanded)}
+        aria-expanded={skillsExpanded}
+        className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
+      >
+        <span className="flex-1">
+          项目技能{skillCount > 0 ? `（${skillCount} 个）` : canEdit ? "（可选）" : "（暂无）"}
+        </span>
+        {skillsExpanded ? (
+          <ChevronUp className="size-4" aria-hidden="true" />
+        ) : (
+          <ChevronDown className="size-4" aria-hidden="true" />
+        )}
+      </button>
+
+      {skillsExpanded && (
+        <div className="border-t border-border/70 px-3 pb-3">
+          {skills.isLoading && <div className="pt-3"><ListSkeleton rows={1} /></div>}
+          {skills.isError && (
+            <ErrorState
+              className="py-6"
+              message={errorMessage(skills.error)}
+              onRetry={() => void skills.refetch()}
+            />
+          )}
+          {skills.data && skills.data.skills.length === 0 && (
+            <p className="pt-3 text-xs text-muted-foreground">
+              {canEdit
+                ? "上传自己的 SKILL.md，为模型补充领域做法与输出约定；下一次生成生效"
+                : "项目还没有上传自定义技能"}
+            </p>
+          )}
+          {skills.data && skills.data.skills.length > 0 && (
+            <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
+              {skills.data.skills.map((sk) => {
+                const deleteButton = (disabled: boolean) => (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    disabled={disabled}
+                    className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
+                  >
+                    删除
+                  </Button>
+                );
+                return (
+                  <li key={sk.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/60">
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-mono text-sm font-medium">{sk.name}</p>
+                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+                        {sk.description}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        onClick={() => setSkillDialogId(sk.id)}
+                      >
+                        {canEdit && !archived ? "编辑" : "查看"}
+                      </Button>
+                      {canEdit && (archived ? (
+                        <ReasonTip reason="项目已归档，恢复后才能删除技能">
+                          {deleteButton(true)}
+                        </ReasonTip>
+                      ) : (
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            {deleteButton(removeSkill.isPending)}
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>删除技能</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                确定删除技能「{sk.name}」？之后的生成将不再加载它。
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>取消</AlertDialogCancel>
+                              <AlertDialogAction
+                                variant="destructive"
+                                onClick={() => removeSkill.mutate(sk.id)}
+                              >
+                                删除
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      ))}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {removeSkill.isError && (
+            <p role="alert" className="mt-2 text-xs text-destructive">
+              {errorMessage(removeSkill.error)}
+            </p>
+          )}
+          {canEdit && <SkillUploader key={id} projectId={id} disabled={archived} />}
+        </div>
+      )}
+    </div>
+  );
 
   return (
     <div className="space-y-5">
@@ -597,6 +713,15 @@ export default function ProjectDetail() {
           onClose={() => setSessionOpen(false)}
         />
       )}
+      {skillDialogId && (
+        <SkillDialog
+          projectId={p.id}
+          skillId={skillDialogId}
+          canEdit={canEdit}
+          archived={archived}
+          onClose={() => setSkillDialogId(null)}
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {previewVersion ? (
@@ -630,12 +755,15 @@ export default function ProjectDetail() {
             </CardHeader>
             <CardContent className="space-y-4">
               {!canEdit ? (
-                <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 px-3 py-3 text-sm">
-                  <p className="font-medium">你是该项目的只读成员</p>
-                  <p className="text-xs leading-relaxed text-muted-foreground">
-                    如需上传材料、发起生成或切换当前版本，请联系项目所有者将你调整为可编辑。
-                  </p>
-                </div>
+                <>
+                  <div className="space-y-1 rounded-lg border border-border/70 bg-muted/40 px-3 py-3 text-sm">
+                    <p className="font-medium">你是该项目的只读成员</p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      如需上传材料、发起生成或切换当前版本，请联系项目所有者将你调整为可编辑。
+                    </p>
+                  </div>
+                  {skillsSection}
+                </>
               ) : (
               <form onSubmit={onSubmitRun} className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
@@ -804,102 +932,7 @@ export default function ProjectDetail() {
                   )}
                 </div>
 
-                <div className="rounded-lg border border-border/70">
-                  <button
-                    type="button"
-                    onClick={() => setSkillsOpen((v) => !v)}
-                    aria-expanded={skillsOpen}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
-                  >
-                    <span className="flex-1">
-                      技能{skillCount > 0 ? `（${skillCount} 个）` : "（可选）"}
-                    </span>
-                    {skillsOpen ? (
-                      <ChevronUp className="size-4" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-4" aria-hidden="true" />
-                    )}
-                  </button>
-
-                  {skillsOpen && (
-                    <div className="border-t border-border/70 px-3 pb-3">
-                      {skills.isLoading && <div className="pt-3"><ListSkeleton rows={1} /></div>}
-                      {skills.isError && (
-                        <ErrorState
-                          className="py-6"
-                          message={errorMessage(skills.error)}
-                          onRetry={() => void skills.refetch()}
-                        />
-                      )}
-                      {skills.data && skills.data.skills.length === 0 && (
-                        <p className="pt-3 text-xs text-muted-foreground">
-                          上传自己的 SKILL.md，为模型补充领域做法与输出约定；下一次生成生效
-                        </p>
-                      )}
-                      {skills.data && skills.data.skills.length > 0 && (
-                        <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
-                          {skills.data.skills.map((sk) => {
-                            const deleteButton = (disabled: boolean) => (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="xs"
-                                disabled={disabled}
-                                className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive"
-                              >
-                                删除
-                              </Button>
-                            );
-                            return (
-                              <li key={sk.id} className="flex items-start gap-2.5 rounded-lg px-2 py-2 hover:bg-muted/60">
-                                <div className="min-w-0 flex-1">
-                                  <p className="truncate font-mono text-sm font-medium">{sk.name}</p>
-                                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-                                    {sk.description}
-                                  </p>
-                                </div>
-                                {archived ? (
-                                  <ReasonTip reason="项目已归档，恢复后才能删除技能">
-                                    {deleteButton(true)}
-                                  </ReasonTip>
-                                ) : (
-                                  <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                      {deleteButton(removeSkill.isPending)}
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent>
-                                      <AlertDialogHeader>
-                                        <AlertDialogTitle>删除技能</AlertDialogTitle>
-                                        <AlertDialogDescription>
-                                          确定删除技能「{sk.name}」？之后的生成将不再加载它。
-                                        </AlertDialogDescription>
-                                      </AlertDialogHeader>
-                                      <AlertDialogFooter>
-                                        <AlertDialogCancel>取消</AlertDialogCancel>
-                                        <AlertDialogAction
-                                          variant="destructive"
-                                          onClick={() => removeSkill.mutate(sk.id)}
-                                        >
-                                          删除
-                                        </AlertDialogAction>
-                                      </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                  </AlertDialog>
-                                )}
-                              </li>
-                            );
-                          })}
-                        </ul>
-                      )}
-                      {removeSkill.isError && (
-                        <p role="alert" className="mt-2 text-xs text-destructive">
-                          {errorMessage(removeSkill.error)}
-                        </p>
-                      )}
-                      <SkillUploader key={id} projectId={id} disabled={archived} />
-                    </div>
-                  )}
-                </div>
+                {skillsSection}
 
                 <div className="flex flex-wrap items-center gap-3">
                   {archived ? (
