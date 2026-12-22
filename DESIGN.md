@@ -6,7 +6,7 @@ source-of-truth:
   - apps/web/src/index.css            # 色板 / 圆角 / 阴影 / 动效 token 唯一定义点
   - apps/web/src/lib/status.ts        # 状态 → 文案 + Badge variant 唯一映射
   - apps/web/src/components/ui/       # 基础组件，页面不重复造控件
-description: "Code Phalanx 的产品演示生成平台界面：暗色默认（深靛蓝暗场、顶部极淡氛围光、轻玻璃顶栏与浮层、浮雕卡片），浅色为同源备选；靛蓝主色承载品牌与主操作；状态色由 lib/status.ts 统一映射；全站 token 化，禁止平行色板。"
+description: "Code Phalanx 多人协作 Agent 开发平台界面：暗色默认、靛蓝品牌主色、清晰的项目协作与运行反馈；全站 token 化，禁止平行色板。"
 
 colors:
   brand:
@@ -174,7 +174,7 @@ components:
 
 ## Overview
 
-Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台：上传材料 → 写提示词 → Agent 在隔离容器生成 Vite + React 演示站 → 预览、迭代、下载源码。界面需要让非工程用户也能看懂当前进行到哪一步、为什么失败、下一步做什么。
+Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材料、提示词、技能与连续会话，共同构建和迭代应用、内部工具与交互原型。界面需要让每位协作者都能看懂项目进展、Agent 正在做什么、失败原因与下一步操作。
 
 设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻，暗色氛围延续到系统内，但不把背景图、浮尘或大面积光斑搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、暖白底、柔和浮雕，通过顶栏 `ThemeToggle` 切换。
 

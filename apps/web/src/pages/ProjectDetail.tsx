@@ -788,7 +788,7 @@ export default function ProjectDetail() {
                   rows={5}
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
-                  placeholder="例如：基于上传的方案文档做一个面向连锁零售客户的会员运营方案演示，突出三个核心卖点"
+                  placeholder="例如：基于上传的材料构建一个客户服务数据看板，支持指标筛选、趋势对比与明细查看"
                   aria-label="生成提示词"
                   className="min-h-28"
                 />
@@ -1106,7 +1106,7 @@ export default function ProjectDetail() {
                 className="py-16"
                 decor="preview"
                 title="完成第一次生成后，在这里预览"
-                description="在左侧描述你想要的演示，生成成功后可以直接查看、继续迭代或下载源码"
+                description="在左侧描述想构建的应用或工具，生成成功后可以直接查看、继续迭代或下载源码"
               />
             )}
           </CardContent>

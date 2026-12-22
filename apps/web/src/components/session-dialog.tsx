@@ -138,7 +138,7 @@ export function SessionDialog({ projectId, canEdit, archived, hasActiveRun, hasC
                     </AlertDialogContent>
                   </AlertDialog>
                 </div>
-                <p className="text-xs text-muted-foreground">整理会调用你的默认模型生成摘要，会产生少量 token 与费用；两者都不会改动演示站文件。</p>
+                <p className="text-xs text-muted-foreground">整理会调用你的默认模型生成摘要，会产生少量 token 与费用；两者都不会改动项目文件。</p>
               </section>
             )}
 

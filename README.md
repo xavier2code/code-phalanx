@@ -17,7 +17,7 @@
   <strong>English</strong> · <a href="README.zh-CN.md">简体中文</a>
 </p>
 
-A self-hosted cloud demo-site generation platform for product and sales teams: upload Word / Markdown / PDF materials, write a prompt, and [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) (v1.10.0) inside an isolated container generates a previewable, interactive static Vite + React demo site — with continuous conversational iteration in the same project and full version history.
+A self-hosted collaborative Agent development platform: teams work together in shared projects with per-user model keys, reference materials, prompt templates, reusable skills, continuous [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) sessions, and versioned interactive web deliverables. Members can iterate together, review execution history, share results, and download source while Agent workspaces run in isolated containers.
 
 - **Fully BYOK** (bring your own key): the platform ships no shared model key. Each user configures their own Anthropic / OpenAI / Google / DeepSeek / OpenRouter / Zhipu Z.AI / MiniMax / Kimi / Qwen or custom OpenAI-compatible endpoint in Settings (the last four use pi's built-in provider presets).
   - **Per-user keys are an intentional design decision — do not turn this into a shared key pool or admin-provisioned keys.** Model quota and concurrency are carried by each user's own account; sharing one key causes contention, provider rate limits, and murky billing and responsibility. `provider_credentials` is therefore strictly isolated by `user_id`, and admins cannot configure keys on a member's behalf (see rule 20 in `AGENTS.md`).

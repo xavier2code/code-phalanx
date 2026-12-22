@@ -217,7 +217,7 @@ export function ShareDialog({ projectId, versions, initialVersionId, canEdit, ar
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>分享演示</DialogTitle>
+          <DialogTitle>分享成果</DialogTitle>
           <DialogDescription>生成一个可设密码与有效期的链接；撤销后立即失效。访问统计只记录次数与日期，不记录访客身份。</DialogDescription>
         </DialogHeader>
 

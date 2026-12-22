@@ -100,7 +100,7 @@ export function evaluateSiteFiles(files: Array<{ path: string; content: string }
 
     const networkCall = firstLineWith(content, /\b(fetch\s*\(|XMLHttpRequest|WebSocket\s*\(|EventSource\s*\(|sendBeacon|axios\.)/);
     if (networkCall) {
-      issues.push({ ruleId: "network-call", message: "不得发起网络请求，演示站必须是纯静态自包含页面", detail: `${f.path}: ${networkCall}` });
+      issues.push({ ruleId: "network-call", message: "不得发起网络请求，交付页面必须是纯静态自包含应用", detail: `${f.path}: ${networkCall}` });
     }
 
     const routing = firstLineWith(content, /react-router|BrowserRouter|createBrowserRouter|window\.location\.(?:pathname|href)|location\.pathname|history\.pushState/);

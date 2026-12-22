@@ -84,7 +84,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（当前 Pi 会话；restore / 手动重置会换新）、`current_version_id`（循环外键，ON DELETE SET NULL）、`session_stats` / `session_stats_updated_at` | 一个项目 = 一个演示站 + 一条当前 Pi 会话 + 一段迭代历史。`session_stats` 只含上下文与用量统计，不含对话 / 摘要原文。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
+| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（当前 Pi 会话；restore / 手动重置会换新）、`current_version_id`（循环外键，ON DELETE SET NULL）、`session_stats` / `session_stats_updated_at` | 一个项目 = 一个团队 Agent 工作区 + 一组可版本化交付物 + 一条当前 Pi 会话 + 一段协作历史。`session_stats` 只含上下文与用量统计，不含对话 / 摘要原文。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
 | `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行、切换当前版本，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 

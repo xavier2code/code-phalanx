@@ -4,7 +4,7 @@
 
 ## 这是什么
 
-云端演示站生成平台：用户上传材料 + 写提示词，`pi-coding-agent`（1.10.0）在隔离容器里生成 Vite + React 静态站。pnpm monorepo，TypeScript，全部跑在 Docker Compose 里（Caddy + Postgres + api + worker）。
+多人协作的 Agent 开发平台：团队围绕共享项目持续协作，使用材料、提示词模板、可复用技能与 `pi-coding-agent`（1.10.0）连续会话构建和迭代 Web 应用、内部工具与交互原型。pnpm monorepo，TypeScript，全部跑在 Docker Compose 里（Caddy + Postgres + api + worker）。
 
 - `apps/api` Fastify 5 + better-auth + Drizzle：所有 HTTP 接口与 SSE
 - `apps/worker` 队列抢占、工作区准备、拉起 pi 容器、RPC 客户端、事件归一化、发布

@@ -17,7 +17,7 @@
   <a href="README.md">English</a> · <strong>简体中文</strong>
 </p>
 
-面向产品与销售人员的云端演示生成平台：上传 Word / Markdown / PDF 材料，写一段提示词，平台里的 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent)（v1.10.0）在隔离容器内生成一个可预览、可交互的静态 Vite + React 演示站，支持在同一项目里持续对话迭代并保留版本历史。
+面向团队的多人协作 Agent 开发平台：成员围绕共享项目持续协作，使用各自的模型 Key、参考材料、提示词模板与可复用技能，通过 [pi-coding-agent](https://www.npmjs.com/package/@earendil-works/pi-coding-agent) 的连续会话构建和迭代交互式 Web 成果。平台保留运行历史与版本，支持成果分享和源码下载，Agent 工作区在隔离容器内运行。
 
 - 模型 Key **完全 BYOK**：平台不内置任何公共 Key，用户在「设置」里配置自己的 Anthropic / OpenAI / Google / DeepSeek / OpenRouter / 智谱 Z.AI / MiniMax / Kimi / Qwen 或自定义 OpenAI 兼容端点（后四家使用 pi 内置的国内 provider 配置）。
   - **每人各自配 Key 是有意的设计，不要改成共享 Key 池或管理员代配**：模型的用量与并发能力由每个人自己的账号额度承担，共用一个 Key 会互相挤占并发、撞供应商限流，费用与责任也说不清。`provider_credentials` 因此严格按 `user_id` 隔离，管理员也无法替成员配置（见 `AGENTS.md` 规则 20）。
