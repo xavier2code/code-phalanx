@@ -9,6 +9,7 @@ import {
 import { materials, projects, providerCredentials, runEvents, runs, users } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db, pool } from "../db";
+import { readConcurrency } from "../lib/platform-settings";
 import {
   loadEditableProject,
   loadEditableRun,
@@ -82,21 +83,50 @@ export async function runRoutes(app: FastifyInstance) {
       if (c.status === "queued") queued += n;
       else running += n;
     }
+    const concurrency = await readConcurrency();
+    // 排队位置按全局 FIFO（claimNextRun 的 ORDER BY created_at）计算：
+    // 位置 = 排在自己前面、且对全平台可见的 queued 数 + 1。用最近 50 次成功运行的中位耗时估等待，
+    // 没有历史数据时不给 ETA（宁可不说，也不编一个）
+    const { rows: aheadRows } = await pool.query<{ id: string; ahead: number }>(
+      `SELECT q.id,
+              (SELECT count(*)::int FROM runs o
+                WHERE o.status = 'queued' AND o.created_at < q.created_at) AS ahead
+         FROM runs q WHERE q.status = 'queued'`,
+    );
+    const aheadOf = new Map(aheadRows.map((r) => [r.id, r.ahead]));
+    const { rows: durRows } = await pool.query<{ d: number }>(
+      `SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms) AS d
+         FROM (SELECT duration_ms FROM runs
+                WHERE status = 'succeeded' AND duration_ms IS NOT NULL
+                ORDER BY created_at DESC LIMIT 50) t`,
+    );
+    const medianMs = durRows[0]?.d == null ? null : Math.round(Number(durRows[0].d));
+    const eta = (ahead: number): number | null => {
+      if (medianMs == null) return null;
+      // 并发为 c 时，前面 ahead 个任务大约需要 ceil(ahead / c) 批；再加半批作为当前批次已跑部分的近似
+      return Math.round(((Math.ceil(ahead / concurrency) + 0.5) * medianMs) / 1000);
+    };
     return {
       running,
       queued,
-      runs: rows.map((r) => ({
-        id: r.id,
-        projectId: r.project_id,
-        projectName: r.project_name,
-        status: r.status,
-        prompt: r.prompt,
-        createdAt: r.created_at,
-        startedAt: r.started_at,
-        userId: r.user_id,
-        userName: r.user_name,
-        isMine: r.user_id === user.id,
-      })),
+      concurrency,
+      runs: rows.map((r) => {
+        const ahead = aheadOf.get(r.id) ?? 0;
+        return {
+          id: r.id,
+          projectId: r.project_id,
+          projectName: r.project_name,
+          status: r.status,
+          prompt: r.prompt,
+          createdAt: r.created_at,
+          startedAt: r.started_at,
+          userId: r.user_id,
+          userName: r.user_name,
+          isMine: r.user_id === user.id,
+          queuePosition: r.status === "queued" ? ahead + 1 : null,
+          estimatedWaitSec: r.status === "queued" ? eta(ahead) : null,
+        };
+      }),
     };
   });
 

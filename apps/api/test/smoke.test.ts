@@ -241,3 +241,64 @@ test("API smoke：/api/runs/active 只返回可见项目的活跃运行", async 
   const anon = await app.inject({ method: "GET", url: "/api/runs/active" });
   assert.equal(anon.statusCode, 401);
 });
+
+test("API smoke：并发设置——成员只读、管理员可改、越界 400、立即生效于 /runs/active", async () => {
+  // 成员：可读（排队提示要显示并发数），不可写
+  const member = await newSession(app);
+  const read1 = await app.inject({
+    method: "GET",
+    url: "/api/settings/platform",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal(read1.statusCode, 200, `read ${read1.statusCode}: ${read1.body}`);
+  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number } }).settings;
+  assert.equal(typeof initial.concurrency, "number");
+  assert.equal(initial.min, 1);
+  assert.equal(initial.max, 8);
+
+  const memberWrite = await app.inject({
+    method: "PATCH",
+    url: "/api/admin/settings",
+    payload: { concurrency: 3 },
+    headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(memberWrite.statusCode, 403, `member PATCH 应 403, got ${memberWrite.statusCode}`);
+
+  // 管理员：改 / 读回 / 越界拒绝
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  for (const bad of [0, 9, 1.5]) {
+    const r = await app.inject({
+      method: "PATCH",
+      url: "/api/admin/settings",
+      payload: { concurrency: bad },
+      headers: { cookie: admin.cookie, origin: APP },
+    });
+    assert.equal(r.statusCode, 400, `concurrency=${bad} 应 400, got ${r.statusCode}`);
+  }
+  const ok = await app.inject({
+    method: "PATCH",
+    url: "/api/admin/settings",
+    payload: { concurrency: 3 },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(ok.statusCode, 200, `PATCH ${ok.statusCode}: ${ok.body}`);
+  assert.equal((ok.json() as { settings: { concurrency: number } }).settings.concurrency, 3);
+
+  const read2 = await app.inject({
+    method: "GET",
+    url: "/api/settings/platform",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal((read2.json() as { settings: { concurrency: number } }).settings.concurrency, 3, "改完立即读回");
+
+  const active = await app.inject({
+    method: "GET",
+    url: "/api/runs/active",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal((active.json() as { concurrency: number }).concurrency, 3, "/runs/active 应带最新并发数");
+
+  // 还原：避免影响其它用例（本文件共享一个 app 与库）
+  await db.execute(sql`delete from platform_settings where id = 1`);
+});

@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StepProgress } from "@/components/ui/step-progress";
 import { Markdown } from "@/components/markdown";
+import { useActiveRuns } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
 import { RUN_STEPS, runProgress, runStatusMeta, runStatusStep } from "@/lib/status";
@@ -299,6 +300,29 @@ export function RunStream({ run, onDone }: RunStreamProps) {
   const st = runStatusMeta(status);
   const progress = runProgress(status, reachedStep);
 
+  // 排队中：从跨项目活跃列表里找到自己这条的排队位置（同顶栏指示器一个数据源）
+  const activeRuns = useActiveRuns();
+  const queueInfo =
+    active && status === "queued"
+      ? (activeRuns.data?.runs ?? []).find((r) => r.id === run.id)
+      : undefined;
+  const queueText = (() => {
+    if (status !== "queued" || !activeRuns.data) return null;
+    const c = activeRuns.data.concurrency;
+    if (!queueInfo || queueInfo.queuePosition == null) {
+      return `等待调度${c != null ? `（当前并发 ${c}）` : ""}，通常几秒内开始`;
+    }
+    const ahead = queueInfo.queuePosition - 1;
+    const eta =
+      queueInfo.estimatedWaitSec != null && queueInfo.estimatedWaitSec > 0
+        ? `，预计约 ${Math.max(1, Math.round(queueInfo.estimatedWaitSec / 60))} 分钟`
+        : "";
+    const par = c != null && c > 1 ? `（同时执行 ${c} 个）` : "";
+    return ahead === 0
+      ? `下一个执行${par}，马上开始`
+      : `前面还有 ${ahead} 个任务${par}${eta}；可以先去别的页面，任务不会中断`;
+  })();
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -320,6 +344,12 @@ export function RunStream({ run, onDone }: RunStreamProps) {
               ? "实时连接断开，正在重连…"
               : "实时连接不可用，已切换为轮询更新"}
           </AlertDescription>
+        </Alert>
+      )}
+
+      {active && queueText && (
+        <Alert>
+          <AlertDescription>{queueText}</AlertDescription>
         </Alert>
       )}
 

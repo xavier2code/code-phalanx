@@ -53,6 +53,12 @@ erDiagram
 |---|---|---|
 | `invites` | `code` UNIQUE、`email`（可选限定）、`note`、`expires_at`、`used_by` / `used_at`、`revoked_at`、`created_by`（可空，便于 CLI 生成首个管理员邀请） | 邀请链接 = `APP_BASE_URL + /register?invite=<code>`。注册接口校验：未撤销、未使用、未过期、如绑定邮箱需匹配；注册成功后写 `used_by/used_at`。 |
 
+### 平台设置
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `platform_settings` | 单行（`id = 1`，CHECK 保证）、`concurrency`（1~8，CHECK）、`updated_by`、`updated_at` | 管理员在「管理 → 用量统计」调整的生成并发数；worker 每次调度前最多每 2s 读一次，读失败沿用上次值。**行不存在 = 从未改过**，api / worker 都回退到 `.env` 的 `WORKER_CONCURRENCY`；只有写入时才建行。 |
+
 ### 模型凭据（BYOK）
 
 | 表 | 关键列 | 说明 |
@@ -176,12 +182,14 @@ data/
 | `DELETE /api/projects/:id/materials/:materialId` | 已实现 | 删除数据库行（DELETE 带 `status <> 'converting'` 条件，与 worker 抢占通过行锁串行，解析中返回 409）并清理 `storage/uploads/<pid>/<mid>/` 原件与转换后的 `.md`；`workspace/inputs` 每次运行整体重建，无需处理 |
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | `queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
-| `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 项目 owner / 成员 / admin；每条带 `isMine`（只有自己发起的才发通知）与排队信息；另返回全局 `running` / `queued`（与 `concurrency`，见管理页并发设置）。**必须注册在 `/runs/:runId` 之前** |
+| `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 项目 owner / 成员 / admin；每条带 `isMine`（只有自己发起的才发通知）、`queuePosition`（按全局 FIFO `created_at` 算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id` |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
 | `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
+| `GET /api/settings/platform` | 已实现 | 任意登录用户可读 `{ concurrency, min, max }`（排队提示要显示并发数）。行不存在时返回 `.env` 的 `WORKER_CONCURRENCY` |
+| `PATCH /api/admin/settings` | 已实现 | 仅管理员。body `{ concurrency }`（1~8，越界 400）；单行 upsert 进 `platform_settings`，**worker 下一个调度 tick 生效，无需重启**；调低不中断在跑的任务，只是不再接新任务 |
 | `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率=`succeeded/(succeeded+failed+canceled+timed_out)`、输入/输出/缓存读/缓存写与总 Token、费用合计、平均耗时）、`byUser`（按用户聚合，含姓名邮箱，按费用降序）、`byDay`（按天聚合，补齐区间内无运行的日期为 0） |
 
 事件类型（`run_events.kind`，定义在 `@phalanx/shared`）：

@@ -16,7 +16,7 @@ function elapsedText(iso: string | null): string {
   return minutes > 0 ? `${minutes} 分 ${seconds} 秒` : `${seconds} 秒`;
 }
 
-function waitText(item: ActiveRunItem): string {
+function waitText(item: ActiveRunItem, concurrency: number | undefined): string {
   if (item.status !== "queued") return "";
   const ahead = item.queuePosition != null ? Math.max(0, item.queuePosition - 1) : null;
   const eta =
@@ -24,7 +24,9 @@ function waitText(item: ActiveRunItem): string {
       ? `，预计约 ${Math.max(1, Math.round(item.estimatedWaitSec / 60))} 分钟`
       : "";
   if (ahead == null) return "排队中";
-  return ahead === 0 ? `下一个执行${eta}` : `前面还有 ${ahead} 个任务${eta}`;
+  // 并发为 1 时「前面还有 N 个」就是全部信息；并发 >1 时补上「同时执行 N 个」免得用户以为要一个个等
+  const par = concurrency != null && concurrency > 1 ? `（同时执行 ${concurrency} 个）` : "";
+  return ahead === 0 ? `下一个执行${par}${eta}` : `前面还有 ${ahead} 个任务${par}${eta}`;
 }
 
 /**
@@ -98,11 +100,18 @@ export function ActiveRunsIndicator() {
         <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border/70 bg-popover p-1.5 shadow-lg">
           <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
+            {data?.concurrency != null && (
+              <span>
+                {" "}· 当前并发 {data.concurrency}
+                {data.queued > 0 ? ` · 排队 ${data.queued}` : ""}
+                {data.running > 0 ? ` · 执行中 ${data.running}` : ""}
+              </span>
+            )}
           </p>
           <ul className="max-h-80 space-y-0.5 overflow-y-auto">
             {runs.map((r) => {
               const st = runStatusMeta(r.status);
-              const wait = waitText(r);
+              const wait = waitText(r, data?.concurrency);
               return (
                 <li key={r.id}>
                   <button

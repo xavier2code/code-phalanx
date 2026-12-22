@@ -8,11 +8,35 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let running = 0;
 let stopping = false;
+let concurrency = env.WORKER_CONCURRENCY;
+let concurrencyCheckedAt = 0;
+
+/**
+ * 管理员在管理页改并发（platform_settings）后无需重启 worker：
+ * 这里最多每 2s 读一次 DB，读失败就沿用上一次的值（设置表不可用不该停掉调度）。
+ */
+async function currentConcurrency(): Promise<number> {
+  if (Date.now() - concurrencyCheckedAt < 2000) return concurrency;
+  concurrencyCheckedAt = Date.now();
+  try {
+    const { rows } = await pool.query<{ concurrency: number }>(
+      "SELECT concurrency FROM platform_settings WHERE id = 1",
+    );
+    const next = rows[0]?.concurrency;
+    if (typeof next === "number" && next >= 1) {
+      if (next !== concurrency) console.log(`[worker] concurrency ${concurrency} → ${next}`);
+      concurrency = next;
+    }
+  } catch (err) {
+    console.warn("[worker] read concurrency failed, keeping", concurrency, (err as Error).message);
+  }
+  return concurrency;
+}
 
 async function tick(): Promise<boolean> {
   if (await convertOnePendingMaterial()) return true;
 
-  if (running < env.WORKER_CONCURRENCY) {
+  if (running < (await currentConcurrency())) {
     const run = await claimNextRun(env.WORKER_ID);
     if (run) {
       running += 1;
@@ -47,7 +71,7 @@ async function main(): Promise<void> {
   }
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
   console.log(
-    `[worker] started id=${env.WORKER_ID} concurrency=${env.WORKER_CONCURRENCY}` +
+    `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
       ` staleRuns=${cleaned.staleRuns} staleMaterials=${cleaned.staleMaterials}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),

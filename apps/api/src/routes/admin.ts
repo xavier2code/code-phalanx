@@ -3,11 +3,20 @@ import { asc, desc, eq, gte, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { LIMITS } from "@phalanx/shared";
-import { invites, runs, sessions, users } from "@phalanx/db/schema";
-import { requireAdmin } from "../auth";
+import {
+  CONCURRENCY_MAX,
+  CONCURRENCY_MIN,
+  invites,
+  platformSettings,
+  runs,
+  sessions,
+  users,
+} from "@phalanx/db/schema";
+import { requireAdmin, requireUser } from "../auth";
 import { db } from "../db";
 import { env } from "../env";
 import { HttpError } from "../lib/errors";
+import { readConcurrency } from "../lib/platform-settings";
 
 const patchUserBody = z
   .object({
@@ -47,6 +56,10 @@ const createInviteBody = z.object({
   email: z.email().optional(),
   note: z.string().trim().max(120).optional(),
   expiresInDays: z.number().int().min(1).max(30).default(LIMITS.inviteTtlDays),
+});
+
+const settingsBody = z.object({
+  concurrency: z.number().int().min(CONCURRENCY_MIN).max(CONCURRENCY_MAX),
 });
 
 export async function adminRoutes(app: FastifyInstance) {
@@ -199,6 +212,34 @@ export async function adminRoutes(app: FastifyInstance) {
     });
 
     return { user: updated };
+  });
+
+  // ---- 平台设置（并发数） ----
+
+  app.get("/settings/platform", async (req) => {
+    await requireUser(req);
+    return {
+      settings: {
+        concurrency: await readConcurrency(),
+        min: CONCURRENCY_MIN,
+        max: CONCURRENCY_MAX,
+      },
+    };
+  });
+
+  app.patch("/admin/settings", async (req) => {
+    const user = await requireAdmin(req);
+    const body = settingsBody.parse(req.body);
+    // 单行 upsert：并发改动时后写赢，改的就是当前值
+    const [row] = await db
+      .insert(platformSettings)
+      .values({ id: 1, concurrency: body.concurrency, updatedBy: user.id, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: platformSettings.id,
+        set: { concurrency: body.concurrency, updatedBy: user.id, updatedAt: new Date() },
+      })
+      .returning();
+    return { settings: row };
   });
 
   app.get("/admin/usage", async (req) => {

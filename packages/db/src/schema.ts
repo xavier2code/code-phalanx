@@ -299,3 +299,17 @@ export const runEvents = pgTable(
   },
   (t) => [uniqueIndex("run_events_run_seq").on(t.runId, t.seq)],
 );
+
+// ---------------------------------------------------------------------------
+// 平台设置：单行（id = 1），管理员在管理页调整，worker 调度前读取
+// ---------------------------------------------------------------------------
+/** 并发数允许的范围；与迁移里的 CHECK、API 的校验、worker 的兜底保持一致 */
+export const CONCURRENCY_MIN = 1;
+export const CONCURRENCY_MAX = 8;
+
+export const platformSettings = pgTable("platform_settings", {
+  id: integer("id").primaryKey().default(1),
+  concurrency: integer("concurrency").notNull().default(1),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  updatedAt: updatedAt(),
+});

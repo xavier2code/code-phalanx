@@ -12,6 +12,8 @@ const schema = z.object({
     .string()
     .default("anthropic,openai,google,deepseek,openrouter,custom"),
   ALLOW_CUSTOM_BASE_URL: z.string().default("true"),
+  // 仅作并发设置的初始默认（管理员从未在管理页改过时生效）；实际值以 platform_settings 为准
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
 });
 
 export const env = schema.parse(process.env);
