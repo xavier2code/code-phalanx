@@ -51,6 +51,16 @@ export interface PromptTemplate {
   updatedAt: string;
 }
 
+export interface ProjectSkill {
+  id: string;
+  /** frontmatter 里的 name（唯一，也是 /workspace/skills/<name>/ 的目录名） */
+  name: string;
+  description: string;
+  uploadedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectWithRole extends Project {
   /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */
   role: ProjectAccessRole;
