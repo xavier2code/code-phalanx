@@ -393,6 +393,27 @@ export const promptTemplates = pgTable(
   ],
 );
 
+// 项目自定义 skill：worker 每轮写成 /workspace/skills/<name>/SKILL.md，pi 用 --skill 整目录加载
+export const projectSkills = pgTable(
+  "project_skills",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    content: text("content").notNull(),
+    uploadedBy: text("uploaded_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("project_skills_project_name").on(t.projectId, t.name),
+    index("project_skills_project_idx").on(t.projectId, t.createdAt),
+  ],
+);
+
 export const sessionOperations = pgTable(
   "session_operations",
   {
