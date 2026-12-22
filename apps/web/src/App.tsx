@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
+import { useEffect } from "react";
 import {
   NavLink,
   Navigate,
@@ -75,11 +76,15 @@ function Layout() {
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium transition-colors ${
+    `group relative inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors after:absolute after:inset-x-3 after:bottom-0.5 after:h-0.5 after:origin-center after:scale-x-0 after:rounded-full after:bg-primary after:transition-transform after:duration-300 after:ease-spring after:content-[''] ${
       isActive
-        ? "bg-primary/10 text-primary"
-        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+        ? "bg-primary/10 text-primary after:scale-x-100"
+        : "text-muted-foreground hover:bg-accent hover:text-accent-foreground hover:after:scale-x-50"
     }`;
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [location.pathname]);
 
   const handleSignOut = async () => {
     await signOut().catch(() => {});
@@ -151,7 +156,9 @@ function Layout() {
             void qc.resetQueries();
           }}
         >
-          <Outlet />
+          <div key={location.pathname} className="page-enter">
+            <Outlet />
+          </div>
         </ErrorBoundary>
       </main>
     </div>

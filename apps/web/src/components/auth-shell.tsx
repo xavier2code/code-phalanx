@@ -8,6 +8,7 @@ import {
 
 import authHero from "@/assets/auth-hero.jpg";
 import { BrandMark } from "@/components/brand-mark";
+import { MarchDecor } from "@/components/decor";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 const HERO_LINES = ["上传材料", "描述目标", "生成演示"] as const;
@@ -175,8 +176,9 @@ export function AuthShell({
         </div>
       </main>
 
-      <footer className="auth-footer relative z-10 pb-6 text-center text-xs text-white/60">
-        内部使用 · 账号由管理员发放邀请注册
+      <footer className="auth-footer relative z-10 flex flex-col items-center gap-2 pb-6 text-center text-xs text-white/60">
+        <MarchDecor className="opacity-80" />
+        <span>内部使用 · 账号由管理员发放邀请注册</span>
       </footer>
     </div>
   );

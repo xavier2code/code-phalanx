@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import {
   Select,
   SelectContent,
@@ -153,43 +154,20 @@ export default function Admin() {
     <div className="space-y-5">
       <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计与服务器资源" />
 
-      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
-        <Button
-          type="button"
-          variant={tab === "members" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("members")}
-        >
-          成员
-        </Button>
-        <Button
-          type="button"
-          variant={tab === "invites" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("invites")}
-        >
-          邀请记录
-        </Button>
-        <Button
-          type="button"
-          variant={tab === "usage" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("usage")}
-        >
-          用量统计
-        </Button>
-        <Button
-          type="button"
-          variant={tab === "resources" ? "secondary" : "ghost"}
-          size="sm"
-          onClick={() => setTab("resources")}
-        >
-          服务器资源
-        </Button>
-      </div>
+      <SegmentedTabs
+        ariaLabel="管理页面分区"
+        value={tab}
+        onChange={setTab}
+        items={[
+          { value: "members", label: "成员" },
+          { value: "invites", label: "邀请记录" },
+          { value: "usage", label: "用量统计" },
+          { value: "resources", label: "服务器资源" },
+        ]}
+      />
 
       {tab === "invites" && (
-        <>
+        <div className="tab-panel space-y-5">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">创建邀请</CardTitle>
@@ -389,11 +367,11 @@ export default function Admin() {
           )}
         </CardContent>
       </Card>
-        </>
+        </div>
       )}
 
       {tab === "members" && (
-        <>
+        <div className="tab-panel space-y-5">
       <Card>
         <CardHeader>
           <CardTitle className="text-base">成员</CardTitle>
@@ -562,11 +540,11 @@ export default function Admin() {
         </CardContent>
       </Card>
 
-        </>
+        </div>
       )}
 
       {tab === "usage" && (
-      <section className="space-y-3">
+      <section className="tab-panel space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h2 className="text-base font-semibold">用量统计</h2>
           <Select
@@ -719,7 +697,7 @@ export default function Admin() {
                                 <span className="text-muted-foreground">{d.date.slice(5)}</span>
                                 <span className="h-2 overflow-hidden rounded bg-muted">
                                   <span
-                                    className="block h-full rounded bg-primary"
+                                    className="bar-fill block h-full rounded bg-primary"
                                     style={{ width: `${Math.max(width, 2)}%` }}
                                   />
                                 </span>
@@ -740,7 +718,11 @@ export default function Admin() {
       </section>
       )}
 
-      {tab === "resources" && <ServerResourcesPanel />}
+      {tab === "resources" && (
+        <div className="tab-panel">
+          <ServerResourcesPanel />
+        </div>
+      )}
     </div>
   );
 }

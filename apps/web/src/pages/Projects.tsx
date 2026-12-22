@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -18,13 +18,14 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { projectRoleMeta } from "@/lib/status";
 import type { Project, ProjectWithRole } from "@/lib/types";
-import { cn, formatRelativeTime } from "@/lib/utils";
+import { formatRelativeTime } from "@/lib/utils";
 
 function ProjectCardSkeleton() {
   return (
@@ -34,35 +35,6 @@ function ProjectCardSkeleton() {
       <Skeleton className="h-4 w-4/5" />
       <Skeleton className="mt-2 h-3 w-1/2" />
     </Card>
-  );
-}
-
-function FilterTab({
-  active,
-  count,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  count: number;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      aria-pressed={active}
-      onClick={onClick}
-      className={cn(
-        "inline-flex items-center gap-1.5 rounded-md px-3 py-1 text-xs font-medium transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none",
-        active
-          ? "bg-card text-foreground shadow-xs"
-          : "text-muted-foreground hover:text-foreground",
-      )}
-    >
-      {children}
-      <span className="text-muted-foreground tabular-nums">{count}</span>
-    </button>
   );
 }
 
@@ -248,53 +220,27 @@ export default function Projects() {
 
       {projects.data && allProjects.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-          <div
-            role="group"
-            aria-label="按归属筛选"
-            className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
-          >
-            <FilterTab
-              active={scopeFilter === "all"}
-              count={allProjects.length}
-              onClick={() => setScopeParam("")}
-            >
-              全部
-            </FilterTab>
-            <FilterTab
-              active={scopeFilter === "owned"}
-              count={ownedProjects.length}
-              onClick={() => setScopeParam("owned")}
-            >
-              我创建的
-            </FilterTab>
-            <FilterTab
-              active={scopeFilter === "shared"}
-              count={sharedProjects.length}
-              onClick={() => setScopeParam("shared")}
-            >
-              我参与的
-            </FilterTab>
-          </div>
-          <div
-            role="group"
-            aria-label="按状态筛选"
-            className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
-          >
-            <FilterTab
-              active={statusFilter === "active"}
-              count={activeProjects.length}
-              onClick={() => setStatusParam("")}
-            >
-              进行中
-            </FilterTab>
-            <FilterTab
-              active={statusFilter === "archived"}
-              count={archivedProjects.length}
-              onClick={() => setStatusParam("archived")}
-            >
-              已归档
-            </FilterTab>
-          </div>
+          <SegmentedTabs
+            ariaLabel="按归属筛选"
+            size="xs"
+            value={scopeFilter}
+            onChange={(next) => setScopeParam(next === "all" ? "" : next)}
+            items={[
+              { value: "all", label: "全部", count: allProjects.length },
+              { value: "owned", label: "我创建的", count: ownedProjects.length },
+              { value: "shared", label: "我参与的", count: sharedProjects.length },
+            ]}
+          />
+          <SegmentedTabs
+            ariaLabel="按状态筛选"
+            size="xs"
+            value={statusFilter}
+            onChange={(next) => setStatusParam(next === "active" ? "" : next)}
+            items={[
+              { value: "active", label: "进行中", count: activeProjects.length },
+              { value: "archived", label: "已归档", count: archivedProjects.length },
+            ]}
+          />
           {keyword && (
             <span className="text-xs text-muted-foreground">
               在「{scopeLabel}」中找到 {filtered.length} 个匹配项目
@@ -382,13 +328,19 @@ export default function Projects() {
       )}
 
       {filtered.length > 0 && (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          key={`${scopeFilter}-${statusFilter}`}
+          className="stagger-list grid gap-4 sm:grid-cols-2 lg:grid-cols-3"
+        >
           {filtered.map((p) => (
-            <Card key={p.id} className="group h-full gap-0 p-5 transition-shadow duration-200 hover:shadow-(--shadow-lift)">
+            <Card
+              key={p.id}
+              className="group h-full gap-0 p-5 transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1 hover:shadow-(--shadow-lift)"
+            >
               <div className="flex items-start justify-between gap-2">
                 <Link
                   to={`/projects/${p.id}`}
-                  className="min-w-0 truncate text-base font-semibold hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  className="min-w-0 truncate text-base font-semibold transition-colors duration-200 group-hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
                 >
                   {p.name}
                 </Link>

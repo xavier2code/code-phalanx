@@ -46,7 +46,7 @@ function UsageBar({ percent }: { percent: number | null }) {
   return (
     <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
       <div
-        className={`h-full rounded-full ${barClass(percent)}`}
+        className={`bar-fill h-full rounded-full ${barClass(percent)}`}
         style={{ width: `${width}%` }}
       />
     </div>

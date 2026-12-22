@@ -455,6 +455,203 @@
   }
 }
 
+/* ---- 动效层：页面 / 列表 / 标签 / 折叠 / 装饰 GIF ----
+   基础态即最终可见态；位移动画只在 no-preference 下启用，避免 reduced-motion 下停留在不可见帧。 */
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 340ms var(--ease-spring),
+    opacity 220ms ease;
+}
+.collapse-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.collapse-grid > * {
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* 像素风装饰 GIF：透明底，由底板提供明暗主题适配；reduced-motion 下隐藏 GIF，改显静态标记 */
+.decor-gif {
+  image-rendering: pixelated;
+}
+.decor-static {
+  display: none;
+}
+.decor-plate {
+  background:
+    radial-gradient(
+      120% 110% at 28% 12%,
+      color-mix(in oklab, var(--primary) 14%, transparent),
+      transparent 68%
+    ),
+    color-mix(in oklab, var(--primary) 5%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 10%, transparent);
+}
+.dark .decor-plate {
+  background:
+    radial-gradient(
+      120% 110% at 28% 12%,
+      color-mix(in oklab, var(--primary) 20%, transparent),
+      transparent 70%
+    ),
+    color-mix(in oklab, var(--primary) 8%, var(--card));
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--primary) 16%, transparent);
+}
+
+/* 进度 / 用量条：挂载时从 0 展开，数值刷新时宽度平滑过渡 */
+.bar-fill {
+  transition:
+    width 700ms var(--ease-spring),
+    background-color 300ms ease;
+}
+.bar-grow {
+  transform-origin: left;
+}
+
+/* 骨架屏：柔和扫光替代呼吸闪烁 */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--accent);
+}
+
+@keyframes motion-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes motion-preview {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes motion-popover {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes motion-theme-icon {
+  from {
+    opacity: 0;
+    transform: rotate(-70deg) scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes motion-decor-float {
+  from {
+    transform: translate3d(0, 1px, 0);
+  }
+  to {
+    transform: translate3d(0, -2px, 0);
+  }
+}
+@keyframes motion-bar-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes skeleton-sweep {
+  to {
+    transform: translateX(100%);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .page-enter {
+    animation: motion-rise 460ms var(--ease-editorial) both;
+  }
+  .rise-in {
+    animation: motion-rise 420ms var(--ease-editorial) both;
+  }
+  .tab-panel {
+    animation: motion-rise 340ms var(--ease-editorial) both;
+  }
+  .preview-enter {
+    animation: motion-preview 440ms var(--ease-editorial) both;
+  }
+  .popover-enter {
+    transform-origin: top right;
+    animation: motion-popover 240ms var(--ease-spring) both;
+  }
+  .stagger-list > * {
+    animation: motion-rise 480ms var(--ease-editorial) both;
+  }
+  .stagger-list > *:nth-child(2) {
+    animation-delay: 40ms;
+  }
+  .stagger-list > *:nth-child(3) {
+    animation-delay: 80ms;
+  }
+  .stagger-list > *:nth-child(4) {
+    animation-delay: 120ms;
+  }
+  .stagger-list > *:nth-child(5) {
+    animation-delay: 160ms;
+  }
+  .stagger-list > *:nth-child(6) {
+    animation-delay: 200ms;
+  }
+  .stagger-list > *:nth-child(7) {
+    animation-delay: 240ms;
+  }
+  .stagger-list > *:nth-child(8) {
+    animation-delay: 280ms;
+  }
+  .stagger-list > *:nth-child(n + 9) {
+    animation-delay: 320ms;
+  }
+  .theme-icon-in {
+    animation: motion-theme-icon 340ms var(--ease-spring) both;
+  }
+  .decor-float {
+    animation: motion-decor-float 6.5s ease-in-out infinite alternate;
+  }
+  .bar-fill {
+    animation: motion-bar-grow 700ms var(--ease-editorial) both;
+  }
+  .bar-grow {
+    animation: motion-bar-grow 520ms var(--ease-editorial) both;
+  }
+  .skeleton-shimmer::after {
+    position: absolute;
+    inset: 0;
+    content: "";
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--card) 60%, transparent),
+      transparent
+    );
+    transform: translateX(-100%);
+    animation: skeleton-sweep 1.5s ease-in-out infinite;
+  }
+}
+
 /* ---- 可达性：尊重系统「减少动态效果」 ---- */
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -464,5 +661,11 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .decor-gif {
+    display: none !important;
+  }
+  .decor-static {
+    display: flex;
   }
 }

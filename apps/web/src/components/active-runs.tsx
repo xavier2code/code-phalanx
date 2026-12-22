@@ -1,6 +1,6 @@
-import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { MarchDecor } from "@/components/decor";
 import { useActiveRuns, type ActiveRunItem } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
 import { notifyRunFinished } from "@/lib/notify";
@@ -93,11 +93,11 @@ export function ActiveRunsIndicator() {
         aria-label={`进行中的生成任务 ${runs.length} 个`}
         className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
       >
-        <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+        <MarchDecor />
         <span>进行中 {runs.length}</span>
       </button>
       {open && (
-        <div className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border/70 bg-popover p-1.5 shadow-lg">
+        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-lg border border-border/70 bg-popover p-1.5 shadow-lg">
           <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
             {data?.concurrency != null && (

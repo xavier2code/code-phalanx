@@ -17,7 +17,9 @@ export function ThemeToggle() {
         runThemeTransition(() => setTheme(isDark ? "light" : "dark"))
       }
     >
-      {isDark ? <Sun /> : <Moon />}
+      <span key={isDark ? "sun" : "moon"} className="theme-icon-in inline-flex">
+        {isDark ? <Sun /> : <Moon />}
+      </span>
     </Button>
   );
 }

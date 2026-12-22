@@ -7,7 +7,6 @@ import {
 } from "@phalanx/shared";
 import {
   ChevronDown,
-  ChevronUp,
   Loader2,
   X,
 } from "lucide-react";
@@ -22,6 +21,7 @@ import { ProjectMembersDialog } from "@/components/project-members-dialog";
 import { PromptLibraryDialog } from "@/components/prompt-library-dialog";
 import { ReasonTip } from "@/components/reason-tip";
 import { RunStream } from "@/components/run-stream";
+import { SegmentedTabs } from "@/components/ui/segmented-tabs";
 import { SessionDialog } from "@/components/session-dialog";
 import { ShareDialog } from "@/components/share-dialog";
 import { SkillDialog } from "@/components/skill-dialog";
@@ -481,37 +481,41 @@ export default function ProjectDetail() {
         type="button"
         onClick={() => setSkillsOpen(!skillsExpanded)}
         aria-expanded={skillsExpanded}
+        aria-controls="project-skills-panel"
         className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
       >
         <span className="flex-1">
           项目技能{skillCount > 0 ? `（${skillCount} 个）` : canEdit ? "（可选）" : "（暂无）"}
         </span>
-        {skillsExpanded ? (
-          <ChevronUp className="size-4" aria-hidden="true" />
-        ) : (
-          <ChevronDown className="size-4" aria-hidden="true" />
-        )}
+        <ChevronDown
+          className={cn(
+            "size-4 shrink-0 transition-transform duration-300 ease-spring",
+            skillsExpanded && "rotate-180",
+          )}
+          aria-hidden="true"
+        />
       </button>
 
-      {skillsExpanded && (
-        <div className="border-t border-border/70 px-3 pb-3">
-          {skills.isLoading && <div className="pt-3"><ListSkeleton rows={1} /></div>}
-          {skills.isError && (
-            <ErrorState
-              className="py-6"
-              message={errorMessage(skills.error)}
-              onRetry={() => void skills.refetch()}
-            />
-          )}
-          {skills.data && skills.data.skills.length === 0 && (
-            <p className="pt-3 text-xs text-muted-foreground">
-              {canEdit
-                ? "上传 SKILL.md 或含脚本、参考文档、素材的技能包（文件夹 / .zip），为模型补充领域做法；下一次生成生效"
-                : "项目还没有上传自定义技能"}
-            </p>
-          )}
-          {skills.data && skills.data.skills.length > 0 && (
-            <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
+      <div id="project-skills-panel" className="collapse-grid" data-open={skillsExpanded}>
+        <div className="min-h-0 overflow-hidden" inert={!skillsExpanded || undefined}>
+          <div className="border-t border-border/70 px-3 pb-3">
+            {skills.isLoading && <div className="pt-3"><ListSkeleton rows={1} /></div>}
+            {skills.isError && (
+              <ErrorState
+                className="py-6"
+                message={errorMessage(skills.error)}
+                onRetry={() => void skills.refetch()}
+              />
+            )}
+            {skills.data && skills.data.skills.length === 0 && (
+              <p className="pt-3 text-xs text-muted-foreground">
+                {canEdit
+                  ? "上传 SKILL.md 或含脚本、参考文档、素材的技能包（文件夹 / .zip），为模型补充领域做法；下一次生成生效"
+                  : "项目还没有上传自定义技能"}
+              </p>
+            )}
+            {skills.data && skills.data.skills.length > 0 && (
+              <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
               {skills.data.skills.map((sk) => {
                 const deleteButton = (disabled: boolean) => (
                   <Button
@@ -588,8 +592,9 @@ export default function ProjectDetail() {
             </p>
           )}
           {canEdit && <SkillUploader key={id} projectId={id} disabled={archived} />}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   );
 
@@ -823,6 +828,7 @@ export default function ProjectDetail() {
                     type="button"
                     onClick={() => setMaterialsOpen((v) => !v)}
                     aria-expanded={materialsOpen}
+                    aria-controls="project-materials-panel"
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/60"
                   >
                     <span className="flex-1">
@@ -831,30 +837,33 @@ export default function ProjectDetail() {
                         <span className="ml-1 text-muted-foreground">已选 {selected.size} 份</span>
                       )}
                     </span>
-                    {materialsOpen ? (
-                      <ChevronUp className="size-4" aria-hidden="true" />
-                    ) : (
-                      <ChevronDown className="size-4" aria-hidden="true" />
-                    )}
+                    <ChevronDown
+                      className={cn(
+                        "size-4 shrink-0 transition-transform duration-300 ease-spring",
+                        materialsOpen && "rotate-180",
+                      )}
+                      aria-hidden="true"
+                    />
                   </button>
 
-                  {materialsOpen && (
-                    <div className="border-t border-border/70 px-3 pb-3">
-                      {materials.isLoading && <div className="pt-3"><ListSkeleton /></div>}
-                      {materials.isError && (
-                        <ErrorState
-                          className="py-6"
-                          message={errorMessage(materials.error)}
-                          onRetry={() => void materials.refetch()}
-                        />
-                      )}
-                      {materials.data && materials.data.materials.length === 0 && (
-                        <p className="pt-3 text-xs text-muted-foreground">
-                          支持 .docx / .md / .pdf；不上传材料也可以直接描述需求生成
-                        </p>
-                      )}
-                      {materials.data && materials.data.materials.length > 0 && (
-                        <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
+                  <div id="project-materials-panel" className="collapse-grid" data-open={materialsOpen}>
+                    <div className="min-h-0 overflow-hidden" inert={!materialsOpen || undefined}>
+                      <div className="border-t border-border/70 px-3 pb-3">
+                        {materials.isLoading && <div className="pt-3"><ListSkeleton /></div>}
+                        {materials.isError && (
+                          <ErrorState
+                            className="py-6"
+                            message={errorMessage(materials.error)}
+                            onRetry={() => void materials.refetch()}
+                          />
+                        )}
+                        {materials.data && materials.data.materials.length === 0 && (
+                          <p className="pt-3 text-xs text-muted-foreground">
+                            支持 .docx / .md / .pdf；不上传材料也可以直接描述需求生成
+                          </p>
+                        )}
+                        {materials.data && materials.data.materials.length > 0 && (
+                          <ul className="max-h-64 space-y-1 overflow-y-auto pt-2">
                           {materials.data.materials.map((m) => {
                             const st = materialStatusMeta(m.status);
                             const dlpHitCount = m.dlpHits?.reduce((n, h) => n + h.count, 0) ?? 0;
@@ -935,8 +944,9 @@ export default function ProjectDetail() {
                         </p>
                       )}
                       <MaterialUploader key={id} projectId={id} disabled={archived} />
+                      </div>
                     </div>
-                  )}
+                  </div>
                 </div>
 
                 {skillsSection}
@@ -982,7 +992,7 @@ export default function ProjectDetail() {
           </Card>
 
           {viewedRun && (
-            <Card>
+            <Card className="rise-in">
               <CardHeader>
                 <CardTitle className="text-base">运行过程</CardTitle>
                 <CardDescription className="line-clamp-2 min-w-0 break-words">
@@ -1051,7 +1061,7 @@ export default function ProjectDetail() {
           </CardHeader>
           <CardContent>
             {previewVersion ? (
-              <div className="space-y-3">
+              <div key={previewVersion.id} className="preview-enter space-y-3">
                 <iframe
                   key={previewVersion.id}
                   title={`${p.name} v${previewVersion.versionNo} 预览`}
@@ -1094,6 +1104,7 @@ export default function ProjectDetail() {
             ) : (
               <EmptyState
                 className="py-16"
+                decor="preview"
                 title="完成第一次生成后，在这里预览"
                 description="在左侧描述你想要的演示，生成成功后可以直接查看、继续迭代或下载源码"
               />
@@ -1106,27 +1117,20 @@ export default function ProjectDetail() {
         <CardHeader>
           <CardTitle className="text-base">版本与运行</CardTitle>
           <CardAction>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="历史类型">
-              <Button
-                type="button"
-                variant={historyTab === "versions" ? "secondary" : "ghost"}
-                size="xs"
-                onClick={() => setHistoryTab("versions")}
-              >
-                版本（{allVersions.length}）
-              </Button>
-              <Button
-                type="button"
-                variant={historyTab === "runs" ? "secondary" : "ghost"}
-                size="xs"
-                onClick={() => setHistoryTab("runs")}
-              >
-                运行记录（{runs.data?.runs.length ?? 0}）
-              </Button>
-            </div>
+            <SegmentedTabs
+              ariaLabel="历史类型"
+              size="xs"
+              value={historyTab}
+              onChange={setHistoryTab}
+              items={[
+                { value: "versions", label: `版本（${allVersions.length}）` },
+                { value: "runs", label: `运行记录（${runs.data?.runs.length ?? 0}）` },
+              ]}
+            />
           </CardAction>
         </CardHeader>
         <CardContent>
+          <div key={historyTab} className="tab-panel">
           {historyTab === "versions" ? (
             versions.isLoading ? (
               <ListSkeleton />
@@ -1296,6 +1300,7 @@ export default function ProjectDetail() {
               })}
             </ul>
           )}
+          </div>
         </CardContent>
       </Card>
     </div>

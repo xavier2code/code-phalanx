@@ -6,6 +6,7 @@ import {
 } from "@phalanx/shared";
 import { ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MarchDecor } from "@/components/decor";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -327,6 +328,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <Badge variant={st.variant}>{st.label}</Badge>
+        {active && <MarchDecor className="opacity-90" />}
         {active && stage && (
           <span className="text-xs text-muted-foreground">{stage.label}</span>
         )}
@@ -338,7 +340,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       </div>
 
       {active && (conn === "reconnecting" || conn === "polling") && (
-        <Alert>
+        <Alert className="rise-in">
           <AlertDescription>
             {conn === "reconnecting"
               ? "实时连接断开，正在重连…"
@@ -348,13 +350,13 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       )}
 
       {active && queueText && (
-        <Alert>
+        <Alert className="rise-in">
           <AlertDescription>{queueText}</AlertDescription>
         </Alert>
       )}
 
       {active && compaction !== null && (
-        <Alert>
+        <Alert className="rise-in">
           <AlertDescription>
             {compactionStartLabel(compaction as CompactionPayload["reason"])}
           </AlertDescription>
@@ -364,7 +366,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
 
       {activity.length > 0 && (
-        <ul className="space-y-1 text-xs text-muted-foreground" aria-label="正在进行的操作">
+        <ul className="stagger-list space-y-1 text-xs text-muted-foreground" aria-label="正在进行的操作">
           {activity.map((item, i) => (
             <li key={`${i}-${item.label}`} className="flex min-w-0 items-baseline gap-1.5">
               <span aria-hidden="true">·</span>
@@ -383,7 +385,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       )}
 
       {thinking && (
-        <div className="rounded-lg border border-border/70 bg-muted/40">
+        <div className="rise-in rounded-lg border border-border/70 bg-muted/40">
           <button
             type="button"
             onClick={() => setThinkingOpen((open) => !open)}
@@ -396,26 +398,28 @@ export function RunStream({ run, onDone }: RunStreamProps) {
             <span>{thinkingActive ? "思考中…" : `思考过程（${thinking.length} 字）`}</span>
             <ChevronDown
               className={cn(
-                "ml-auto size-3.5 shrink-0 transition-transform",
+                "ml-auto size-3.5 shrink-0 transition-transform duration-300 ease-spring",
                 thinkingOpen && "rotate-180",
               )}
               aria-hidden="true"
             />
           </button>
-          {thinkingOpen && (
-            <div
-              ref={thinkingRef}
-              onScroll={handleThinkingScroll}
-              className="max-h-48 overflow-y-auto border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground"
-            >
-              {thinking}
+          <div className="collapse-grid" data-open={thinkingOpen}>
+            <div className="min-h-0 overflow-hidden" inert={!thinkingOpen || undefined}>
+              <div
+                ref={thinkingRef}
+                onScroll={handleThinkingScroll}
+                className="max-h-48 overflow-y-auto border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground"
+              >
+                {thinking}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       )}
 
       {text && (
-        <div className="relative">
+        <div className="rise-in relative">
           <div
             ref={textRef}
             onScroll={handleTextScroll}
@@ -429,7 +433,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
               variant="secondary"
               size="xs"
               onClick={scrollToBottom}
-              className="absolute right-2 bottom-2 shadow-xs"
+              className="rise-in absolute right-2 bottom-2 shadow-xs"
             >
               回到底部
             </Button>
@@ -438,7 +442,7 @@ export function RunStream({ run, onDone }: RunStreamProps) {
       )}
 
       {error && (
-        <div className="space-y-1">
+        <div className="rise-in space-y-1">
           <p className="flex items-start gap-1.5 text-sm break-words text-destructive">
             <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span>{error.message}</span>
