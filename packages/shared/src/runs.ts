@@ -65,6 +65,10 @@ export const LIMITS = {
   maxGoalChars: 500,
   maxSkillsPerProject: 10,
   maxSkillBytes: 64 * 1024,
+  maxSkillFileBytes: 2 * 1024 * 1024,
+  maxSkillBundleBytes: 5 * 1024 * 1024,
+  maxSkillArchiveBytes: 6 * 1024 * 1024,
+  maxSkillFiles: 50,
   allowedExts: ["docx", "md", "pdf"] as const,
   inviteTtlDays: 7,
 } as const;

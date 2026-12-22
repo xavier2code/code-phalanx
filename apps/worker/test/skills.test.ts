@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { isValidSkillName, parseSkillManifest } from "@phalanx/shared";
+import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import {
+  inspectSkillEntryPath,
+  isValidSkillName,
+  normalizeSkillBundle,
+  parseSkillManifest,
+} from "@phalanx/shared";
 
 function ok(content: string) {
   const result = parseSkillManifest(content);
@@ -68,5 +76,113 @@ const extras = ok(
 assert.equal(extras.name, "with-extra");
 assert.equal(extras.description, "带其他字段");
 
+// 多文件技能包：路径规范化与目录结构
+assert.deepEqual(inspectSkillEntryPath("dir/"), { kind: "skip" });
+assert.deepEqual(inspectSkillEntryPath("__MACOSX/._SKILL.md"), { kind: "skip" });
+assert.deepEqual(inspectSkillEntryPath(".DS_Store"), { kind: "skip" });
+assert.deepEqual(inspectSkillEntryPath("pdf-tools\\scripts\\run.sh"), {
+  kind: "file",
+  path: "pdf-tools/scripts/run.sh",
+});
+assert.equal(inspectSkillEntryPath("../evil.sh").kind, "invalid");
+assert.equal(inspectSkillEntryPath("/etc/passwd").kind, "invalid");
+assert.equal(inspectSkillEntryPath("C:\\Windows\\win.ini").kind, "invalid");
+assert.equal(inspectSkillEntryPath("tools/.env").kind, "invalid");
+assert.equal(inspectSkillEntryPath("tools/run.exe").kind, "invalid");
+assert.equal(
+  (inspectSkillEntryPath("tools/run.exe") as { code: string }).code,
+  "unsupported_file_type",
+);
+
+const rootBundle = normalizeSkillBundle([
+  { path: "scripts/run.sh", data: "sh" },
+  { path: "SKILL.md", data: "m" },
+  { path: ".DS_Store", data: "junk" },
+  { path: "__MACOSX/._SKILL.md", data: "junk" },
+  { path: "assets/logo.png", data: "png" },
+]);
+assert.ok(rootBundle.ok);
+assert.deepEqual(
+  rootBundle.files.map((f) => f.path),
+  ["SKILL.md", "assets/logo.png", "scripts/run.sh"],
+);
+assert.equal(rootBundle.files[1]!.data, "png");
+
+const wrappedBundle = normalizeSkillBundle([
+  { path: "pdf-tools/SKILL.md", data: "m" },
+  { path: "pdf-tools/scripts/extract.sh", data: "sh" },
+  { path: "pdf-tools/references/formats.md", data: "ref" },
+]);
+assert.ok(wrappedBundle.ok);
+assert.deepEqual(
+  wrappedBundle.files.map((f) => f.path),
+  ["SKILL.md", "references/formats.md", "scripts/extract.sh"],
+);
+
+function failBundle(entries: Array<{ path: string; data: string }>, pattern: RegExp) {
+  const result = normalizeSkillBundle(entries);
+  assert.equal(result.ok, false, `应当拒绝：${JSON.stringify(entries)}`);
+  assert.match((result as { error: string }).error, pattern);
+}
+failBundle([{ path: "scripts/run.sh", data: "sh" }], /根目录必须包含 SKILL\.md/);
+failBundle([{ path: "SKILL.md", data: "m" }, { path: "tools/../evil.sh", data: "x" }], /\.\./);
+failBundle([{ path: "SKILL.md", data: "m" }, { path: "/etc/passwd", data: "x" }], /绝对路径/);
+failBundle([{ path: "SKILL.md", data: "m" }, { path: "tools/.env", data: "x" }], /隐藏文件/);
+failBundle([{ path: "SKILL.md", data: "m" }, { path: "tools/run.exe", data: "x" }], /不支持的文件类型/);
+failBundle([{ path: "SKILL.md", data: "m" }, { path: "nested/skill.md", data: "x" }], /嵌套/);
+failBundle(
+  [{ path: "SKILL.md", data: "m" }, { path: "scripts/a.sh", data: "1" }, { path: "scripts/a.sh", data: "2" }],
+  /重复文件/,
+);
+failBundle([], /技能包是空的/);
+
 console.log("✓ SKILL.md frontmatter 解析与校验覆盖合法 / 非法 / 边界情况");
+console.log("✓ 多文件技能包路径校验、垃圾文件过滤与顶层目录剥离");
+
+// syncSkills：按整棵目录树写入 /workspace/skills/<name>/，每轮先清空旧文件
+const dataDir = await mkdtemp(path.join(os.tmpdir(), "phalanx-skills-sync-"));
+process.env.DATABASE_URL = "postgres://unused";
+process.env.CREDENTIALS_ENC_KEY = "0".repeat(64);
+process.env.DATA_DIR = dataDir;
+const { syncSkills } = await import("../src/workspace");
+
+try {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  const root = path.join(dataDir, "workspaces", projectId, "skills", "pdf-tools");
+  const manifest = "---\nname: pdf-tools\ndescription: 测试多文件技能\n---\n正文\n";
+  await syncSkills(projectId, [
+    {
+      name: "pdf-tools",
+      content: manifest,
+      files: [
+        { path: "assets/icon.png", data: Buffer.from([0x89, 0x50, 0x4e]) },
+        { path: "references/formats.md", data: Buffer.from("# 支持格式\n") },
+        { path: "scripts/run.sh", data: Buffer.from("echo ok\n") },
+      ],
+    },
+  ]);
+  assert.equal(await readFile(path.join(root, "SKILL.md"), "utf8"), manifest);
+  assert.equal(await readFile(path.join(root, "references/formats.md"), "utf8"), "# 支持格式\n");
+  assert.equal(await readFile(path.join(root, "scripts/run.sh"), "utf8"), "echo ok\n");
+  assert.deepEqual([...(await readFile(path.join(root, "assets/icon.png")))], [0x89, 0x50, 0x4e]);
+
+  // 下一轮不再有附带文件：旧目录被整体清空重建
+  await syncSkills(projectId, [{ name: "pdf-tools", content: manifest, files: [] }]);
+  await assert.rejects(stat(path.join(root, "scripts/run.sh")), /ENOENT/);
+  assert.equal(await readFile(path.join(root, "SKILL.md"), "utf8"), manifest);
+
+  // 即使绕过 API 写库，worker 写入前仍拒绝越界路径、嵌套 SKILL.md 与未规范化的反斜杠路径
+  for (const badPath of ["../evil.sh", "/etc/passwd", "sub/SKILL.md", "scripts\\run.sh", ".env"]) {
+    await assert.rejects(
+      syncSkills(projectId, [
+        { name: "pdf-tools", content: manifest, files: [{ path: badPath, data: Buffer.from("x") }] },
+      ]),
+      /不合法的文件路径/,
+      `应当拒绝非法路径：${badPath}`,
+    );
+  }
+} finally {
+  await rm(dataDir, { recursive: true, force: true });
+}
+console.log("✓ syncSkills 重建技能整目录树、清理旧文件并拒绝非法路径");
 console.log("ALL PASSED");

@@ -414,6 +414,22 @@ export const projectSkills = pgTable(
   ],
 );
 
+// 技能的附带文件（脚本、参考文档、素材等）；SKILL.md 正文仍存 project_skills.content
+export const projectSkillFiles = pgTable(
+  "project_skill_files",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    skillId: uuid("skill_id")
+      .notNull()
+      .references(() => projectSkills.id, { onDelete: "cascade" }),
+    path: text("path").notNull(),
+    data: bytea("data").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("project_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
 export const sessionOperations = pgTable(
   "session_operations",
   {

@@ -12,6 +12,8 @@ import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
 import type { LightMyRequestResponse } from "fastify";
 import { sql } from "drizzle-orm";
+import { strToU8, zipSync } from "fflate";
+import { LIMITS } from "@phalanx/shared";
 import { runMigrations } from "@phalanx/db/migrate";
 import { projects, promptTemplates, providerCredentials, runs, sessionOperations, versions } from "@phalanx/db/schema";
 import { encryptSecret } from "@phalanx/shared/crypto";
@@ -133,7 +135,7 @@ async function listRuns(app: App, s: Session, projectId: string): Promise<Array<
   return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
 }
 
-function uploadSkill(app: App, s: Session, projectId: string, filename: string, content: string) {
+function uploadSkillTo(app: App, s: Session, url: string, filename: string, content: string) {
   const boundary = `----phalanx-smoke-${randomUUID()}`;
   const payload = Buffer.concat([
     Buffer.from(
@@ -144,7 +146,7 @@ function uploadSkill(app: App, s: Session, projectId: string, filename: string, 
   ]);
   return app.inject({
     method: "POST",
-    url: `/api/projects/${projectId}/skills`,
+    url,
     payload,
     headers: {
       cookie: s.cookie,
@@ -152,6 +154,101 @@ function uploadSkill(app: App, s: Session, projectId: string, filename: string, 
       "content-type": `multipart/form-data; boundary=${boundary}`,
     },
   });
+}
+
+function uploadSkill(app: App, s: Session, projectId: string, filename: string, content: string) {
+  return uploadSkillTo(app, s, `/api/projects/${projectId}/skills`, filename, content);
+}
+
+function uploadSkillBinaryTo(
+  app: App,
+  s: Session,
+  url: string,
+  filename: string,
+  data: Buffer,
+  contentType: string,
+) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const payload = Buffer.concat([
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${contentType}\r\n\r\n`,
+    ),
+    data,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  return app.inject({
+    method: "POST",
+    url,
+    payload,
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
+function uploadSkillBinary(
+  app: App,
+  s: Session,
+  projectId: string,
+  filename: string,
+  data: Buffer,
+  contentType: string,
+) {
+  return uploadSkillBinaryTo(app, s, `/api/projects/${projectId}/skills`, filename, data, contentType);
+}
+
+function uploadSkillBundleTo(
+  app: App,
+  s: Session,
+  url: string,
+  entries: Array<{ path: string; data: Buffer | string }>,
+  opts?: { paths?: string[] },
+) {
+  const boundary = `----phalanx-smoke-${randomUUID()}`;
+  const chunks: Buffer[] = [];
+  const paths = opts?.paths ?? entries.map((e) => e.path);
+  chunks.push(
+    Buffer.from(
+      `--${boundary}\r\nContent-Disposition: form-data; name="paths"\r\n\r\n${JSON.stringify(paths)}\r\n`,
+    ),
+  );
+  for (const entry of entries) {
+    const filename = entry.path.split("/").pop() || "file";
+    chunks.push(
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="files"; filename="${filename}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
+      ),
+    );
+    chunks.push(Buffer.isBuffer(entry.data) ? entry.data : Buffer.from(entry.data, "utf8"));
+    chunks.push(Buffer.from("\r\n"));
+  }
+  chunks.push(Buffer.from(`--${boundary}--\r\n`));
+  return app.inject({
+    method: "POST",
+    url,
+    payload: Buffer.concat(chunks),
+    headers: {
+      cookie: s.cookie,
+      origin: APP,
+      "content-type": `multipart/form-data; boundary=${boundary}`,
+    },
+  });
+}
+
+function uploadSkillBundle(
+  app: App,
+  s: Session,
+  projectId: string,
+  entries: Array<{ path: string; data: Buffer | string }>,
+  opts?: { paths?: string[] },
+) {
+  return uploadSkillBundleTo(app, s, `/api/projects/${projectId}/skills`, entries, opts);
+}
+
+function skillMd(name: string, description = "多文件技能包"): string {
+  return `---\nname: ${name}\ndescription: ${description}\n---\n\n# 用法\n\n按技能目录里的说明与文件执行。\n`;
 }
 
 test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async () => {
@@ -810,6 +907,266 @@ test("API smoke：项目自定义技能上传、查看、编辑、校验、权�
   assert.equal((missingPatch.json() as { error: string }).error, "skill_not_found");
   const afterDelete = await app.inject({ method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie } });
   assert.equal((afterDelete.json() as { skills: unknown[] }).skills.length, 0);
+});
+
+test("API smoke：多文件技能包（文件夹 / zip）上传、存储、校验与级联删除", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+
+  // 1. 选择文件夹（files + paths）：带顶层目录、脚本 / 参考文档 / 二进制素材与系统垃圾文件
+  const pdfManifest = skillMd("pdf-tools", "处理 PDF 的技能包");
+  const iconBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x01, 0x02]);
+  const folder = await uploadSkillBundle(app, s, projectId, [
+    { path: "pdf-tools/SKILL.md", data: pdfManifest },
+    { path: "pdf-tools/scripts/run.sh", data: "#!/usr/bin/env bash\necho ok\n" },
+    { path: "pdf-tools/references/formats.md", data: "# 支持格式\n\n- PDF\n" },
+    { path: "pdf-tools/assets/icon.png", data: iconBytes },
+    { path: "pdf-tools/.DS_Store", data: "junk" },
+  ]);
+  assert.equal(folder.statusCode, 201, folder.body);
+  const pdfSkill = (folder.json() as {
+    skill: { id: string; name: string; fileCount: number; content?: string };
+  }).skill;
+  assert.equal(pdfSkill.name, "pdf-tools");
+  assert.equal(pdfSkill.fileCount, 4, "SKILL.md + 3 个附带文件（.DS_Store 被忽略）");
+  assert.equal(pdfSkill.content, undefined, "写响应不回传正文");
+
+  const list = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills`, headers: { cookie: s.cookie },
+  });
+  assert.equal(list.statusCode, 200, list.body);
+  const listed = (list.json() as { skills: Array<{ fileCount: number; content?: string }> }).skills;
+  assert.equal(listed.length, 1);
+  assert.equal(listed[0]?.fileCount, 4);
+  assert.equal(listed[0]?.content, undefined, "列表不回传正文");
+
+  const detail = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${pdfSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(detail.statusCode, 200, detail.body);
+  const pdfDetail = (detail.json() as {
+    skill: { content: string; fileCount: number; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(pdfDetail.content, pdfManifest);
+  assert.equal(pdfDetail.fileCount, 4);
+  assert.deepEqual(
+    pdfDetail.files.map((f) => f.path),
+    ["assets/icon.png", "references/formats.md", "scripts/run.sh"],
+  );
+  assert.equal(pdfDetail.files[0]?.sizeBytes, iconBytes.length);
+  assert.equal(pdfDetail.files.some((f) => f.path === "SKILL.md"), false, "SKILL.md 不重复出现在附带文件里");
+
+  // 数据库按相对路径保存原始字节
+  const stored = await pool.query<{ path: string; size_bytes: number; hex: string }>(
+    `SELECT f.path, f.size_bytes, encode(f.data, 'hex') AS hex
+       FROM project_skill_files f JOIN project_skills s ON s.id = f.skill_id
+      WHERE s.project_id = $1 ORDER BY f.path`,
+    [projectId],
+  );
+  assert.deepEqual(
+    stored.rows.map((r) => r.path),
+    ["assets/icon.png", "references/formats.md", "scripts/run.sh"],
+  );
+  assert.equal(stored.rows[0]?.size_bytes, iconBytes.length);
+  assert.equal(stored.rows[0]?.hex, iconBytes.toString("hex"));
+
+  // 2. zip 技能包：顶层目录 + __MACOSX / .DS_Store 垃圾项
+  const excelManifest = skillMd("excel-tools", "处理表格的 zip 技能包");
+  const zipBytes = Buffer.from(
+    zipSync({
+      "excel-tools/SKILL.md": strToU8(excelManifest),
+      "excel-tools/scripts/convert.py": strToU8("print('ok')\n"),
+      "__MACOSX/._SKILL.md": strToU8("junk"),
+      "excel-tools/.DS_Store": strToU8("junk"),
+    }),
+  );
+  const zipped = await uploadSkillBinary(app, s, projectId, "excel-tools.zip", zipBytes, "application/zip");
+  assert.equal(zipped.statusCode, 201, zipped.body);
+  const excelSkill = (zipped.json() as {
+    skill: { id: string; name: string; fileCount: number; content?: string };
+  }).skill;
+  assert.equal(excelSkill.name, "excel-tools");
+  assert.equal(excelSkill.fileCount, 2);
+  assert.equal(excelSkill.content, undefined);
+  const excelDetailRes = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(excelDetailRes.statusCode, 200, excelDetailRes.body);
+  const excelDetail = (excelDetailRes.json() as {
+    skill: { content: string; fileCount: number; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(excelDetail.content, excelManifest);
+  assert.deepEqual(excelDetail.files, [
+    { path: "scripts/convert.py", sizeBytes: Buffer.byteLength("print('ok')\n") },
+  ]);
+
+  // 3. 在线编辑 SKILL.md 不改动附带文件
+  const editedManifest = skillMd("excel-tools-v2", "改名后的 zip 技能包");
+  const patched = await app.inject({
+    method: "PATCH", url: `/api/projects/${projectId}/skills/${excelSkill.id}`,
+    payload: { content: editedManifest }, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(patched.statusCode, 200, patched.body);
+  const patchedSkill = (patched.json() as { skill: { name: string; fileCount: number; content?: string } }).skill;
+  assert.equal(patchedSkill.name, "excel-tools-v2");
+  assert.equal(patchedSkill.fileCount, 2);
+  assert.equal(patchedSkill.content, undefined);
+  const excelAfterPatch = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie },
+  });
+  const excelAfter = (excelAfterPatch.json() as {
+    skill: { content: string; files: Array<{ path: string; sizeBytes: number }> };
+  }).skill;
+  assert.equal(excelAfter.content, editedManifest);
+  assert.equal(excelAfter.files.length, 1);
+
+  // 4. 路径穿越、绝对路径、隐藏文件、扩展名限制、嵌套清单、缺失清单、重复文件与空文件
+  const traversal = await uploadSkillBundle(app, s, projectId, [
+    { path: "bad/SKILL.md", data: skillMd("bad-traversal") },
+    { path: "bad/../evil.sh", data: "echo evil\n" },
+  ]);
+  assert.equal(traversal.statusCode, 400, traversal.body);
+  assert.equal((traversal.json() as { error: string }).error, "invalid_skill");
+
+  const absolute = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-absolute") },
+    { path: "/etc/passwd", data: "root:x:0:0\n" },
+  ]);
+  assert.equal(absolute.statusCode, 400, absolute.body);
+  assert.equal((absolute.json() as { error: string }).error, "invalid_skill");
+
+  const hidden = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-hidden") },
+    { path: ".env", data: "A=1\n" },
+  ]);
+  assert.equal(hidden.statusCode, 400, hidden.body);
+  assert.equal((hidden.json() as { error: string }).error, "invalid_skill");
+
+  const blockedExt = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("bad-ext") },
+    { path: "bin/tool.exe", data: "MZ" },
+  ]);
+  assert.equal(blockedExt.statusCode, 400, blockedExt.body);
+  assert.equal((blockedExt.json() as { error: string }).error, "unsupported_file_type");
+
+  const nested = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("nested-manifest") },
+    { path: "sub/SKILL.md", data: skillMd("inner") },
+  ]);
+  assert.equal(nested.statusCode, 400, nested.body);
+  assert.equal((nested.json() as { error: string }).error, "invalid_skill");
+
+  const missing = await uploadSkillBundle(app, s, projectId, [
+    { path: "only/scripts/run.sh", data: "echo hi\n" },
+  ]);
+  assert.equal(missing.statusCode, 400, missing.body);
+  assert.equal((missing.json() as { error: string }).error, "invalid_skill");
+
+  const duplicate = await uploadSkillBundle(
+    app,
+    s,
+    projectId,
+    [
+      { path: "SKILL.md", data: skillMd("duplicate-file") },
+      { path: "scripts/a.sh", data: "one\n" },
+      { path: "scripts/a.sh", data: "two\n" },
+    ],
+    { paths: ["SKILL.md", "scripts/a.sh", "scripts/a.sh"] },
+  );
+  assert.equal(duplicate.statusCode, 400, duplicate.body);
+  assert.equal((duplicate.json() as { error: string }).error, "invalid_skill");
+
+  const emptyExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("empty-extra") },
+    { path: "scripts/empty.sh", data: "" },
+  ]);
+  assert.equal(emptyExtra.statusCode, 400, emptyExtra.body);
+  assert.equal((emptyExtra.json() as { error: string }).error, "empty_file");
+
+  // 5. 附带文件含密钥（文本走 DLP）
+  const secretExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("leaky-extra") },
+    { path: "scripts/leak.txt", data: "key: sk-abcdefghijklmnopqrstuvwxyz0123456789\n" },
+  ]);
+  assert.equal(secretExtra.statusCode, 400, secretExtra.body);
+  assert.equal((secretExtra.json() as { error: string }).error, "skill_contains_secret");
+
+  // 6. 数量与大小限制
+  const tooMany = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("too-many-files") },
+    ...Array.from({ length: LIMITS.maxSkillFiles }, (_, i) => ({
+      path: `notes/${String(i).padStart(2, "0")}.txt`,
+      data: "x",
+    })),
+  ]);
+  assert.equal(tooMany.statusCode, 400, tooMany.body);
+  assert.equal((tooMany.json() as { error: string }).error, "too_many_skill_files");
+
+  const bigExtra = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("big-extra") },
+    { path: "assets/big.bin.png", data: Buffer.alloc(LIMITS.maxSkillFileBytes + 1, 0x61) },
+  ]);
+  assert.equal(bigExtra.statusCode, 413, bigExtra.body);
+  assert.equal((bigExtra.json() as { error: string }).error, "skill_file_too_large");
+
+  const tooBig = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("too-big-bundle") },
+    ...Array.from({ length: 3 }, (_, i) => ({
+      path: `assets/part-${i}.png`,
+      data: Buffer.alloc(1800 * 1024, 0),
+    })),
+  ]);
+  assert.equal(tooBig.statusCode, 413, tooBig.body);
+  assert.equal((tooBig.json() as { error: string }).error, "skill_too_large");
+
+  // 7. 损坏的 zip 与 zip-slip
+  const brokenZip = await uploadSkillBinary(
+    app, s, projectId, "broken.zip", Buffer.from("not a zip file"), "application/zip",
+  );
+  assert.equal(brokenZip.statusCode, 400, brokenZip.body);
+  assert.equal((brokenZip.json() as { error: string }).error, "invalid_skill");
+
+  const slipZip = Buffer.from(
+    zipSync({
+      "SKILL.md": strToU8(skillMd("zip-slip")),
+      "../escape.sh": strToU8("echo escape\n"),
+    }),
+  );
+  const slip = await uploadSkillBinary(app, s, projectId, "slip.zip", slipZip, "application/zip");
+  assert.equal(slip.statusCode, 400, slip.body);
+  assert.equal((slip.json() as { error: string }).error, "invalid_skill");
+
+  // 8. 权限与归档沿用同一门禁
+  const viewer = await newSession(app);
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${viewer.userId}, 'viewer')`);
+  const viewerBundle = await uploadSkillBundle(app, viewer, projectId, [
+    { path: "SKILL.md", data: skillMd("viewer-bundle") },
+  ]);
+  assert.equal(viewerBundle.statusCode, 403, viewerBundle.body);
+
+  await db.execute(sql`update projects set status = 'archived', archived_at = now() where id = ${projectId}`);
+  const archivedBundle = await uploadSkillBundle(app, s, projectId, [
+    { path: "SKILL.md", data: skillMd("archived-bundle") },
+  ]);
+  assert.equal(archivedBundle.statusCode, 409, archivedBundle.body);
+  assert.equal((archivedBundle.json() as { error: string }).error, "project_archived");
+  await db.execute(sql`update projects set status = 'active', archived_at = null where id = ${projectId}`);
+
+  // 9. 删除技能级联删除附带文件
+  const removed = await app.inject({
+    method: "DELETE", url: `/api/projects/${projectId}/skills/${excelSkill.id}`, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const leftover = await pool.query<{ count: number }>(
+    `SELECT count(*)::int AS count FROM project_skill_files WHERE skill_id = $1`,
+    [excelSkill.id],
+  );
+  assert.equal(leftover.rows[0]?.count, 0);
+  const pdfStill = await app.inject({
+    method: "GET", url: `/api/projects/${projectId}/skills/${pdfSkill.id}`, headers: { cookie: s.cookie },
+  });
+  assert.equal(pdfStill.statusCode, 200, pdfStill.body);
+  assert.equal((pdfStill.json() as { skill: { files: unknown[] } }).skill.files.length, 3);
 });
 
 test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {

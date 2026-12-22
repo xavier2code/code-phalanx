@@ -13,7 +13,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { decryptSecret } from "@phalanx/shared/crypto";
-import { isValidSkillName } from "@phalanx/shared";
+import { SKILL_MANIFEST_FILENAME, inspectSkillEntryPath, isValidSkillName } from "@phalanx/shared";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
@@ -66,9 +66,16 @@ export interface MaterialForRun {
   mdKey: string;
 }
 
+export interface SkillFileForRun {
+  /** 技能目录内的相对路径（不含根目录 SKILL.md） */
+  path: string;
+  data: Buffer;
+}
+
 export interface SkillForRun {
   name: string;
   content: string;
+  files: SkillFileForRun[];
 }
 
 async function exists(target: string): Promise<boolean> {
@@ -111,8 +118,9 @@ export async function syncInputs(projectId: string, materials: MaterialForRun[])
 }
 
 /**
- * 把项目自定义技能写成 `<workspace>/skills/<name>/SKILL.md`（整目录交给 pi 的 --skill）。
- * 每轮整体重建，避免已删除的技能残留；name 已由 API 校验，这里再防一次路径穿越。
+ * 把项目自定义技能写成 `<workspace>/skills/<name>/` 整棵目录（SKILL.md + 附带文件），
+ * 交给 pi 的 --skill 整目录加载。每轮整体重建，避免已删除或改名的文件残留；
+ * name 与文件相对路径已在 API 校验，这里写入前再防一次路径穿越。
  */
 export async function syncSkills(projectId: string, skills: SkillForRun[]): Promise<void> {
   const dir = skillsDir(projectId);
@@ -123,8 +131,26 @@ export async function syncSkills(projectId: string, skills: SkillForRun[]): Prom
       throw new Error(`项目技能名称不合法：${skill.name}`);
     }
     const skillDir = path.join(dir, skill.name);
+    const skillRoot = path.resolve(skillDir);
     await mkdir(skillDir, { recursive: true });
-    await writeFile(path.join(skillDir, "SKILL.md"), skill.content);
+    await writeFile(path.join(skillDir, SKILL_MANIFEST_FILENAME), skill.content);
+    for (const file of skill.files) {
+      const checked = inspectSkillEntryPath(file.path);
+      const base = file.path.split("/").pop()?.toLowerCase() ?? "";
+      if (
+        checked.kind !== "file" ||
+        checked.path !== file.path ||
+        base === SKILL_MANIFEST_FILENAME.toLowerCase()
+      ) {
+        throw new Error(`项目技能「${skill.name}」包含不合法的文件路径：${file.path}`);
+      }
+      const target = path.resolve(skillRoot, ...file.path.split("/"));
+      if (!target.startsWith(`${skillRoot}${path.sep}`)) {
+        throw new Error(`项目技能「${skill.name}」的文件路径越界：${file.path}`);
+      }
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, file.data);
+    }
   }
 }
 

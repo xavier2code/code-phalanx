@@ -1,30 +1,21 @@
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { LIMITS, RESERVED_SKILL_NAMES, parseSkillManifest } from "@phalanx/shared";
-import { projectSkills, projects } from "@phalanx/db/schema";
+import { LIMITS } from "@phalanx/shared";
+import { projectSkillFiles, projectSkills, projects } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
 import { loadEditableProject, loadVisibleProject } from "../lib/access";
 import { HttpError, pgErrorCode } from "../lib/errors";
-// DLP 规则的唯一来源（与守卫、材料转换同一份）
-import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
-
-const MAX_SKILL_KB = Math.round(LIMITS.maxSkillBytes / 1024);
-
-function skillTooLargeError(): HttpError {
-  return new HttpError(413, "skill_too_large", `单个技能文件不能超过 ${MAX_SKILL_KB}KB`);
-}
-
-function isTooLarge(err: unknown): boolean {
-  return (err as { code?: string })?.code === "FST_REQ_FILE_TOO_LARGE";
-}
-
-// 去掉客户端可能带上的路径，只保留文件名本身
-function cleanFilename(raw: string): string {
-  const base = raw.split(/[\\/]/).pop() ?? "";
-  return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
-}
+import {
+  entriesFromSingle,
+  patchSkillBody,
+  readSkillUpload,
+  skillNameExistsError,
+  tooManySkillsError,
+  validateSkillContent,
+  validateSkillUpload,
+} from "../lib/skill-upload";
 
 async function editableProject(user: Parameters<typeof loadEditableProject>[0], projectId: string) {
   const project = await loadEditableProject(user, projectId);
@@ -43,37 +34,14 @@ const skillColumns = {
   updatedAt: projectSkills.updatedAt,
 };
 
-const patchSkillBody = z.object({
-  content: z.string().min(1).max(LIMITS.maxSkillBytes),
-});
+// 技能目录的文件总数（含根目录 SKILL.md；附带文件存在 project_skill_files）
+// 显式写表名：Drizzle 在 sql 模板里渲染列引用不带表前缀，子查询中的 "id" 会被解析成 f.id
+const fileCountExpr = sql<number>`1 + (select count(*)::int from project_skill_files f where f.skill_id = "project_skills"."id")`;
 
-// 上传与在线编辑共用同一套内容校验：大小、UTF-8、frontmatter、保留名与 DLP
-function validateSkillContent(content: string, action: "上传" | "保存"): { name: string; description: string } {
-  if (Buffer.byteLength(content, "utf8") > LIMITS.maxSkillBytes) throw skillTooLargeError();
-  if (content.includes("\0")) {
-    throw new HttpError(400, "invalid_skill", "技能必须是 UTF-8 编码的文本内容");
-  }
-  const parsed = parseSkillManifest(content);
-  if (!parsed.ok) {
-    throw new HttpError(400, "invalid_skill", parsed.error);
-  }
-  if ((RESERVED_SKILL_NAMES as readonly string[]).includes(parsed.name)) {
-    throw new HttpError(
-      400,
-      "skill_name_reserved",
-      `名称「${parsed.name}」是平台内置技能的保留名，请修改 frontmatter 里的 name`,
-    );
-  }
-  const hits = dlpScan(content, "high");
-  if (hits.length > 0) {
-    throw new HttpError(
-      400,
-      "skill_contains_secret",
-      `技能内容中疑似包含密钥（${hits.map((h) => h.label).join("、")}），请移除后再${action}`,
-    );
-  }
-  return { name: parsed.name, description: parsed.description };
-}
+const skillListColumns = {
+  ...skillColumns,
+  fileCount: fileCountExpr,
+};
 
 export async function skillRoutes(app: FastifyInstance) {
   app.get("/projects/:id/skills", async (req) => {
@@ -81,14 +49,14 @@ export async function skillRoutes(app: FastifyInstance) {
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await loadVisibleProject(user, projectId);
     const rows = await db
-      .select(skillColumns)
+      .select(skillListColumns)
       .from(projectSkills)
       .where(eq(projectSkills.projectId, projectId))
       .orderBy(asc(projectSkills.createdAt));
     return { skills: rows };
   });
 
-  // 单个技能详情：带完整 SKILL.md 正文，供查看 / 编辑弹窗使用（列表接口不回传正文）
+  // 单个技能详情：带完整 SKILL.md 正文与附带文件清单（不含文件内容），供查看 / 编辑弹窗使用
   app.get("/projects/:id/skills/:skillId", async (req) => {
     const user = await requireUser(req);
     const params = req.params as { id: string; skillId: string };
@@ -100,18 +68,26 @@ export async function skillRoutes(app: FastifyInstance) {
       .from(projectSkills)
       .where(and(eq(projectSkills.id, skillId), eq(projectSkills.projectId, projectId)));
     if (!skill) throw new HttpError(404, "skill_not_found", "技能不存在");
-    return { skill };
+    const files = await db
+      .select({ path: projectSkillFiles.path, sizeBytes: projectSkillFiles.sizeBytes })
+      .from(projectSkillFiles)
+      .where(eq(projectSkillFiles.skillId, skillId))
+      .orderBy(asc(projectSkillFiles.path));
+    return { skill: { ...skill, fileCount: files.length + 1, files } };
   });
 
-  // multipart 单文件（字段名 file）：只接受单个 .md（SKILL.md 格式，frontmatter 含 name / description）。
-  // 内容存库；worker 每轮把它写成 /workspace/skills/<name>/SKILL.md，随 --skill 整目录交给 pi。
+  // multipart 上传：
+  // - 字段 file：单个 .md（SKILL.md）或 .zip（技能包，可带一层顶层目录）
+  // - 字段 files + paths（JSON 数组）：选择文件夹上传的整目录
+  // SKILL.md 存 project_skills.content，其余文件按相对路径存 project_skill_files；
+  // worker 每轮把整棵目录树重建到 /workspace/skills/<name>/，随 --skill 整目录交给 pi。
   app.post("/projects/:id/skills", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await editableProject(user, projectId);
 
     if (!req.isMultipart()) {
-      throw new HttpError(400, "invalid_request", "请使用 multipart/form-data 上传（字段名 file）");
+      throw new HttpError(400, "invalid_request", "请使用 multipart/form-data 上传（字段名 file 或 files）");
     }
 
     const [{ count }] = await db
@@ -119,76 +95,50 @@ export async function skillRoutes(app: FastifyInstance) {
       .from(projectSkills)
       .where(eq(projectSkills.projectId, projectId));
     if (count >= LIMITS.maxSkillsPerProject) {
-      throw new HttpError(
-        409,
-        "too_many_skills",
-        `每个项目最多上传 ${LIMITS.maxSkillsPerProject} 个技能`,
-      );
+      throw tooManySkillsError(`每个项目最多上传 ${LIMITS.maxSkillsPerProject} 个技能`);
     }
 
-    let file;
-    try {
-      file = await req.file();
-    } catch (err) {
-      if (isTooLarge(err)) throw skillTooLargeError();
-      throw err;
-    }
-    if (!file) {
-      throw new HttpError(400, "file_required", "没有收到文件（字段名 file）");
-    }
+    const upload = await readSkillUpload(req);
+    const entries =
+      upload.kind === "single" ? entriesFromSingle(upload.filename, upload.data) : upload.entries;
+    const validated = validateSkillUpload(entries);
+    const now = new Date();
 
-    const filename = cleanFilename(file.filename ?? "");
-    if (!filename.toLowerCase().endsWith(".md")) {
-      file.file.resume();
-      throw new HttpError(400, "unsupported_file_type", "技能只支持单个 .md 文件（SKILL.md 格式）");
-    }
-
-    let buffer: Buffer;
-    try {
-      buffer = await file.toBuffer();
-    } catch (err) {
-      if (isTooLarge(err)) throw skillTooLargeError();
-      throw err;
-    }
-    if (buffer.length === 0) {
-      throw new HttpError(400, "empty_file", "文件内容为空");
-    }
-    if (buffer.length > LIMITS.maxSkillBytes) {
-      throw skillTooLargeError();
-    }
-    if (buffer.includes(0)) {
-      throw new HttpError(400, "invalid_skill", "请上传 UTF-8 编码的文本 .md 文件");
-    }
-
-    const content = buffer.toString("utf8");
-    const { name, description } = validateSkillContent(content, "上传");
-
-    const [skill] = await db
-      .insert(projectSkills)
-      .values({
-        projectId,
-        name,
-        description,
-        content,
-        uploadedBy: user.id,
-      })
-      .returning(skillColumns)
-      .catch((err: unknown) => {
-        if (pgErrorCode(err) === "23505") {
-          throw new HttpError(
-            409,
-            "skill_name_exists",
-            `已有同名技能「${name}」，请修改 frontmatter 里的 name`,
+    const created = await db
+      .transaction(async (tx) => {
+        const [skill] = await tx
+          .insert(projectSkills)
+          .values({
+            projectId,
+            name: validated.name,
+            description: validated.description,
+            content: validated.manifestContent,
+            uploadedBy: user.id,
+          })
+          .returning(skillColumns);
+        if (validated.files.length > 0) {
+          await tx.insert(projectSkillFiles).values(
+            validated.files.map((file) => ({
+              skillId: skill!.id,
+              path: file.path,
+              data: file.data,
+              sizeBytes: file.data.length,
+            })),
           );
         }
+        await tx.update(projects).set({ updatedAt: now }).where(eq(projects.id, projectId));
+        return skill!;
+      })
+      .catch((err: unknown) => {
+        if (pgErrorCode(err) === "23505") throw skillNameExistsError(validated.name);
         throw err;
       });
-    await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, projectId));
+
     reply.code(201);
-    return { skill };
+    return { skill: { ...created, fileCount: validated.files.length + 1 } };
   });
 
-  // 在线编辑 SKILL.md 全文：frontmatter 里的 name 可改，但要过与上传相同的校验与重名检查
+  // 在线编辑 SKILL.md 全文：frontmatter 里的 name 可改，但要过与上传相同的校验与重名检查；附带文件保持不变
   app.patch("/projects/:id/skills/:skillId", async (req) => {
     const user = await requireUser(req);
     const params = req.params as { id: string; skillId: string };
@@ -204,18 +154,16 @@ export async function skillRoutes(app: FastifyInstance) {
       .where(and(eq(projectSkills.id, skillId), eq(projectSkills.projectId, projectId)))
       .returning(skillColumns)
       .catch((err: unknown) => {
-        if (pgErrorCode(err) === "23505") {
-          throw new HttpError(
-            409,
-            "skill_name_exists",
-            `已有同名技能「${name}」，请修改 frontmatter 里的 name`,
-          );
-        }
+        if (pgErrorCode(err) === "23505") throw skillNameExistsError(name);
         throw err;
       });
     if (!updated) throw new HttpError(404, "skill_not_found", "技能不存在");
+    const [{ count: extraCount }] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(projectSkillFiles)
+      .where(eq(projectSkillFiles.skillId, skillId));
     await db.update(projects).set({ updatedAt: now }).where(eq(projects.id, projectId));
-    return { skill: updated };
+    return { skill: { ...updated, fileCount: extraCount + 1 } };
   });
 
   app.delete("/projects/:id/skills/:skillId", async (req) => {

@@ -65,11 +65,26 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
 }
 
 async function loadProjectSkills(projectId: string): Promise<SkillForRun[]> {
-  const { rows } = await pool.query<SkillForRun>(
-    `SELECT name, content FROM project_skills WHERE project_id = $1 ORDER BY created_at, id`,
+  const { rows } = await pool.query<{ id: string; name: string; content: string }>(
+    `SELECT id, name, content FROM project_skills WHERE project_id = $1 ORDER BY created_at, id`,
     [projectId],
   );
-  return rows;
+  if (rows.length === 0) return [];
+  const fileRes = await pool.query<{ skill_id: string; path: string; data: Buffer }>(
+    `SELECT skill_id, path, data FROM project_skill_files WHERE skill_id = ANY($1::uuid[]) ORDER BY path`,
+    [rows.map((r) => r.id)],
+  );
+  const filesBySkill = new Map<string, Array<{ path: string; data: Buffer }>>();
+  for (const file of fileRes.rows) {
+    const list = filesBySkill.get(file.skill_id) ?? [];
+    list.push({ path: file.path, data: file.data });
+    filesBySkill.set(file.skill_id, list);
+  }
+  return rows.map((row) => ({
+    name: row.name,
+    content: row.content,
+    files: filesBySkill.get(row.id) ?? [],
+  }));
 }
 
 async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
