@@ -255,6 +255,7 @@ data/
 | `GET /api/settings/platform` | 已实现 | 任意登录用户可读 `{ concurrency, min, max }`（排队提示要显示并发数）。行不存在时返回 `.env` 的 `WORKER_CONCURRENCY` |
 | `PATCH /api/admin/settings` | 已实现 | 仅管理员。body `{ concurrency }`（1~8，越界 400）；单行 upsert 进 `platform_settings`，**worker 下一个调度 tick 生效，无需重启**；调低不中断在跑的任务，只是不再接新任务 |
 | `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率、Token、费用、平均耗时）、`byUser`、`byDay`。**手动 compact 的 token / 费用合并进总量、成员与日期统计，但不计生成次数 / 成功率** |
+| `GET /api/admin/resources` | 已实现 | 仅管理员。实时返回服务器资源：CPU 使用率（两次采样差值，含核数与 1 / 5 / 15 分钟负载）、内存（已用 / 可用 / 交换）、`DATA_DIR` 所在磁盘分区（已用 / 可用）与运行时间。指标取自 api 容器内看到的宿主机内核视图（`/proc/meminfo`、`os.cpus()`、`os.loadavg()`、`os.uptime()`、`statfs`；macOS 本地开发回退 `os.totalmem/freemem`），容器共享内核、不受 api 自身内存限额影响；`Cache-Control: private, no-store`，不落库。管理页「服务器资源」Tab 每 5 秒轮询 |
 
 事件类型（`run_events.kind`，定义在 `@phalanx/shared`）：
 
