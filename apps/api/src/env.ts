@@ -4,6 +4,8 @@ const schema = z.object({
   NODE_ENV: z.enum(["development", "production", "test"]).default("production"),
   PORT: z.coerce.number().default(3000),
   APP_BASE_URL: z.url(),
+  // 预览域必须独立；平台 cookie 不共享到该域，访问凭证由 /access 换发
+  PREVIEW_BASE_URL: z.url().default("https://preview.xavier2book.site"),
   DATABASE_URL: z.string().min(1),
   DATA_DIR: z.string().default("/srv/code-phalanx/data"),
   BETTER_AUTH_SECRET: z.string().min(32),

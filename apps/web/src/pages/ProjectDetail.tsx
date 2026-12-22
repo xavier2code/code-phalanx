@@ -3,7 +3,6 @@ import {
   COMPACTED_BADGE_REASON,
   isTerminalRunStatus,
   LIMITS,
-  previewPath,
   type ProviderPreset,
 } from "@phalanx/shared";
 import {
@@ -22,6 +21,7 @@ import { ProjectEditDialog } from "@/components/project-edit-dialog";
 import { ProjectMembersDialog } from "@/components/project-members-dialog";
 import { ReasonTip } from "@/components/reason-tip";
 import { RunStream } from "@/components/run-stream";
+import { ShareDialog } from "@/components/share-dialog";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -54,10 +54,6 @@ import { runFailureAdvice } from "@/lib/run-advice";
 import { materialStatusMeta, projectRoleMeta, runStatusMeta } from "@/lib/status";
 import type { Material, Project, ProjectAccessRole, Run, Version } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
-
-const PREVIEW_BASE = (
-  import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
-).replace(/\/$/, "");
 
 interface ComposeDraft {
   prompt: string;
@@ -157,6 +153,8 @@ export default function ProjectDetail() {
   const [historyTab, setHistoryTab] = useState<"versions" | "runs">("versions");
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
+  // null = 关闭；打开时 versionId 可空（弹窗默认选最新版本）
+  const [shareTarget, setShareTarget] = useState<{ versionId: string | null } | null>(null);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const [viewingRunParam, setViewingRunParam] = useUrlState("run");
   const viewingRunId = viewingRunParam || null;
@@ -174,6 +172,7 @@ export default function ProjectDetail() {
     if (switching) {
       setEditOpen(false);
       setMembersOpen(false);
+      setShareTarget(null);
       setMaterialsOpen(false);
       autoOpenedRef.current = null;
       setViewingRunParam("");
@@ -469,7 +468,7 @@ export default function ProjectDetail() {
             {p.currentVersionId && (
               <Button asChild size="sm" rolling>
                 <a
-                  href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
+                  href={`/api/projects/${p.id}/versions/${p.currentVersionId}/preview`}
                   target="_blank"
                   rel="noreferrer"
                 >
@@ -477,6 +476,9 @@ export default function ProjectDetail() {
                 </a>
               </Button>
             )}
+            <Button type="button" variant="outline" size="sm" onClick={() => setShareTarget({ versionId: p.currentVersionId })}>
+              分享
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -534,6 +536,17 @@ export default function ProjectDetail() {
           canManage={canManage}
           currentUserId={user.id}
           onClose={() => setMembersOpen(false)}
+        />
+      )}
+
+      {shareTarget && (
+        <ShareDialog
+          projectId={p.id}
+          versions={allVersions}
+          initialVersionId={shareTarget.versionId}
+          canEdit={canEdit}
+          archived={archived}
+          onClose={() => setShareTarget(null)}
         />
       )}
 
@@ -853,14 +866,14 @@ export default function ProjectDetail() {
                 <iframe
                   key={previewVersion.id}
                   title={`${p.name} v${previewVersion.versionNo} 预览`}
-                  src={`${PREVIEW_BASE}${previewPath(p.id, previewVersion.id)}`}
+                  src={`/api/projects/${p.id}/versions/${previewVersion.id}/preview`}
                   sandbox="allow-scripts allow-same-origin allow-forms allow-downloads"
                   className="h-[560px] w-full rounded-lg border border-border/70 bg-white"
                 />
                 <div className="flex flex-wrap items-center gap-2">
                   <Button asChild variant="outline" size="sm">
                     <a
-                      href={`${PREVIEW_BASE}${previewPath(p.id, previewVersion.id)}`}
+                      href={`/api/projects/${p.id}/versions/${previewVersion.id}/preview`}
                       target="_blank"
                       rel="noreferrer"
                     >
@@ -977,6 +990,14 @@ export default function ProjectDetail() {
                         <a href={`/api/projects/${p.id}/versions/${v.id}/source.zip`}>
                           源码
                         </a>
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={() => setShareTarget({ versionId: v.id })}
+                      >
+                        分享
                       </Button>
                       {p.currentVersionId !== v.id && !archived && canEdit && (
                         <Button

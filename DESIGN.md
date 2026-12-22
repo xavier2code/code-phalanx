@@ -132,6 +132,9 @@ components:
   project-members-dialog:
     component: ProjectMembersDialog
     usage: "项目成员弹窗：按注册邮箱添加（可编辑 / 只读）、改角色、移除；仅 owner / admin 可管理，其余成员只读查看"
+  share-dialog:
+    component: ShareDialog
+    usage: "分享弹窗：版本 / 有效期 / 可选数字密码、创建后二维码、复制、撤销与按天访问统计；editor+ 可创建和撤销，viewer 只读查看"
   search-input:
     component: SearchInput
     usage: "列表页顶部搜索框；/ 聚焦、Esc 清空并失焦；值用 useUrlState 同步进 URL"
@@ -307,6 +310,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
+- 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
 - 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 删除材料、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程并下载源码；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
 - 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
@@ -316,7 +320,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 ### Dialogs & Feedback
 
-- 删除材料、删除 Key、撤销邀请、禁用成员、归档项目等需确认的操作一律 `AlertDialog`：标题说明动作，描述写清后果，破坏性操作确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
+- 撤销分享链接与删除材料、删除 Key、撤销邀请、禁用成员、归档项目等需确认的操作一律 `AlertDialog`：标题说明动作，描述写清后果，破坏性操作确认按钮 `variant="destructive"`，按钮文案用具体动词（不用「确定」）。
 - 需要编辑少量字段（如项目名称 / 目标）用 `components/ui/dialog.tsx` 的 `Dialog`：由父组件在打开时条件挂载、关闭即卸载，表单初值直接取自当前对象，不写同步 `useEffect`；保存中禁止关闭，成功后 toast 并失效相关查询。
 - 需要解释的禁用态 / 风险徽标用 `ReasonTip`（hover / focus 均可见）。
 - 全局错误兜底：`ErrorBoundary` 根级包整个应用、页级包 `<Outlet />` 并以 pathname 为 `resetKey`；页面内部无需再包。

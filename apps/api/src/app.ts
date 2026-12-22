@@ -6,6 +6,7 @@ import { LIMITS } from "@phalanx/shared";
 import { auth } from "./auth";
 import { env } from "./env";
 import { HttpError } from "./lib/errors";
+import { previewRoutes } from "./routes/preview";
 import { registerRoutes } from "./routes";
 
 /**
@@ -18,6 +19,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   const app = Fastify({
     logger: { level: env.NODE_ENV === "development" ? "debug" : "info" },
     trustProxy: true,
+    // 预览换证 grant 是签名 payload，约 230 字符；默认 maxParamLength=100 会 414
+    maxParamLength: 512,
   });
 
   await app.register(multipart, {
@@ -62,5 +65,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   await app.register(registerRoutes, { prefix: "/api" });
+  // /s/<token> 与 /access/<grant> 由预览域的 Caddy 直接反代到这里；
+  // /api/preview/auth 是 forward_auth 子请求。它们不能挂进 app 域的 SPA。
+  await app.register(previewRoutes);
   return app;
 }

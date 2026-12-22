@@ -57,6 +57,7 @@ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
 export const LIMITS = {
   maxUploadBytes: 20 * 1024 * 1024,
   maxMaterialsPerProject: 10,
+  maxActiveSharesPerProject: 50,
   maxPromptChars: 4000,
   maxNameChars: 80,
   maxGoalChars: 500,

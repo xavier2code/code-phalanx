@@ -14,8 +14,9 @@
 app.xavier2book.site ──► Caddy :80/:443
                           ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
                           └─ 其他      ──► /srv/web (React SPA 构建产物)
-preview.xavier2book.site ► Caddy（独立 CSP，无 cookie 共享）
-                          └─ /p/<pid>/<vid>/ ──► /srv/previews（只读静态文件）
+preview.xavier2book.site ► Caddy（独立 CSP，平台 cookie 不共享）
+                          ├─ /s/<token> /access/<grant> ─► api（换发预览域 HttpOnly cookie）
+                          └─ /p/<pid>/<vid>/ ──► forward_auth(api) ──► /srv/previews（Caddy 只读静态文件）
 
 worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
   ├─ 轮询 materials(pending) → markitdown 容器（断网）→ storage/materials/*.md
@@ -32,7 +33,8 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 凭据安全 | `api_key_enc` 用 AES-256-GCM 加密存库；只在 worker 内存与当次运行的临时 agent 目录出现，`finally` 中立即删除 |
 | 进度展示 | worker 把 Pi 原始事件归一化成面向非技术用户的事件流（阶段、工具动作及其脱敏后的关键参数、文字增量、思考过程、上下文压缩），API 用 SSE 回放，支持 `Last-Event-ID`；pi 自动压缩摘要调用的 usage 也计入本次运行用量与预算闸 |
 | 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
-| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下 |
+| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下。平台登录 cookie **不共享到预览域**：平台入口签发 5 分钟一次性 grant，预览域 `/access` 换发自己的 2 小时 HttpOnly cookie；静态请求由 Caddy `forward_auth` 校验，文件仍由 Caddy 直出 |
+| 对外分享 | `/s/<随机 token>` 链接支持 4~8 位数字密码、1~365 天有效期与撤销。token 存 SHA-256 索引 + AES-GCM 密文（不明文），密码 scrypt 哈希；连续错 5 次锁 10 分钟。撤销/过期在每次 forward_auth 查库，立即生效；只把版本根文档计为一次访问，按北京时间日期聚合，不记 IP / UA。前端可生成二维码、复制链接与查看按天统计 |
 | 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续；上下文过长时 pi 自动压缩历史，`compaction` 事件在运行过程展示（摘要原文不写入事件） |
 | 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
@@ -63,11 +65,11 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 ├── packages/
 │   ├── shared/                       # @phalanx/shared：供应商预设、运行状态与常量、DTO、AES-GCM 工具（node:crypto 只走深路径 /crypto，桶文件被浏览器引用）
 │   └── db/                           # @phalanx/db：Drizzle schema、迁移 SQL、迁移执行器
-│       └── migrations/              # 0000_init / 0001_dlp_hits / 0002_project_members / 0003_platform_settings / 0004_restore_version
+│       └── migrations/              # 0000_init / 0001_dlp_hits / 0002_project_members / 0003_platform_settings / 0004_restore_version / 0005_preview_shares
 ├── apps/
 │   ├── api/                          # @phalanx/api：Fastify 5 + better-auth + zod 4
-│   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / admin
-│   │   ├── src/lib/                  # access（项目角色）/ platform-settings（并发）/ provider-test / storage
+│   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / shares / preview / admin
+│   │   ├── src/lib/                  # access（项目角色）/ platform-settings（并发）/ preview-access（预览凭证与分享密码）/ provider-test / storage
 │   │   ├── test/smoke.test.ts        # 真实 Postgres 上的 API 冒烟（app.inject → 路由 → SQL）
 │   │   └── src/scripts/create-invite.ts
 │   ├── worker/                       # @phalanx/worker：队列抢占、事件归一化、容器编排、发布
@@ -75,7 +77,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 │   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider）+ fixtures/fake-provider.ts + 纯函数单测
 │   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
 │       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
-│       ├── src/components/           # ui/ 设计系统组件、RunStream、ActiveRunsIndicator、MaterialUploader 等
+│       ├── src/components/           # ui/ 设计系统组件、RunStream、ActiveRunsIndicator、ShareDialog、MaterialUploader 等
 │       └── src/hooks/                # use-active-runs、use-url-state
 ├── runner/                           # 运行镜像 phalanx/pi-runner:local
 │   ├── Dockerfile                    # node:24-slim + pi CLI + markitdown + unzip + 模板依赖；分层，支持镜像源 build-arg
@@ -180,30 +182,28 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 | `docker compose up -d --build api worker` | 更新 API / worker |
 | `pnpm --filter @phalanx/worker test:it` | 真实 pi 二进制（RPC 模式）+ 假 provider 的集成测试：守卫拦截/放行/脱敏、`agent_error` 判定、阈值自动压缩（`compaction` 事件与摘要 usage 累计）、思考增量与工具关键参数（`stream` 场景）、pi 早退快速失败。零 token、不联网、不需要 Docker；需本机装有 pi（默认 `~/.pi/agent/bin/pi`，可用 `PI_BIN` 覆盖） |
 | `pnpm --filter @phalanx/worker test:unit` | 纯函数与单一来源断言：加固 flag（TS 与 Python 对 `deploy/hardening.json` 的拼装逐字节一致、只有 pi 允许出网）、DLP 规则（8 条各自命中/替换、不误伤、severity 过滤）、启动清理孤儿盘点（`housekeeping`）、`RunRecorder` 增量合并（`text_delta` / `thinking_delta`）、站点门禁（`site-gate`）、事件归一化（`compaction` 事件与摘要 usage 累计、`thinking_delta`、工具关键参数脱敏与截断） |
-| `pnpm --filter @phalanx/api test` | 真实 Postgres 上的 API 冒烟：跑完整迁移后 `app.inject` 走真实路由与 SQL。覆盖曾出过线上 500 的 runs 列表查询、`/runs/active` 可见性、并发设置权限与越界、restore 运行与生成互斥 |
+| `pnpm --filter @phalanx/api test` | 真实 Postgres 上的 API 冒烟：跑完整迁移后 `app.inject` 走真实路由与 SQL。覆盖曾出过线上 500 的 runs 列表查询、`/runs/active` 可见性、并发设置权限与越界、restore 运行与生成互斥、预览换证与分享链接（密码/撤销/过期/资源不计访问） |
 | `python3 deploy/smoke_runner.py` | 在服务器上对 `phalanx/pi-runner:local` 冒烟（`RUNNER_IMAGE=` 可换镜像）：加固容器里的模板断网构建、pi RPC + 守卫、provider 失败、markitdown、`unzip` 存在性与 restore 解压后重建 |
 | `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com` | 重建 api / worker 镜像（国内走镜像源） |
 
 ## 当前完成度
 
-**已实现（2026-12-22 已部署到 43.136.46.101，线上版本 `a3cf8d1`）**
+**已实现（2026-12-22）**
 
-- 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；5 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复）。
-- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计。
+- 数据层：完整 DDL、Drizzle schema、迁移执行器与 CLI；6 个迁移（init / 材料 DLP 命中 / 项目成员 / 平台设置 / 历史版本恢复 / 分享链接）。
+- API：健康检查、邀请注册（首个用户自动管理员）、项目 CRUD 与成员角色（owner / editor / viewer，服务端 `access.ts` 强制）、模型 Key 增删改默认与连通性测试（加密存储、脱敏返回）、模型在线发现、材料上传与删除（校验类型/大小/数量、sha256、入队转换）、生成任务入队/取消/查询、跨项目活跃任务（`/runs/active`，带排队位置与 ETA）、SSE 事件流（断点续传）、版本列表/切换当前/源码 zip 下载/从历史版本恢复、**分享链接**（随机 token、数字密码、有效期、撤销、按天访问统计）、预览换证与 forward_auth、平台并发设置（管理员改、任意登录用户读）、邀请管理、用户管理与用量统计。
 - Worker：材料转换（markitdown 一次性容器 + DLP 脱敏）、队列抢占、工作区准备与模板播种、临时 agent 目录、Pi RPC 客户端（LF 分帧）、事件归一化与用量累计（思考增量、工具关键参数脱敏截断、上下文压缩）、超时/取消/预算中止、发布前三道检查、构建/门禁失败回灌修复、独立构建校验、版本发布与源码打包、**restore 运行**（重放历史版本源码并发布为新版本，失败回滚工作区，换新会话）、**可调并发**（调度前读 `platform_settings`）、启动清理（stale run / 材料 / agent 目录 / 容器 / 孤儿产物）。
-- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计三个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
+- 前端：登录/注册（全屏 hero `AuthShell`）、项目工作台（搜索、筛选、创建、角色 Badge）、项目详情（材料批量上传与勾选、提示词草稿、发起生成、RunStream 实时过程与历史回放、版本切换/预览/源码/「从此版本继续」、**分享弹窗（密码/有效期/二维码/撤销/按天统计）**、编辑/归档/成员管理）、顶栏活跃任务指示器与完成通知、设置（供应商预设、Key 管理、测试连接）、管理（成员/邀请/用量统计三个 Tab + 并发数设置）。提示词与材料提交后保留；运行记录一键「重试 / 以此为基础再改」。
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词、design-language、build-site 技能、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 5 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 冒烟 5/5、worker 单测 30 条、pi RPC 集成测试、runner 5 场景冒烟在 CI 全部通过。线上 `https://app.xavier2book.site/api/health` 返回 200，迁移 0003/0004 已在生产库执行，三个新接口未登录返回 401。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 冒烟 6/6、worker 单测 30 条、pi RPC 集成测试、runner 5 场景冒烟与 Caddyfile 校验在 CI 执行。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 
-1. **真实模型 happy path 尚未在 UI 上验收**——CI 与本地都只能用假 provider 验证管道；生成 → 迭代 → 从历史版本继续 → 再迭代的完整链路需要用真实 Key 走一遍。
-2. 出站网络白名单（Pi 容器现在可访问任意外网，守卫只是纵深防御）。
-3. 分享链接的密码 / 有效期 / 访问统计（`preview.xavier2book.site/p/<pid>/<vid>/` 目前公开可访问）。
-4. 材料类型扩到 pptx / xlsx / 图片（白名单硬编码在 `packages/shared/src/runs.ts`，markitdown 本身支持）；材料解析结果（DLP 脱敏后的 Markdown）预览。
-5. 提示词模板库 / 结构化向导（销售不会写「页面结构 / 数据 / 交互」这种规格）。
-6. 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入；restore 换新会话算间接提供了「重置」）。
-7. 按用户配额（只有全局 `RUN_MAX_*`）；api / worker 镜像约 1.2GB 可拆 multi-stage；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
-8. 多 worker 租约心跳、SSE 换 `LISTEN/NOTIFY`、用量统计加索引——数据量大了再说。
+1. 出站网络白名单（Pi 容器现在可访问任意外网，守卫只是纵深防御）。
+2. 材料类型扩到 pptx / xlsx / 图片（白名单硬编码在 `packages/shared/src/runs.ts`，markitdown 本身支持）；材料解析结果（DLP 脱敏后的 Markdown）预览。
+3. 提示词模板库 / 结构化向导（销售不会写「页面结构 / 数据 / 交互」这种规格）。
+4. 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入；restore 换新会话算间接提供了「重置」）。
+5. 按用户配额（只有全局 `RUN_MAX_*`）；api / worker 镜像约 1.2GB 可拆 multi-stage；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
+6. 多 worker 租约心跳、SSE 换 `LISTEN/NOTIFY`、用量统计加索引——数据量大了再说。

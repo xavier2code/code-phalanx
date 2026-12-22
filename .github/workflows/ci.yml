@@ -109,3 +109,6 @@ jobs:
       - run: python3 deploy/smoke_runner.py
         env:
           PHALANX_SMOKE_ROOT: ${{ runner.temp }}/phalanx-smoke
+      # Caddy 是预览鉴权的一部分；forward_auth / handle_path 的语法必须在合并前验证
+      - name: 校验 Caddyfile
+        run: docker run --rm -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile

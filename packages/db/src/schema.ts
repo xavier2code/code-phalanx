@@ -11,6 +11,7 @@ import {
   pgTable,
   text,
   timestamp,
+  date,
   primaryKey,
   uniqueIndex,
   uuid,
@@ -319,3 +320,50 @@ export const platformSettings = pgTable("platform_settings", {
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });
+
+// ---------------------------------------------------------------------------
+// 对外分享：随机 token 的 SHA-256 用于请求时索引，AES-GCM 密文用于再次复制链接
+// ---------------------------------------------------------------------------
+export const previewShares = pgTable(
+  "preview_shares",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    versionId: uuid("version_id")
+      .notNull()
+      .references(() => versions.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    tokenEnc: bytea("token_enc").notNull(),
+    passwordHash: text("password_hash"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    /** 连续密码错误次数；5 次锁 10 分钟，防 4 位数字被在线穷举 */
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    visitCount: integer("visit_count").notNull().default(0),
+    lastVisitedAt: timestamp("last_visited_at", { withTimezone: true }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("preview_shares_project_idx").on(t.projectId, t.createdAt),
+    index("preview_shares_version_idx").on(t.versionId),
+  ],
+);
+
+/** 按北京时间自然日聚合的访问次数；不保存 IP / UA */
+export const previewShareVisits = pgTable(
+  "preview_share_visits",
+  {
+    shareId: uuid("share_id")
+      .notNull()
+      .references(() => previewShares.id, { onDelete: "cascade" }),
+    day: date("day").notNull(),
+    visits: integer("visits").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.shareId, t.day] })],
+);

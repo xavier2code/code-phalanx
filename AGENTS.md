@@ -25,7 +25,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 集成测试不联网、不调真实模型：`apps/worker/test/fixtures/fake-provider.ts` 用 `registerProvider + streamSimple` 按脚本返回带工具调用的消息。新增 worker 行为时，先在这里加场景再改代码。
 
-**CI 已自动化这三件事**（`.github/workflows/ci.yml`，push / PR 触发，零 secrets）：typecheck + web 打包、worker RPC 集成测试、runner 镜像构建 + 加固容器冒烟。改 `runner/` 或守卫扩展后不必手动找 Docker 验证，看 CI 即可；但 `docker compose` 栈本身的联调仍要在服务器上做。
+**CI 已自动化这些检查**（`.github/workflows/ci.yml`，push / PR 触发，零 secrets）：typecheck + web 打包、worker RPC 集成测试与单测、真实 Postgres 的 API 冒烟、runner 镜像构建 + 加固容器冒烟、Caddyfile 校验。改 `runner/`、守卫扩展或 Caddyfile 后不必手动找 Docker 验证，看 CI 即可；但 `docker compose` 栈本身的联调仍要在服务器上做。
 
 ## 不可违反的规则
 
@@ -53,6 +53,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 20. **模型 Key 是每人各自的 BYOK，这是有意的产品决策，不要改成共享 Key**。`provider_credentials` 严格按 `user_id` 隔离（`routes/credentials.ts` 每一处查询都带 `userId`），管理员也不能替成员配置或代管 Key。理由：每个人用自己的 API Key，模型的**用量与并发能力由各自的账号额度承担**——共用一个 Key 会互相挤占并发、撞供应商限流，费用与责任也说不清。任何「组织级 Key 池」「管理员给成员分配 Key」「平台内置公共 Key」的改动都要先和用户确认，不要当作待办顺手做掉。
 21. **「从历史版本继续」必须走 worker 队列并复用 `publishVersion`，不要在 API 里直接改工作区**。`runs.kind = 'restore'` 的运行不绑凭据、不调模型，但仍经 `claimNextRun` 抢占（与生成互斥靠 `runs_one_active_per_project`）；`restore.ts` 先把现有 `site/` 原子 rename 到备份，任何一步失败都要把备份挪回去；发布后必须换新的 `projects.agent_session_id`（旧会话记忆里的代码与新工作区不一致）。不要绕过独立构建与门禁。
 22. **`WORKER_CONCURRENCY` 的真实值在 `platform_settings` 单行表，`.env` 只是初始默认**。worker 在 `index.ts` 的 `currentConcurrency()` 最多每 2s 读一次 DB，读失败沿用上次值；api 的 `readConcurrency()` 行不存在时回退 env。改并发数的入口只有管理页（`PATCH /api/admin/settings`），不要在别处再写这张表。
+23. **平台登录 cookie 绝不能共享到预览域**。生成页面是不可信代码；better-auth cookie 不要配父域 Domain。平台预览走 `/api/.../preview` 签 5 分钟 grant，预览域 `/access` 直接由 API 响应并种独立的 `phalanx_preview` cookie；不要指望 forward_auth 把子请求的 Set-Cookie 转给浏览器。`/s/<token>` 同理种 `phalanx_share`。静态文件仍由 Caddy 直出，`/p/` 必须过 forward_auth，撤销/过期必须每次查库。访问统计只算版本根文档，不能把每个 JS/CSS 请求计成一次访问。
 
 ## 代码约定
 
@@ -64,4 +65,4 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 ## 部署速查
 
-服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git fetch origin main && git merge --ff-only origin/main`（服务器到 GitHub 偶尔很慢，`git pull` 会超时，分开跑更稳）→ `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。`runner/` 有改动必须先重建 `phalanx/pi-runner:local`（见 README「部署」步骤 2）并重跑 `smoke_runner.py`；`web` 有改动要重新构建并拷到 `data/web/`。api 容器启动时自动跑新迁移。部署后验证：`/api/health` 返回 200，新接口未登录返回 401 而非 404。完整步骤与 DNS 核对命令见 `README.md`「部署」。
+服务器 `43.136.46.101`（ssh 别名 `my-remote`，root），代码在 `/srv/code-phalanx`，`origin` 指向 GitHub。日常更新：`git fetch origin main && git merge --ff-only origin/main`（服务器到 GitHub 偶尔很慢，`git pull` 会超时，分开跑更稳）→ `docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com --build-arg APT_MIRROR=mirrors.tencentyun.com && docker compose up -d`。`runner/` 有改动必须先重建 `phalanx/pi-runner:local`（见 README「部署」步骤 2）并重跑 `smoke_runner.py`；`web` 有改动要重新构建并拷到 `data/web/`；`deploy/Caddyfile` 有改动要 `docker compose restart caddy`。api 容器启动时自动跑新迁移。部署后验证：`/api/health` 返回 200，新接口未登录返回 401 而非 404。完整步骤与 DNS 核对命令见 `README.md`「部署」。

@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { previewPath } from "@phalanx/shared";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
@@ -26,10 +25,6 @@ import { apiFetch, errorMessage } from "@/lib/api";
 import { projectRoleMeta } from "@/lib/status";
 import type { Project, ProjectWithRole } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
-
-const PREVIEW_BASE = (
-  import.meta.env.VITE_PREVIEW_BASE_URL ?? "https://preview.xavier2book.site"
-).replace(/\/$/, "");
 
 function ProjectCardSkeleton() {
   return (
@@ -424,7 +419,7 @@ export default function Projects() {
                 {p.currentVersionId && (
                   <Button asChild variant="outline" size="xs">
                     <a
-                      href={`${PREVIEW_BASE}${previewPath(p.id, p.currentVersionId)}`}
+                      href={`/api/projects/${p.id}/versions/${p.currentVersionId}/preview`}
                       target="_blank"
                       rel="noreferrer"
                     >

@@ -34,6 +34,9 @@ erDiagram
     runs ||--o{ run_events : emits
     runs }o--o| versions : produces
     runs }o--o| provider_credentials : uses
+    projects ||--o{ preview_shares : shares
+    versions ||--o{ preview_shares : shared_as
+    preview_shares ||--o{ preview_share_visits : aggregates
 ```
 
 ## 表说明
@@ -135,6 +138,13 @@ RETURNING ...;
 
 **并发数**：worker 的调度循环（`index.ts` 的 `currentConcurrency()`）最多每 2s 读一次 `platform_settings.concurrency`，读失败沿用上次值；`.env` 的 `WORKER_CONCURRENCY` 只是行不存在时的初始默认。调低不会中断在跑的任务，只是不再抢新的。
 
+### 对外分享
+
+| 表 | 关键列 | 说明 |
+|---|---|---|
+| `preview_shares` | `project_id`、`version_id`、`token_hash` UNIQUE、`token_enc`、`password_hash`、`expires_at`、`revoked_at`、`failed_attempts` / `locked_until`、`visit_count` / `last_visited_at`、`created_by` | `/s/<token>` 的元数据。token 为 32 字节随机 base64url：SHA-256 用于请求时索引，AES-256-GCM 密文用于列表里再次复制链接，不明文存库。数字密码用 scrypt + 随机盐；连续错 5 次锁 10 分钟。`revoked_at` / `expires_at` 每次 forward_auth 都查，撤销与过期立即生效。 |
+| `preview_share_visits` | `(share_id, day)` 复合主键、`visits`、`updated_at` | 按北京时间自然日聚合的页面访问次数。只在请求版本根文档时计数，JS/CSS/图片等静态资源不计；不保存 IP / UA。 |
+
 ## 数据目录布局
 
 容器内外同路径约定：`DATA_DIR=/srv/code-phalanx/data`（宿主机 `./data` 挂进去）。
@@ -170,6 +180,20 @@ data/
 
 **restore 运行**（`runs.kind = 'restore'`，`executor.ts` 的 `executeRestore` → `restore.ts`）不调模型：现有 `site/` **原子 rename 到备份**（同文件系统，瞬时，是失败时的还原点）→ `seedSite` 从模板播种一份干净的（拿到 `node_modules` 与构建配置）→ 一次性容器（断网、只读根、加固 flag，`--user 1000`）`unzip` 覆盖，源码包以**独立只读 bind mount** 挂到 `/restore/source.zip`（`runOneShot` 的 `readOnlyMounts`，解压容器对它只有读权限）→ 走**同一个** `publishVersion`（独立构建 + 门禁 + 事务写版本，`versions.restored_from_version_id` 指向来源）→ `projects.agent_session_id` 换新值（旧会话记忆里的代码与新工作区不一致）。**任何一步失败都把备份挪回去**，工作区不会卡在半成品；排队阶段可直接取消，构建阶段不响应取消。`unzip` 由 runner 镜像提供（`node:24-bookworm-slim` 不自带，Dockerfile 的 apt 层装了）。
 
+## 预览鉴权与分享访问
+
+预览由 Caddy 直接服务 `/srv/previews`，api 不代理文件流。2026-12-22 起 `/p/<pid>/<vid>/` 不再公开：Caddy 对每个静态请求发 `forward_auth` 子请求到 `GET /api/preview/auth`，通过后才 `file_server`。
+
+**平台成员访问**（`routes/preview.ts` + `lib/preview-access.ts`）：
+
+1. 平台内的预览按钮 / iframe 统一指向 `GET /api/projects/:id/versions/:vid/preview`，该接口要求 app 域登录与项目可见权限，返回 302 到预览域 `/access/<grant>`。grant 是 HMAC-SHA256 签名 payload，5 分钟有效。
+2. `/access/<grant>` 只允许在 `PREVIEW_BASE_URL` 的 Host 下调用；验证 grant 与版本后，直接响应 302 并种预览域自己的 `phalanx_preview` cookie（HttpOnly、Secure、SameSite=Lax、2 小时）。cookie 内仍是签名 payload，每次校验 project / version / 过期。
+3. **绝不能把 better-auth 的平台 cookie 配成父域共享**：生成页面是不可信代码，平台会话出现在预览域会破坏隔离。换证入口必须直接由 API 响应；不能只靠 forward_auth，因为它不会把子请求的 Set-Cookie 转给浏览器。
+
+**外部分享访问**：`GET /s/<token>` 由预览域 Caddy 直接反代 api。无密码或已通过密码的访客换得 `phalanx_share` cookie 并跳到 `/p/`；有密码则返回自包含中文密码页，`POST /s/<token>/unlock` 校验 scrypt。share cookie 每次 forward_auth 都按 token hash 查库并核对项目、版本、撤销与有效期，所以撤销/过期立即生效。分享密码不进 token，访问统计只记根文档请求。
+
+`deploy/Caddyfile` 的 `/s/*` 与 `/access/*` 路由必须位于 `/p/*` 之前；forward_auth 用 `X-Original-URI = {http.request.orig_uri.path}` 把未经 `handle_path` 去掉前缀的原始路径交给 api。
+
 ## API 一览
 
 所有业务接口前缀 `/api`；除 `/api/health`、`/api/auth/*`、`/api/register`、`/api/settings/providers` 外均需登录会话（cookie）。
@@ -193,6 +217,13 @@ data/
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |
 | `GET /api/projects/:id/versions`、`POST .../versions/:versionId/activate` | 已实现 | 切换 `current_version_id`。列表带 `createdByName` 与 `restoredFromVersionId`（非空 = 由该历史版本恢复而来，前端显示「恢复自 vN」） |
 | `POST /api/projects/:id/versions/:versionId/restore` | 已实现 | **从历史版本继续创作**：把该版本的 `source.zip` 重放回工作区并发布为**新版本**（不调模型，不花 token）。入队一条 `kind='restore'` 的 run（`provider/model` 为空、`restore_from_version_id` 指向来源），仍走 worker 队列——API 不碰工作区，且与生成任务互斥（部分唯一索引兜底）；有活跃运行 → 409；版本无源码包 → 409 `version_source_missing` |
+| `GET /api/projects/:id/versions/:versionId/preview` | 已实现 | 平台成员预览入口：要求项目可见权限，302 到预览域 `/access/<5 分钟签名 grant>`；iframe 与新窗口统一走这里，不直接暴露 `/p/` |
+| `GET /access/<grant>`（预览域） | 已实现 | 验证换证 grant 与版本，种预览域独立的 `phalanx_preview` HttpOnly cookie（2 小时），302 到 `/p/`。Host 不是 `PREVIEW_BASE_URL` 时 404 |
+| `GET /api/preview/auth` | 已实现 | Caddy forward_auth 子请求。按 `X-Original-URI` 校验 member grant 或 share token cookie；静态资源同样鉴权但不计访问。无有效凭证 401，文件仍由 Caddy 直出 |
+| `GET/POST /api/projects/:id/shares` | 已实现 | 列表任意项目成员可见（返回可再次复制的链接）；创建需 editor+ 且项目未归档。body `{ versionId, expiresInDays: 1..365, password?: 4~8 位数字 }`；每项目最多 50 条有效链接。列表带状态、总访问数与最近访问时间 |
+| `POST /api/projects/:id/shares/:shareId/revoke` | 已实现 | editor+；设置 `revoked_at`，已有访客 cookie 也立即失效 |
+| `GET /api/projects/:id/shares/:shareId/visits?days=30` | 已实现 | 项目成员可见；返回按北京时间日期聚合的访问次数，最多 365 天 |
+| `GET /s/<token>`、`POST /s/<token>/unlock`（预览域） | 已实现 | 外部分享入口与密码校验；过期 410、撤销/不存在 404。密码错 5 次锁 10 分钟；通过后种 `phalanx_share` cookie 并跳到预览 |
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
 | `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
@@ -217,9 +248,7 @@ data/
 
 按优先级：
 
-- **真实模型 happy path 待 UI 验收**：CI 与本地都只能用假 provider 验证管道；生成 → 迭代 → 从历史版本继续 → 再迭代的完整链路需要用真实 Key 走一遍。
 - 容器出站网络限制（当前 Pi 容器可访问外网以调用模型 API，自定义端点需要；后续改为只放行模型域名）。
-- 分享链接：密码 / 有效期 / 访问统计（预览子域目前公开可访问）。
 - 材料类型扩到 pptx / xlsx / 图片；解析结果（脱敏后 Markdown）预览。
 - 按用户配额：现在只有全局 `RUN_MAX_COST_USD` / `RUN_MAX_TOKENS` / `RUN_MAX_TURNS`，管理员只能事后看用量。
 - 会话占用展示与手动压缩 / 重置（pi RPC 的 `get_session_stats` / `compact` / `new_session` 尚未接入）。

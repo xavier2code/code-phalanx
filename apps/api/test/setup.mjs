@@ -10,6 +10,7 @@ const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://phalanx:phalanx
 process.env.DATABASE_URL ??= url.toString();
 process.env.NODE_ENV ??= "test";
 process.env.APP_BASE_URL ??= "http://localhost:3000";
+process.env.PREVIEW_BASE_URL ??= "https://preview.test";
 // 固定值：仅测试用，不是任何真实密钥
 process.env.BETTER_AUTH_SECRET ??= "test-secret-test-secret-test-secret-test-secret";
 process.env.CREDENTIALS_ENC_KEY ??= "0000000000000000000000000000000000000000000000000000000000000000";

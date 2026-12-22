@@ -94,6 +94,26 @@ export interface Version {
   createdAt: string;
 }
 
+export interface ProjectShare {
+  id: string;
+  projectId: string;
+  versionId: string;
+  versionNo?: number;
+  url: string;
+  hasPassword: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  visitCount: number;
+  lastVisitedAt: string | null;
+  createdAt: string;
+  status: "active" | "expired" | "revoked";
+}
+
+export interface ShareVisitDay {
+  day: string;
+  visits: number;
+}
+
 export interface Credential {
   id: string;
   provider: string;
