@@ -250,3 +250,28 @@ export interface AdminUsage {
   byUser: UsageUserRow[];
   byDay: UsageDayRow[];
 }
+
+export interface SystemResources {
+  collectedAt: string;
+  uptimeSec: number;
+  cpu: {
+    cores: number;
+    usagePercent: number | null;
+    loadAvg: [number, number, number];
+  };
+  memory: {
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usagePercent: number | null;
+    swapTotalBytes: number;
+    swapUsedBytes: number;
+    swapUsagePercent: number | null;
+  };
+  disk: {
+    totalBytes: number;
+    usedBytes: number;
+    availableBytes: number;
+    usagePercent: number | null;
+  } | null;
+}

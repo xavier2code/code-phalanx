@@ -5,6 +5,7 @@ import { toast } from "sonner";
 import { ErrorState, TableEmptyRow } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ReasonTip } from "@/components/reason-tip";
+import { ServerResourcesPanel } from "@/components/server-resources";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -78,7 +79,7 @@ export default function Admin() {
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
   const [usageDays, setUsageDays] = useState(30);
-  const [tab, setTab] = useState<"members" | "invites" | "usage">("members");
+  const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">("members");
 
   // 平台并发设置：管理员可改，改完 worker 下一个 tick 生效（无需重启）
   const platform = useQuery({
@@ -179,7 +180,7 @@ export default function Admin() {
 
   return (
     <div className="space-y-5">
-      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计与并发设置" />
+      <PageHeader title="管理" description="发放邀请链接、管理成员、查看用量统计、并发设置与服务器资源" />
 
       <div className="inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1" role="group" aria-label="管理页面分区">
         <Button
@@ -205,6 +206,14 @@ export default function Admin() {
           onClick={() => setTab("usage")}
         >
           用量统计
+        </Button>
+        <Button
+          type="button"
+          variant={tab === "resources" ? "secondary" : "ghost"}
+          size="sm"
+          onClick={() => setTab("resources")}
+        >
+          服务器资源
         </Button>
       </div>
 
@@ -812,6 +821,8 @@ export default function Admin() {
           })()}
       </section>
       )}
+
+      {tab === "resources" && <ServerResourcesPanel />}
     </div>
   );
 }
