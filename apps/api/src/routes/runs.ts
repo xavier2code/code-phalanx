@@ -6,10 +6,15 @@ import {
   LIMITS,
   isTerminalRunStatus,
 } from "@phalanx/shared";
-import { materials, projects, providerCredentials, runEvents, runs } from "@phalanx/db/schema";
+import { materials, projects, providerCredentials, runEvents, runs, users } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
-import { loadVisibleProject, loadVisibleRun } from "../lib/access";
+import {
+  loadEditableProject,
+  loadEditableRun,
+  loadVisibleProject,
+  loadVisibleRun,
+} from "../lib/access";
 import { HttpError } from "../lib/errors";
 // DLP 规则的唯一来源（与守卫、材料转换同一份）
 import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
@@ -35,7 +40,7 @@ export async function runRoutes(app: FastifyInstance) {
   app.post("/projects/:id/runs", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
-    const project = await loadVisibleProject(user, projectId);
+    const project = await loadEditableProject(user, projectId);
     const body = createBody.parse(req.body);
 
     // 入口 DLP：提示词里的高危密钥形态直接拒绝（它会原样进模型上下文；与 Mobius 对任务文本的 terminate 语义一致）
@@ -129,21 +134,28 @@ export async function runRoutes(app: FastifyInstance) {
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await loadVisibleProject(user, projectId);
     // 是否发生过上下文压缩：运行结束后回放时用于标记「本轮整理过历史」
-    const compacted = sql<boolean>`EXISTS (
-      SELECT 1 FROM run_events e
-      WHERE e.run_id = ${runs.id} AND e.kind = 'compaction'
-        AND e.payload->>'state' = 'end' AND COALESCE((e.payload->>'aborted')::boolean, false) = false
+    // 注意：sql 模板里的 ${runs.id} 只会渲染成裸列名 "id"，在子查询作用域里会被
+    // 解析成 run_events.id（bigint）而不是 runs.id（uuid），所以必须显式写表限定
+    const compacted = sql<boolean>`exists (
+      select 1 from run_events e
+      where e.run_id = runs.id and e.kind = 'compaction'
+        and e.payload->>'state' = 'end'
+        and coalesce((e.payload->>'aborted')::boolean, false) = false
+        and e.payload->>'errorMessage' is null
     )`;
     const rows = await db
       .select({
         run: runs,
         compacted,
+        // 发起人姓名：多人项目里运行记录要显示是谁发起的
+        userName: users.name,
       })
       .from(runs)
+      .leftJoin(users, eq(users.id, runs.userId))
       .where(eq(runs.projectId, projectId))
       .orderBy(desc(runs.createdAt))
       .limit(50);
-    return { runs: rows.map((r) => ({ ...r.run, compacted: r.compacted })) };
+    return { runs: rows.map((r) => ({ ...r.run, compacted: r.compacted, userName: r.userName })) };
   });
 
   app.get("/runs/:runId", async (req) => {
@@ -156,7 +168,7 @@ export async function runRoutes(app: FastifyInstance) {
   app.post("/runs/:runId/cancel", async (req) => {
     const user = await requireUser(req);
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
-    const run = await loadVisibleRun(user, runId);
+    const run = await loadEditableRun(user, runId);
     const now = new Date();
 
     if (run.status === "queued") {
