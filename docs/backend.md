@@ -40,6 +40,8 @@ erDiagram
     versions ||--o{ preview_shares : shared_as
     preview_shares ||--o{ preview_share_visits : aggregates
     projects ||--o{ prompt_templates : has
+    projects ||--o{ project_skills : has
+    users ||--o{ project_skills : uploaded_by
     projects ||--o{ session_operations : manages
     users ||--o{ session_operations : requests
 ```
@@ -81,11 +83,12 @@ erDiagram
 | `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行、切换当前版本，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
-### 提示词模板与会话操作
+### 提示词模板、自定义技能与会话操作
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `prompt_templates` | `project_id`、`name`、`prompt`、`created_by`、`created_at` / `updated_at`，`UNIQUE(project_id, name)` | 项目共享的自定义提示词模板；viewer 可读取使用，editor+ 增删改。内置四类生成向导在 `@phalanx/shared/prompt-wizard`，不写库。 |
+| `project_skills` | `project_id`、`name`、`description`、`content`（SKILL.md 全文）、`uploaded_by`（ON DELETE SET NULL）、`created_at` / `updated_at`，`UNIQUE(project_id, name)` | 项目自定义技能。每项目最多 10 个、单个 ≤ 64KB 的 UTF-8 `.md`；frontmatter 校验在 `@phalanx/shared/skills`（`name` 仅小写字母/数字/连字符，`description` 必填 ≤1024 字），保留名 `build-site` 不可上传，含高危密钥（`dlpScan` high）拒绝。内容存库不落盘；worker 每轮 `syncSkills` 写成 `workspaces/<pid>/skills/<name>/SKILL.md`，随 `--skill /workspace/skills` 整目录交给 pi。列表接口不返回 `content`。 |
 | `session_operations` | `project_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
 
 ### 运行、版本、事件
@@ -177,6 +180,7 @@ data/
 └── workspaces/<project_id>/           # worker 独占的构建工作区
     ├── site/                          # Vite 模板 + agent 生成代码（含预装 node_modules）
     ├── inputs/                        # 本次运行选中的材料 Markdown 副本 01-xxx.md
+    ├── skills/<name>/SKILL.md         # 项目自定义技能（每轮 syncSkills 按 project_skills 整目录重建）
     ├── .pi-sessions/                  # Pi 会话 JSONL（跨运行保留，实现持续迭代）
     ├── .pi-run/agent/                 # 每次运行临时 agent 目录（含解密后的 Key），finally 中整个删除
     └── .pi-run/restore/              # restore 运行期间的 site-backup/（现有 site/ 的原子备份），完成或失败后整个删除
@@ -185,8 +189,8 @@ data/
 ## 运行生命周期（`apps/worker/src/executor.ts`）
 
 1. 写事件 `status: preparing`、`stage: analyze`；读 `provider_credentials`（已被删则 `credential_missing`）。
-2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`、`skills/build-site/SKILL.md`）→ `chown 1000:1000`。
-3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --no-approve`。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
+2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → `syncSkills` 按 `project_skills` 先 rm 再重建 `skills/<name>/SKILL.md` → 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`；技能不再放这里）→ `chown 1000:1000`（含 `inputs/`、`skills/`、`.pi-sessions/`）。
+3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <项目会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --skill /opt/pi-resources/skills --skill /workspace/skills --no-approve`。技能目录都经 `--skill` 整目录加载：内置目录在前、项目目录在后（pi 重名时先加载者胜；api 同时禁止上传保留名 `build-site`），pi 把技能索引注入系统消息的 `sections.skills`，模型再用 `read` 读取对应 `SKILL.md` 正文；两个目录都在受守卫保护的 `.pi-run/` 之外，且 `/workspace/skills` 不在守卫可写的 `site/` 内。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
 5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `projects.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
 6. `publishVersion`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<vid>/` → `zip` 源码到 `storage/versions/.../source.zip` → 事务内锁 `projects` 行、取下一个 `version_no`、插 `versions`、更新 `projects.current_version_id`。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
@@ -194,7 +198,7 @@ data/
 
 **restore 运行**（`runs.kind = 'restore'`，`executor.ts` 的 `executeRestore` → `restore.ts`）不调模型：现有 `site/` **原子 rename 到备份**（同文件系统，瞬时，是失败时的还原点）→ `seedSite` 从模板播种一份干净的（拿到 `node_modules` 与构建配置）→ 一次性容器（断网、只读根、加固 flag，`--user 1000`）`unzip` 覆盖，源码包以**独立只读 bind mount** 挂到 `/restore/source.zip`（`runOneShot` 的 `readOnlyMounts`，解压容器对它只有读权限）→ 走**同一个** `publishVersion`（独立构建 + 门禁 + 事务写版本，`versions.restored_from_version_id` 指向来源）→ `projects.agent_session_id` 换新值（旧会话记忆里的代码与新工作区不一致）。**任何一步失败都把备份挪回去**，工作区不会卡在半成品；排队阶段可直接取消，构建阶段不响应取消。`unzip` 由 runner 镜像提供（`node:24-bookworm-slim` 不自带，Dockerfile 的 apt 层装了）。
 
-**手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载项目当前会话与临时凭据。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `projects.agent_session_id`；旧 JSONL 保留，页面与版本不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
+**手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载项目当前会话与临时凭据；pi 参数与生成一致（同样带 `--skill /opt/pi-resources/skills --skill /workspace/skills`，`skills/` 目录沿用最后一次生成写入的内容）。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `projects.agent_session_id`；旧 JSONL 保留，页面与版本不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
 
 ## 预览鉴权与分享访问
 
@@ -230,6 +234,7 @@ data/
 | `POST /api/projects/:id/runs` | 已实现 | 校验默认 Key / 默认模型 / 活跃运行，快照入队。提示词含高危密钥形态 → 400 `prompt_contains_secret`（入口 DLP）；显式勾选的材料若有未就绪（`pending`/`converting`/`failed`）→ 409 `materials_not_ready`，不再静默丢弃；并发插入撞 `runs_one_active_per_project` → 409 `active_run_exists` |
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | 列表按项目返回最近 50 条，附 `compacted`（未中止的压缩事件）与 `userName`；行上带 `kind` / `restoreFromVersionId` / `materialIds`，前端据此隐藏 restore 的「重试」并把 generate 的 prompt + 材料回填创作区。`queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET/POST /api/projects/:id/prompt-templates`、`PATCH/DELETE .../:templateId` | 已实现 | 项目共享模板；viewer 可读取使用，editor+ 且未归档可增删改。名称每项目唯一、最多 50 个、prompt 最长 4000 字。内置生成向导不下发模型，只在浏览器组成提示词 |
+| `GET/POST /api/projects/:id/skills`、`DELETE .../skills/:skillId` | 已实现 | 项目自定义技能。`GET` 任意项目成员可见（返回 `id/name/description/uploadedBy/createdAt/updatedAt`，不回传 `content`）；`POST` multipart 单文件字段 `file`，只接受单个 `.md`（≤ 64KB、UTF-8），frontmatter（`name`/`description`/正文）由 `@phalanx/shared/skills` 的 `parseSkillManifest` 校验，保留名 `build-site` → 400 `skill_name_reserved`，高危密钥 → 400 `skill_contains_secret`，同名 → 409 `skill_name_exists`，每项目最多 10 个（409 `too_many_skills`）；`POST`/`DELETE` 需 editor+ 且未归档（归档 409 `project_archived`），删除不存在 → 404 `skill_not_found` |
 | `GET /api/projects/:id/session` | 已实现 | 项目成员可见：当前 `session_stats`、统计更新时间与最近 10 次 compact / reset 操作；不含对话或摘要原文 |
 | `POST /api/projects/:id/session/compact` | 已实现 | editor+ 且未归档；body `{ customInstructions?, credentialId? }`，默认用户默认 Key。整理要求走高危 DLP；入队独立 session 操作，与生成互斥。摘要调用 token / 费用记到操作并计入管理页用量 |
 | `POST /api/projects/:id/session/reset` | 已实现 | editor+ 且未归档；入队 `new_session`，成功后更新项目会话 ID，页面 / 版本 / 历史运行不受影响 |
