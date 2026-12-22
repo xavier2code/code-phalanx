@@ -18,12 +18,14 @@ import {
   FileText,
   History,
   Loader2,
+  Lock,
   PackageCheck,
   Pencil,
   Sparkles,
   Square,
   Trash2,
   TriangleAlert,
+  Users,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
@@ -33,6 +35,7 @@ import { EmptyState, ErrorState } from "@/components/empty-state";
 import { MaterialUploader } from "@/components/material-uploader";
 import { PageHeader } from "@/components/page-header";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
+import { ProjectMembersDialog } from "@/components/project-members-dialog";
 import { ReasonTip } from "@/components/reason-tip";
 import { RunStream } from "@/components/run-stream";
 import {
@@ -61,9 +64,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 import { runFailureAdvice } from "@/lib/run-advice";
-import { materialStatusMeta, runStatusMeta } from "@/lib/status";
-import type { Material, Project, Run, Version } from "@/lib/types";
+import { materialStatusMeta, projectRoleMeta, runStatusMeta } from "@/lib/status";
+import type { Material, Project, ProjectAccessRole, Run, Version } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
 
 const PREVIEW_BASE = (
@@ -119,10 +123,11 @@ function ListSkeleton({ rows = 2 }: { rows?: number }) {
 export default function ProjectDetail() {
   const { id = "" } = useParams();
   const qc = useQueryClient();
+  const { user } = useAuth();
 
   const project = useQuery({
     queryKey: ["project", id],
-    queryFn: () => apiFetch<{ project: Project }>(`/api/projects/${id}`),
+    queryFn: () => apiFetch<{ project: Project; role: ProjectAccessRole }>(`/api/projects/${id}`),
     enabled: !!id,
   });
   const materials = useQuery({
@@ -166,6 +171,7 @@ export default function ProjectDetail() {
   const [materialsOpen, setMaterialsOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState<"versions" | "runs">("versions");
   const [editOpen, setEditOpen] = useState(false);
+  const [membersOpen, setMembersOpen] = useState(false);
   const [previewVersionId, setPreviewVersionId] = useState<string | null>(null);
   const [viewingRunParam, setViewingRunParam] = useUrlState("run");
   const viewingRunId = viewingRunParam || null;
@@ -181,6 +187,7 @@ export default function ProjectDetail() {
     setSelected(new Set());
     if (switching) {
       setEditOpen(false);
+      setMembersOpen(false);
       setMaterialsOpen(false);
       autoOpenedRef.current = null;
       setViewingRunParam("");
@@ -330,7 +337,10 @@ export default function ProjectDetail() {
         json: { status: archived ? "archived" : "active" },
       }),
     onSuccess: (data) => {
-      qc.setQueryData(["project", id], data);
+      // PATCH 只返回 project，这里合并回缓存，避免把 GET 附带的 role 冲掉
+      qc.setQueryData<{ project: Project; role: ProjectAccessRole }>(["project", id], (old) =>
+        old ? { ...old, project: data.project } : old,
+      );
       void qc.invalidateQueries({ queryKey: ["projects"] });
       toast.success(data.project.status === "archived" ? "项目已归档" : "项目已恢复");
     },
@@ -354,6 +364,10 @@ export default function ProjectDetail() {
 
   const archived = project.data?.project.status === "archived";
   const currentVersionId = project.data?.project.currentVersionId ?? null;
+  const role = project.data?.role;
+  // 只读成员（viewer）不能上传/删除材料、发起或取消运行、切换版本；成员管理与归档仅 owner / admin
+  const canEdit = role === "owner" || role === "editor" || role === "admin";
+  const canManage = role === "owner" || role === "admin";
 
   // 当前版本变化时，预览跟随到最新当前版本；手动查看历史版本只影响本次预览，不改当前指针
   useEffect(() => {
@@ -362,7 +376,7 @@ export default function ProjectDetail() {
 
   const onSubmitRun = (e: FormEvent) => {
     e.preventDefault();
-    if (archived) return;
+    if (archived || !canEdit) return;
     startRun.mutate();
   };
 
@@ -415,8 +429,14 @@ export default function ProjectDetail() {
       <PageHeader
         title={p.name}
         description={
-          archived || p.goal ? (
+          archived || p.goal || (role && role !== "owner") ? (
             <span className="inline-flex flex-wrap items-center gap-2">
+              {role && role !== "owner" && (
+                <Badge variant={projectRoleMeta(role).variant}>
+                  <Users aria-hidden="true" />
+                  {projectRoleMeta(role).label}
+                </Badge>
+              )}
               {archived && (
                 <Badge variant="outline">
                   <Archive aria-hidden="true" />
@@ -441,11 +461,22 @@ export default function ProjectDetail() {
                 </a>
               </Button>
             )}
-            <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
-              <Pencil />
-              编辑
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMembersOpen(true)}
+            >
+              <Users />
+              成员
             </Button>
-            {archived ? (
+            {canEdit && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}>
+                <Pencil />
+                编辑
+              </Button>
+            )}
+            {canManage && (archived ? (
               <Button
                 type="button"
                 variant="outline"
@@ -468,7 +499,7 @@ export default function ProjectDetail() {
                   <AlertDialogHeader>
                     <AlertDialogTitle>归档项目</AlertDialogTitle>
                     <AlertDialogDescription>
-                      归档后不能再上传材料或生成新版本；历史版本、预览与源码下载不受影响，随时可以恢复。
+                      归档后所有成员都不能再上传材料或生成新版本；历史版本、预览与源码下载不受影响，随时可以恢复。
                     </AlertDialogDescription>
                   </AlertDialogHeader>
                   <AlertDialogFooter>
@@ -480,12 +511,20 @@ export default function ProjectDetail() {
                   </AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
-            )}
+            ))}
           </>
         }
       />
 
       {editOpen && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
+      {membersOpen && (
+        <ProjectMembersDialog
+          projectId={p.id}
+          canManage={canManage}
+          currentUserId={user.id}
+          onClose={() => setMembersOpen(false)}
+        />
+      )}
 
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
         {previewVersion ? (
@@ -501,6 +540,7 @@ export default function ProjectDetail() {
             <span aria-hidden>·</span>
             <span className="inline-flex items-center gap-1.5">
               最近生成{runStatusMeta(latestRun.status).label} · {formatRelativeTime(latestRun.createdAt)}
+              {latestRun.userName ? ` · ${latestRun.userName} 发起` : ""}
             </span>
           </>
         )}
@@ -517,10 +557,23 @@ export default function ProjectDetail() {
                 创作区
               </CardTitle>
               <CardDescription>
-                描述需求即可生成；未勾选材料时使用全部已解析材料
+                {canEdit
+                  ? "描述需求即可生成；未勾选材料时使用全部已解析材料"
+                  : "只读权限：可查看运行过程、历史版本与预览、下载源码"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
+              {!canEdit ? (
+                <div className="flex items-start gap-3 rounded-lg border border-border/70 bg-muted/40 px-3 py-3">
+                  <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  <div className="space-y-1 text-sm">
+                    <p className="font-medium">你是该项目的只读成员</p>
+                    <p className="text-xs leading-relaxed text-muted-foreground">
+                      如需上传材料、发起生成或切换当前版本，请联系项目所有者将你调整为可编辑。
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <form onSubmit={onSubmitRun} className="space-y-3">
                 <Textarea
                   required
@@ -718,6 +771,7 @@ export default function ProjectDetail() {
                   )}
                 </div>
               </form>
+              )}
             </CardContent>
           </Card>
 
@@ -729,6 +783,9 @@ export default function ProjectDetail() {
                   运行过程
                 </CardTitle>
                 <CardDescription className="line-clamp-2 min-w-0 break-words">
+                  {viewedRun.userName && (
+                    <span className="font-medium text-foreground">{viewedRun.userName} 发起 · </span>
+                  )}
                   {viewedRun.prompt}
                 </CardDescription>
                 <CardAction>
@@ -745,7 +802,7 @@ export default function ProjectDetail() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <RunStream key={viewedRun.id} run={viewedRun} onDone={handleRunDone} />
-                {!isTerminalRunStatus(viewedRun.status) && (
+                {canEdit && !isTerminalRunStatus(viewedRun.status) && (
                   <div className="flex flex-wrap items-center gap-3">
                     <Button
                       type="button"
@@ -820,7 +877,7 @@ export default function ProjectDetail() {
                       下载源码
                     </a>
                   </Button>
-                  {previewVersion.id !== p.currentVersionId && !archived && (
+                  {previewVersion.id !== p.currentVersionId && !archived && canEdit && (
                     <Button
                       type="button"
                       variant="outline"
@@ -834,7 +891,8 @@ export default function ProjectDetail() {
                   )}
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  v{previewVersion.versionNo} · 发布于 {formatRelativeTime(previewVersion.createdAt)} · {previewVersion.prompt}
+                  v{previewVersion.versionNo} · 发布于 {formatRelativeTime(previewVersion.createdAt)}
+                  {previewVersion.createdByName ? ` · ${previewVersion.createdByName}` : ""} · {previewVersion.prompt}
                 </p>
               </div>
             ) : (
@@ -903,6 +961,7 @@ export default function ProjectDetail() {
                       <p className="mt-0.5 truncate text-xs text-muted-foreground" title={v.prompt}>{v.prompt}</p>
                       <p className="mt-0.5 text-xs text-muted-foreground">
                         {formatRelativeTime(v.createdAt)} · {v.fileCount} 个文件
+                        {v.createdByName ? ` · ${v.createdByName} 生成` : ""}
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-wrap justify-end gap-1.5">
@@ -921,7 +980,7 @@ export default function ProjectDetail() {
                           源码
                         </a>
                       </Button>
-                      {p.currentVersionId !== v.id && !archived && (
+                      {p.currentVersionId !== v.id && !archived && canEdit && (
                         <Button
                           type="button"
                           variant="ghost"
@@ -985,6 +1044,7 @@ export default function ProjectDetail() {
                     </div>
                     <p className="truncate text-xs text-muted-foreground" title={r.prompt}>{r.prompt}</p>
                     <p className="text-xs text-muted-foreground tabular-nums">
+                      {r.userName ? `${r.userName} 发起 · ` : ""}
                       {r.model} · 费用 ${Number(r.costUsd).toFixed(4)}
                       {r.durationMs ? ` · ${(r.durationMs / 1000).toFixed(0)}s` : ""}
                     </p>

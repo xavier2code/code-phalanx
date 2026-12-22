@@ -2,10 +2,14 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { previewPath } from "@phalanx/shared";
 import {
   Archive,
+  BookOpen,
   ExternalLink,
   FolderKanban,
+  Layers,
   Plus,
   Sparkles,
+  UserRound,
+  Users,
   X,
 } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
@@ -31,7 +35,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { useUrlState } from "@/hooks/use-url-state";
 import { apiFetch, errorMessage } from "@/lib/api";
-import type { Project } from "@/lib/types";
+import { projectRoleMeta } from "@/lib/status";
+import type { Project, ProjectWithRole } from "@/lib/types";
 import { cn, formatRelativeTime } from "@/lib/utils";
 
 const PREVIEW_BASE = (
@@ -86,12 +91,15 @@ export default function Projects() {
   const [goal, setGoal] = useState("");
   const [query, setQuery] = useUrlState("q");
   const [statusParam, setStatusParam] = useUrlState("status");
+  const [scopeParam, setScopeParam] = useUrlState("scope");
   const [, setSearchParams] = useSearchParams();
   const statusFilter = statusParam === "archived" ? "archived" : "active";
+  const scopeFilter =
+    scopeParam === "owned" || scopeParam === "shared" ? scopeParam : "all";
 
   const projects = useQuery({
     queryKey: ["projects"],
-    queryFn: () => apiFetch<{ projects: Project[] }>("/api/projects"),
+    queryFn: () => apiFetch<{ projects: ProjectWithRole[] }>("/api/projects"),
   });
 
   const create = useMutation({
@@ -109,6 +117,7 @@ export default function Projects() {
           const p = new URLSearchParams(prev);
           p.delete("q");
           p.delete("status");
+          p.delete("scope");
           return p;
         },
         { replace: true },
@@ -125,24 +134,38 @@ export default function Projects() {
   };
 
   const allProjects = projects.data?.projects ?? [];
+  const ownedProjects = allProjects.filter((p) => p.role === "owner");
+  const sharedProjects = allProjects.filter((p) => p.role !== "owner");
   const activeProjects = allProjects.filter((p) => p.status !== "archived");
   const archivedProjects = allProjects.filter((p) => p.status === "archived");
   const scoped = statusFilter === "archived" ? archivedProjects : activeProjects;
+  const scopedByOwner =
+    scopeFilter === "owned"
+      ? scoped.filter((p) => p.role === "owner")
+      : scopeFilter === "shared"
+        ? scoped.filter((p) => p.role !== "owner")
+        : scoped;
   const keyword = query.trim().toLowerCase();
   const filtered = keyword
-    ? scoped.filter(
+    ? scopedByOwner.filter(
         (p) =>
           p.name.toLowerCase().includes(keyword) ||
           (p.goal ?? "").toLowerCase().includes(keyword),
       )
-    : scoped;
-  const scopeLabel = statusFilter === "archived" ? "已归档" : "进行中";
+    : scopedByOwner;
+  const scopedAll =
+    scopeFilter === "owned" ? ownedProjects : scopeFilter === "shared" ? sharedProjects : allProjects;
+  const scopedArchivedCount = scopedAll.filter((p) => p.status === "archived").length;
+  const scopeWord = scopeFilter === "owned" ? "你创建" : "你参与";
+  const scopeLabel =
+    (scopeFilter === "owned" ? "我创建的" : scopeFilter === "shared" ? "我参与的" : "") +
+    (statusFilter === "archived" ? "已归档" : "进行中");
 
   return (
     <div className="space-y-5">
       <PageHeader
-        title="我的项目"
-        description="每个项目对应一个可以持续迭代的产品演示"
+        title="项目"
+        description="每个项目对应一个可以持续迭代的产品演示；可以自己创建，也可以参与团队成员共享的项目"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
@@ -247,6 +270,36 @@ export default function Projects() {
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
           <div
             role="group"
+            aria-label="按归属筛选"
+            className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
+          >
+            <FilterTab
+              active={scopeFilter === "all"}
+              count={allProjects.length}
+              onClick={() => setScopeParam("")}
+            >
+              <Layers className="size-3.5" aria-hidden="true" />
+              全部
+            </FilterTab>
+            <FilterTab
+              active={scopeFilter === "owned"}
+              count={ownedProjects.length}
+              onClick={() => setScopeParam("owned")}
+            >
+              <UserRound className="size-3.5" aria-hidden="true" />
+              我创建的
+            </FilterTab>
+            <FilterTab
+              active={scopeFilter === "shared"}
+              count={sharedProjects.length}
+              onClick={() => setScopeParam("shared")}
+            >
+              <Users className="size-3.5" aria-hidden="true" />
+              我参与的
+            </FilterTab>
+          </div>
+          <div
+            role="group"
             aria-label="按状态筛选"
             className="inline-flex items-center gap-1 rounded-lg bg-muted p-1"
           >
@@ -288,25 +341,67 @@ export default function Projects() {
                 </Button>
               }
             />
+          ) : scopedAll.length === 0 && scopeFilter === "shared" ? (
+            <EmptyState
+              title="还没有参与的项目"
+              description="项目所有者按你的注册邮箱把你添加为成员后，共享项目会出现在这里"
+              action={
+                <Button type="button" variant="outline" size="sm" onClick={() => setScopeParam("")}>
+                  查看全部项目
+                </Button>
+              }
+            />
+          ) : scopedAll.length === 0 && scopeFilter === "owned" ? (
+            <EmptyState
+              title="还没有自己创建的项目"
+              description="新建的项目会归在「我创建的」下，可随时管理成员与归档"
+              action={
+                <Button type="button" variant="outline" size="sm" onClick={() => setScopeParam("")}>
+                  查看全部项目
+                </Button>
+              }
+            />
           ) : statusFilter === "archived" ? (
             <EmptyState
-              title="暂无已归档项目"
-              description="归档后的项目会出现在这里，可随时恢复"
+              title={scopeFilter === "all" ? "暂无已归档项目" : `没有${scopeWord}的已归档项目`}
+              description={
+                scopeFilter === "all"
+                  ? "归档后的项目会出现在这里，可随时恢复"
+                  : "切换「进行中」可以看到其余项目"
+              }
+              action={
+                scopeFilter === "all" ? undefined : (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setStatusParam("")}
+                  >
+                    查看进行中
+                  </Button>
+                )
+              }
             />
           ) : (
             <EmptyState
-              title="没有进行中的项目"
-              description="已归档的项目可以在「已归档」里查看并恢复"
+              title={scopeFilter === "all" ? "没有进行中的项目" : `没有${scopeWord}的进行中项目`}
+              description={
+                scopedArchivedCount > 0
+                  ? "已归档的项目可以在「已归档」里查看并恢复"
+                  : "新建或重新生成后会出现在这里"
+              }
               action={
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setStatusParam("archived")}
-                >
-                  <Archive />
-                  查看已归档（{archivedProjects.length}）
-                </Button>
+                scopedArchivedCount > 0 ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setStatusParam("archived")}
+                  >
+                    <Archive />
+                    查看已归档（{scopedArchivedCount}）
+                  </Button>
+                ) : undefined
               }
             />
           )}
@@ -340,6 +435,11 @@ export default function Projects() {
                 {p.goal || "未填写目标"}
               </p>
               <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                {p.role !== "owner" && (
+                  <Badge variant={projectRoleMeta(p.role).variant}>
+                    {projectRoleMeta(p.role).label}
+                  </Badge>
+                )}
                 {p.currentVersionId ? (
                   <Badge variant="secondary">已有版本</Badge>
                 ) : (
@@ -350,8 +450,8 @@ export default function Projects() {
               <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
                 <Button asChild size="xs" rolling>
                   <Link to={`/projects/${p.id}`}>
-                    <Sparkles />
-                    继续创作
+                    {p.role === "viewer" ? <BookOpen /> : <Sparkles />}
+                    {p.role === "viewer" ? "查看项目" : "继续创作"}
                   </Link>
                 </Button>
                 {p.currentVersionId && (

@@ -129,6 +129,9 @@ components:
   dialog:
     component: Dialog
     usage: "非破坏性编辑（如编辑项目信息）用 Dialog；破坏性确认仍用 AlertDialog"
+  project-members-dialog:
+    component: ProjectMembersDialog
+    usage: "项目成员弹窗：按注册邮箱添加（可编辑 / 只读）、改角色、移除；仅 owner / admin 可管理，其余成员只读查看"
   search-input:
     component: SearchInput
     usage: "列表页顶部搜索框；/ 聚焦、Esc 清空并失焦；值用 useUrlState 同步进 URL"
@@ -192,11 +195,11 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 | --- | --- | --- |
 | 成功 / 完成 / 有效 / 正常 | `success` | succeeded、ready、有效邀请、正常账号 |
 | 警告 / 风险 / 已脱敏 | `warning` | 过期邀请、DLP 脱敏提示 |
-| 进行中 / 信息 | `info` | queued 前置阶段、running、publishing、converting、管理员角色 |
+| 进行中 / 信息 | `info` | queued 前置阶段、running、publishing、converting、管理员 / admin 角色 |
 | 失败 / 拒绝 | `destructive` | failed、timed_out、aborted、解析失败、已撤销 |
-| 中性 / 结束 | `secondary` | settled、已使用、成员角色、已禁用 |
-| 弱化 / 取消 / 归档 | `outline` | canceled、已归档 |
-| 当前 / 默认标记 | `default` | 当前版本、默认 Key |
+| 中性 / 结束 | `secondary` | settled、已使用、可编辑角色、成员角色、已禁用 |
+| 弱化 / 取消 / 归档 | `outline` | canceled、已归档、只读角色 |
+| 当前 / 默认标记 | `default` | 当前版本、默认 Key、所有者角色 |
 
 规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。
 
@@ -206,6 +209,7 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - 运行进度（`RUN_STEPS` / `runProgress` / `runStatusStep`）：`preparing` 停在第 1 步「准备」；`running` / `settled` 在第 2 步「生成」；`publishing` 在第 3 步「发布」；`succeeded` 三步全亮；`failed` / `timed_out` 在已到达的最远步骤标红；`canceled` 停在已到达步骤且不标红。
 - 材料（`materialStatusMeta`）：`pending` / `converting` info 解析中；`ready` success 已解析；`failed` destructive 解析失败。
 - 邀请（`inviteState`）：`active` success 有效；`used` secondary 已使用；`expired` warning 已过期；`revoked` destructive 已撤销。
+- 项目角色（`projectRoleMeta`）：`owner` default 所有者；`editor` secondary 可编辑；`viewer` outline 只读；`admin` info 管理员。
 - 成员：角色 `admin` info 管理员 / `member` secondary 成员；状态 `active` success 正常 / `disabled` secondary 已禁用。
 
 ## Typography
@@ -296,7 +300,10 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标、查看 / 打开历史版本预览、下载源码、查看运行回放。
+- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 删除材料、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程并下载源码；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示只读提示块代替表单（`Lock` 图标 + 说明）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
+- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮为「查看项目」（`BookOpen`），其余为「继续创作」。
+- 归档项目为只读：不能生成新版本、上传或删除材料、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
+- 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
 - 时间展示用 `new Date(x).toLocaleString("zh-CN")`；元信息用 `text-xs text-muted-foreground`。
 
@@ -355,5 +362,5 @@ Code Phalanx 是给产品与销售人员使用的云端产品演示生成平台�
 
 - 尚未引入 DataTable / 命令面板 / 帮助系统 / 快捷键；表格与三态目前按页用 `Table*` + 组件组合。
 - 运行流（`RunStream`）当前只展示状态、阶段、工具活动、文本输出与用时，思考过程与 token / 费用明细在后续「运行体验」步骤补。
-- 项目归档后服务端仅做只读约束的界面层表达（生成 / 上传 / 物料删除 / 切换版本由前端禁用），无独立权限模型。
+- 项目已支持多角色成员权限模型（`project_members`：owner / editor / viewer，见 `docs/database.md`）；成员只能按已注册邮箱添加，尚无邀请链接、所有者转让与成员主动退出。
 - 色彩全部为 OKLCH；若外部工具不识别，以浏览器渲染结果为准。

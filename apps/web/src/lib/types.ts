@@ -1,3 +1,7 @@
+export type ProjectRole = "owner" | "editor" | "viewer";
+/** admin 对任意项目拥有全部权限，但不是项目成员角色 */
+export type ProjectAccessRole = ProjectRole | "admin";
+
 export interface Project {
   id: string;
   ownerId: string;
@@ -9,6 +13,20 @@ export interface Project {
   archivedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface ProjectWithRole extends Project {
+  /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */
+  role: ProjectAccessRole;
+}
+
+export interface ProjectMember {
+  userId: string;
+  name: string;
+  email: string;
+  role: ProjectRole;
+  invitedBy: string | null;
+  createdAt: string;
 }
 
 export interface DlpHit {
@@ -46,6 +64,8 @@ export interface Run {
   durationMs: number | null;
   /** 本轮运行发生过上下文压缩（早期内容被整理成摘要） */
   compacted?: boolean;
+  /** 发起人姓名（GET /api/projects/:id/runs 附带） */
+  userName?: string | null;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
@@ -61,6 +81,8 @@ export interface Version {
   sourceKey: string;
   fileCount: number;
   totalBytes: number;
+  /** 生成者姓名（GET /api/projects/:id/versions 附带） */
+  createdByName?: string | null;
   createdAt: string;
 }
 

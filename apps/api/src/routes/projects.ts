@@ -1,11 +1,16 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, getTableColumns } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { LIMITS } from "@phalanx/shared";
-import { projects } from "@phalanx/db/schema";
+import { projectMembers, projects } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
-import { loadVisibleProject } from "../lib/access";
+import {
+  getProjectRole,
+  loadEditableProject,
+  loadManageableProject,
+  loadVisibleProject,
+} from "../lib/access";
 
 const createBody = z.object({
   name: z.string().trim().min(1).max(LIMITS.maxNameChars),
@@ -19,12 +24,14 @@ const patchBody = z.object({
 });
 
 export async function projectRoutes(app: FastifyInstance) {
+  // 自己拥有的 + 被添加为成员的（含角色，前端据此隐藏无权操作）
   app.get("/projects", async (req) => {
     const user = await requireUser(req);
     const rows = await db
-      .select()
+      .select({ ...getTableColumns(projects), role: projectMembers.role })
       .from(projects)
-      .where(eq(projects.ownerId, user.id))
+      .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
+      .where(eq(projectMembers.userId, user.id))
       .orderBy(desc(projects.updatedAt));
     return { projects: rows };
   });
@@ -32,10 +39,16 @@ export async function projectRoutes(app: FastifyInstance) {
   app.post("/projects", async (req, reply) => {
     const user = await requireUser(req);
     const body = createBody.parse(req.body);
-    const [project] = await db
-      .insert(projects)
-      .values({ ownerId: user.id, name: body.name, goal: body.goal ?? null })
-      .returning();
+    const project = await db.transaction(async (tx) => {
+      const [created] = await tx
+        .insert(projects)
+        .values({ ownerId: user.id, name: body.name, goal: body.goal ?? null })
+        .returning();
+      await tx
+        .insert(projectMembers)
+        .values({ projectId: created.id, userId: user.id, role: "owner" });
+      return created;
+    });
     reply.code(201);
     return { project };
   });
@@ -44,14 +57,20 @@ export async function projectRoutes(app: FastifyInstance) {
     const user = await requireUser(req);
     const id = z.uuid().parse((req.params as { id: string }).id);
     const project = await loadVisibleProject(user, id);
-    return { project };
+    const role = await getProjectRole(user, id);
+    return { project, role };
   });
 
   app.patch("/projects/:id", async (req) => {
     const user = await requireUser(req);
     const id = z.uuid().parse((req.params as { id: string }).id);
     const body = patchBody.parse(req.body);
-    await loadVisibleProject(user, id);
+    // 归档/恢复仅 owner；改名、改目标 editor 及以上即可
+    if (body.status !== undefined) {
+      await loadManageableProject(user, id);
+    } else {
+      await loadEditableProject(user, id);
+    }
 
     const now = new Date();
     const [project] = await db

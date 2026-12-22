@@ -21,10 +21,12 @@ erDiagram
     users ||--o{ invites : "created_by / used_by"
     users ||--o{ provider_credentials : owns
     users ||--o{ projects : owns
+    users ||--o{ project_members : "participates in"
     users ||--o{ materials : uploaded_by
     users ||--o{ runs : triggers
     users ||--o{ versions : created_by
 
+    projects ||--o{ project_members : has
     projects ||--o{ materials : contains
     projects ||--o{ runs : contains
     projects ||--o{ versions : contains
@@ -61,7 +63,8 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。 |
+| `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`agent_session_id`（建项目即固定，所有运行共用同一条 Pi 会话）、`current_version_id`（循环外键，ON DELETE SET NULL） | 一个项目 = 一个演示站 + 一条 Pi 会话 + 一段迭代历史。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
+| `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行、切换当前版本，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
 ### 运行、版本、事件
@@ -163,7 +166,8 @@ data/
 | `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管 |
 | `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
 | `GET /api/health` | 已实现 | 存活探针 |
-| `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 归档通过 `PATCH status=archived` |
+| `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role`；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |
+| `GET/POST /api/projects/:id/members`、`PATCH/DELETE /api/projects/:id/members/:userId` | 已实现 | 成员列表任意成员可见；增删与改角色仅 owner（admin 例外）。`POST` body `{ email, role?: editor\|viewer }` 按已注册邮箱添加（未注册 404 `user_not_found`、已禁用 400 `user_disabled`、已是成员 409 `already_member`）；所有者不可被改角色/移除（409 `cannot_modify_owner` / `cannot_remove_owner`） |
 | `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
 | `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
 | `POST /api/settings/credentials/:id/test` | 已实现 | 解密 Key 后按协议类型（anthropic-messages / openai-responses / openai-completions / google-generative-ai）发一次 `ping` 最小请求（20s 超时，401/403/404/429/5xx 归一为中文提示），结果写回 `last_test_status / last_test_error / last_tested_at` 并返回 `{ ok, error, latencyMs, model }`；模型取 `defaultModel`，没有则退到预设推荐模型 |
