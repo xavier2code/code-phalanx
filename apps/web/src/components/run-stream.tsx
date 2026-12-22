@@ -22,11 +22,11 @@ interface ActivityItem {
 }
 
 const COMPACTION_START_LABELS: Record<string, string> = {
-  threshold: "对话上下文较长，正在压缩历史记录…",
-  overflow: "上下文超出模型窗口，正在压缩后重试…",
-  manual: "正在压缩对话上下文…",
+  threshold: "对话比较长了，正在把早期内容整理成摘要，请稍候…",
+  overflow: "内容超出了模型一次能读的长度，正在整理成摘要后继续…",
+  manual: "正在把早期对话整理成摘要…",
 };
-const COMPACTION_START_FALLBACK = "正在整理历史上下文…";
+const COMPACTION_START_FALLBACK = "正在整理较早的对话内容…";
 
 function formatTokenCount(n: number): string {
   return n.toLocaleString("zh-CN");
@@ -34,14 +34,14 @@ function formatTokenCount(n: number): string {
 
 function compactionEndLabel(d: Record<string, any>): string | null {
   if (typeof d.errorMessage === "string" && d.errorMessage) {
-    return `整理历史上下文失败：${d.errorMessage}`;
+    return `整理早期对话失败：${d.errorMessage}`;
   }
   if (d.aborted) return null;
   const before = typeof d.tokensBefore === "number" ? d.tokensBefore : null;
   const after = typeof d.estimatedTokensAfter === "number" ? d.estimatedTokensAfter : null;
   return before !== null && after !== null
-    ? `已整理历史上下文（约 ${formatTokenCount(before)} → ${formatTokenCount(after)} tokens）`
-    : "已整理历史上下文";
+    ? `对话较长，已把早期内容整理成摘要（约 ${formatTokenCount(before)} → ${formatTokenCount(after)} tokens），继续生成`
+    : "对话较长，已把早期内容整理成摘要，继续生成";
 }
 
 function formatElapsed(ms: number): string {

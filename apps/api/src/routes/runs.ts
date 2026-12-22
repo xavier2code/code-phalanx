@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import {
@@ -128,13 +128,22 @@ export async function runRoutes(app: FastifyInstance) {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
     await loadVisibleProject(user, projectId);
+    // 是否发生过上下文压缩：运行结束后回放时用于标记「本轮整理过历史」
+    const compacted = sql<boolean>`EXISTS (
+      SELECT 1 FROM run_events e
+      WHERE e.run_id = ${runs.id} AND e.kind = 'compaction'
+        AND e.payload->>'state' = 'end' AND COALESCE((e.payload->>'aborted')::boolean, false) = false
+    )`;
     const rows = await db
-      .select()
+      .select({
+        run: runs,
+        compacted,
+      })
       .from(runs)
       .where(eq(runs.projectId, projectId))
       .orderBy(desc(runs.createdAt))
       .limit(50);
-    return { runs: rows };
+    return { runs: rows.map((r) => ({ ...r.run, compacted: r.compacted })) };
   });
 
   app.get("/runs/:runId", async (req) => {

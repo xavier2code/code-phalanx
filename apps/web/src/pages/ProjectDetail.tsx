@@ -957,6 +957,14 @@ export default function ProjectDetail() {
                     <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                       <div className="flex items-center gap-2">
                         <Badge variant={st.variant}>{st.label}</Badge>
+                        {r.compacted && (
+                          <ReasonTip reason="本轮生成时对话较长，平台已把早期内容整理成摘要后再继续；之后的迭代会基于摘要，较早的细节可能被概括">
+                            <Badge variant="warning">
+                              <TriangleAlert />
+                              整理过历史
+                            </Badge>
+                          </ReasonTip>
+                        )}
                         <span className="text-xs text-muted-foreground">{formatRelativeTime(r.createdAt)}</span>
                       </div>
                       <Button

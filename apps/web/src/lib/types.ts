@@ -44,6 +44,8 @@ export interface Run {
   outputTokens: number;
   costUsd: string;
   durationMs: number | null;
+  /** 本轮运行发生过上下文压缩（早期内容被整理成摘要） */
+  compacted?: boolean;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
