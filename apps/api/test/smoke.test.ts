@@ -1,0 +1,197 @@
+/**
+ * API 冒烟：真实 HTTP（app.inject）→ 真实 Postgres（跑完整迁移）。
+ *
+ *   pnpm --filter @phalanx/api test          # 需要本地/CI 的 Postgres（见 test/setup.mjs）
+ *
+ * 目的不是覆盖率，而是把「路由层 + SQL」这一层真正执行一遍：
+ * 2026-12-21 的 runs 列表 500（sql 模板里 ${runs.id} 渲染成裸列名 → uuid = bigint）
+ * 就是这一层没有测试才穿过 CI 的。
+ */
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { LightMyRequestResponse } from "fastify";
+import { sql } from "drizzle-orm";
+import { runMigrations } from "@phalanx/db/migrate";
+import { projects, runs } from "@phalanx/db/schema";
+import { buildApp } from "../src/app";
+import { db, pool } from "../src/db";
+
+const APP = "http://localhost:3000";
+type App = Awaited<ReturnType<typeof buildApp>>;
+
+interface Session {
+  cookie: string;
+  userId: string;
+  role: string;
+}
+
+function cookieOf(res: LightMyRequestResponse): string {
+  const raw = res.headers["set-cookie"];
+  const list = Array.isArray(raw) ? raw : raw ? [raw] : [];
+  // better-auth 的会话 cookie 可能带 __Secure- 前缀；取第一个含 session_token 的
+  const session = list.find((c) => c.includes("session_token"));
+  assert.ok(session, `登录响应缺少会话 cookie, got: ${JSON.stringify(list)}`);
+  return session.split(";")[0]!;
+}
+
+/** 插邀请码 → 注册 → 登录；返回会话 cookie 与该用户在库里的角色 */
+async function newSession(app: App): Promise<Session> {
+  const code = `smoke-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  await db.execute(
+    sql`insert into invites (code, note, expires_at) values (${code}, 'smoke', now() + interval '1 day')`,
+  );
+  const email = `smoke-${Date.now()}-${Math.random().toString(36).slice(2, 6)}@example.invalid`;
+  const reg = await app.inject({
+    method: "POST",
+    url: "/api/register",
+    payload: { name: "Smoke", email, password: "smoke-test-password-123", inviteCode: code },
+  });
+  assert.ok([201, 409].includes(reg.statusCode), `register ${reg.statusCode}: ${reg.body}`);
+  const signIn = await app.inject({
+    method: "POST",
+    url: "/api/auth/sign-in/email",
+    payload: { email, password: "smoke-test-password-123" },
+    headers: { origin: APP },
+  });
+  assert.equal(signIn.statusCode, 200, `sign-in ${signIn.statusCode}: ${signIn.body}`);
+  const user = (await db.execute(sql`select id, role from users where email = ${email}`)).rows[0] as {
+    id: string;
+    role: string;
+  };
+  return { cookie: cookieOf(signIn), userId: user.id, role: user.role };
+}
+
+async function createProject(app: App, s: Session): Promise<string> {
+  const res = await app.inject({
+    method: "POST",
+    url: "/api/projects",
+    payload: { name: "冒烟项目", goal: "验证 API 层真实执行 SQL" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(res.statusCode, 201, `create project ${res.statusCode}: ${res.body}`);
+  return (res.json() as { project: { id: string } }).project.id;
+}
+
+async function insertRun(s: Session, projectId: string, prompt: string, status: string): Promise<string> {
+  const [proj] = await db
+    .select({ sid: projects.agentSessionId })
+    .from(projects)
+    .where(sql`${projects.id} = ${projectId}`);
+  const [row] = await db
+    .insert(runs)
+    .values({
+      projectId,
+      userId: s.userId,
+      prompt,
+      materialIds: [],
+      agentSessionId: proj!.sid,
+      provider: "custom",
+      model: "smoke-model",
+      status,
+    })
+    .returning({ id: runs.id });
+  return row!.id;
+}
+
+async function insertCompactionEvent(runId: string, seq: number, payload: Record<string, unknown>) {
+  await db.execute(
+    sql`insert into run_events (run_id, seq, kind, payload)
+        values (${runId}, ${seq}, 'compaction', ${JSON.stringify(payload)}::jsonb)`,
+  );
+}
+
+async function listRuns(app: App, s: Session, projectId: string): Promise<Array<{ id: string; compacted: boolean }>> {
+  const res = await app.inject({ method: "GET", url: `/api/projects/${projectId}/runs`, headers: { cookie: s.cookie } });
+  assert.equal(res.statusCode, 200, `list runs ${res.statusCode}: ${res.body}`);
+  return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
+}
+
+test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查 runs（含 compacted 子查询）", async (t: TestContext) => {
+  await runMigrations(process.env.DATABASE_URL!);
+  const app = await buildApp();
+  t.after(async () => {
+    await app.close();
+    await pool.end();
+  });
+
+  // 0. 健康检查
+  const health = await app.inject({ method: "GET", url: "/api/health" });
+  assert.equal(health.statusCode, 200);
+  assert.deepEqual(health.json(), { ok: true });
+
+  // 1. 注册 + 登录
+  const s = await newSession(app);
+  assert.ok(s.cookie && s.userId);
+
+  // 2. 鉴权：不带 cookie 不得访问受保护路由
+  const anon = await app.inject({ method: "GET", url: "/api/projects" });
+  assert.equal(anon.statusCode, 401, `未登录应 401, got ${anon.statusCode}`);
+
+  // 3. 建项目
+  const projectId = await createProject(app, s);
+
+  // 4. 查 runs —— 这条查询就是 2026-12-21 线上 500 的那条（含 compacted 子查询）。
+  //    事故根因：sql 模板里 ${runs.id} 渲染成裸 "id"，在子查询里被解析为
+  //    run_events.id（bigint）→ uuid = bigint。这条用例把修复钉死。
+  assert.deepEqual(await listRuns(app, s, projectId), []);
+
+  // 4b. 存在未中止的 compaction end 事件 → compacted=true（走真实 SQL）
+  const compactedRun = await insertRun(s, projectId, "整理过历史的运行", "succeeded");
+  await insertCompactionEvent(compactedRun, 1, { state: "start", reason: "threshold" });
+  await insertCompactionEvent(compactedRun, 2, {
+    state: "end",
+    reason: "threshold",
+    aborted: false,
+    tokensBefore: 120000,
+    estimatedTokensAfter: 30000,
+  });
+  // 4c. 被中止的压缩不算
+  const abortedRun = await insertRun(s, projectId, "被中止的运行", "canceled");
+  await insertCompactionEvent(abortedRun, 1, { state: "end", aborted: true });
+  // 4d. 完全没压缩过
+  const plainRun = await insertRun(s, projectId, "普通运行", "succeeded");
+
+  const byId = new Map((await listRuns(app, s, projectId)).map((r) => [r.id, r.compacted]));
+  assert.equal(byId.get(compactedRun), true, "未中止的 compaction end → compacted=true");
+  assert.equal(byId.get(abortedRun), false, "aborted=true 的 compaction 不应标记为整理过历史");
+  assert.equal(byId.get(plainRun), false, "没有 compaction 事件 → compacted=false");
+
+  // 5. 其它核心 GET 路由都要 200
+  for (const path of [
+    `/api/projects/${projectId}/materials`,
+    `/api/projects/${projectId}/versions`,
+    "/api/settings/providers",
+    "/api/settings/credentials",
+    "/api/projects",
+  ]) {
+    const r = await app.inject({ method: "GET", url: path, headers: { cookie: s.cookie } });
+    assert.equal(r.statusCode, 200, `GET ${path} → ${r.statusCode}: ${r.body}`);
+  }
+
+  // 6. 模型列表：假 Key 打不通供应商，内置目录兜底应 200，且不得回显 Key
+  const models = await app.inject({
+    method: "POST",
+    url: "/api/settings/models",
+    payload: { provider: "minimax-cn", apiKey: "sk-fake-key-0000000000" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(models.statusCode, 200, `models ${models.statusCode}: ${models.body}`);
+  const mj = models.json() as { models: string[]; source: string };
+  assert.ok(mj.models.length > 0 && mj.source === "catalog", `应回退内置目录: ${JSON.stringify(mj)}`);
+  assert.ok(!models.body.includes("sk-fake-key"), "响应不得回显 API Key");
+});
+
+test("API smoke：member 访问管理接口被拒绝（403 forbidden）", async (t: TestContext) => {
+  const app = await buildApp();
+  t.after(async () => {
+    await app.close();
+    await pool.end();
+  });
+  const s = await newSession(app);
+  assert.equal(s.role, "member", "非首个注册用户应为 member");
+  for (const path of ["/api/admin/invites", "/api/admin/users", "/api/admin/usage?days=7"]) {
+    const r = await app.inject({ method: "GET", url: path, headers: { cookie: s.cookie } });
+    assert.equal(r.statusCode, 403, `member GET ${path} → ${r.statusCode}`);
+    assert.equal((r.json() as { error: string }).error, "forbidden");
+  }
+});

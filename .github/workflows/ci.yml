@@ -62,6 +62,34 @@ jobs:
       # 加固 flag 单一来源：TS 与 Python 拼装结果逐字节一致、策略断言
       - run: pnpm --filter @phalanx/worker test:unit
 
+  api-smoke:
+    name: API 冒烟（真实 Postgres）
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: phalanx
+          POSTGRES_PASSWORD: phalanx
+          POSTGRES_DB: phalanx_test
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U phalanx -d phalanx_test"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      TEST_DATABASE_URL: postgres://phalanx:phalanx@127.0.0.1:5433/phalanx_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # 路由层 + SQL 真实执行：2026-12-21 的 runs 列表 500（uuid = bigint）就是这一层没测试才上线的
+      - run: pnpm --filter @phalanx/api test
+
   runner-image:
     name: runner 镜像构建 + 加固容器冒烟
     runs-on: ubuntu-latest
