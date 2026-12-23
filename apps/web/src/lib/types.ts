@@ -132,9 +132,21 @@ export interface ProjectMemorySuggestion {
   createdAt: string;
 }
 
+export interface PersonalMemory {
+  id: string;
+  userId: string;
+  content: string;
+  /** private = 只在自己的项目使用；shared = 用于所有项目（可能被团队成员看到） */
+  scope: "private" | "shared";
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface ProjectWithRole extends Project {
   /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */
   role: ProjectAccessRole;
+  /** 含所有者的参与人数（GET /api/projects 附带） */
+  memberCount: number;
 }
 
 export interface ProjectMember {

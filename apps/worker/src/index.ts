@@ -1,11 +1,11 @@
-import { claimNextRun, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";
-import { convertOnePendingMaterial } from "./convert";
+import { claimNextRun, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";import { convertOnePendingMaterial } from "./convert";
 import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
 import { executeSessionOperation } from "./session";
 import { claimNextSkillImport, executeSkillImport } from "./skill-import";
 import { readWorkerRuntimeSettings, type WorkerRuntimeSettings } from "./platform-settings";
+import { egressNeedsSync, syncEgressRules } from "./egress-sync";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -79,6 +79,8 @@ async function tick(): Promise<boolean> {
         });
       return true;
     }
+    // 空闲时同步出站白名单（内部限频；API 刚保存过设置时立即生效）
+    await syncEgressRules(await egressNeedsSync());
   }
   return false;
 }
@@ -101,6 +103,8 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
+  // 启动时强制同步一次：worker 重启后 iptables 规则可能已丢失，需按数据库里的开关恢复
+  await syncEgressRules(true);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
       ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials}` +

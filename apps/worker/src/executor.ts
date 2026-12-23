@@ -15,8 +15,8 @@ import type { WorkerRuntimeSettings } from "./platform-settings";
 import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
-import { loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
-import { projectMemoryPrompt } from "./memory-prompt";
+import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
+import { combinedMemoryPrompt } from "./memory-prompt";
 import {
   fingerprintRunOutputs,
   fixOwnership,
@@ -241,7 +241,8 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
     await syncPlatformSkills(run.projectId, await loadPlatformSkills());
     const projectMemory = await loadProjectMemoryState(run.projectId);
-    await writeAgentDir(run, credential, projectMemoryPrompt(projectMemory));
+    const personalMemory = await loadPersonalMemoryState(run.userId, run.projectId);
+    await writeAgentDir(run, credential, combinedMemoryPrompt(projectMemory, personalMemory));
     if (run.baseVersionId && run.parentEntryId) await restoreVersionWorkspace(run);
     await fixOwnership(run.projectId);
     const beforeFingerprint = await fingerprintRunOutputs(run.projectId);
@@ -276,7 +277,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
       PROJECT_SKILLS_DIR,
       "--no-approve",
     ];
-    const proc = startPiContainer({
+    const proc = await startPiContainer({
       containerName,
       projectId: run.projectId,
       piArgs,

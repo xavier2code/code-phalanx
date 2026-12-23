@@ -10,6 +10,7 @@ import {
   numeric,
   pgTable,
   primaryKey,
+  smallint,
   text,
   timestamp,
   date,
@@ -37,6 +38,8 @@ export const users = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   bio: text("bio").notNull().default(""),
+  /** 全局个人记忆默认关闭；由用户在个人中心显式开启 */
+  personalMemoryEnabled: boolean("personal_memory_enabled").notNull().default(false),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
   createdAt: createdAt(),
@@ -402,6 +405,9 @@ export const platformSettings = pgTable("platform_settings", {
   runTimeoutSec: integer("run_timeout_sec").notNull().default(900),
   runMaxTokensEnabled: boolean("run_max_tokens_enabled").notNull().default(false),
   runMaxTokens: integer("run_max_tokens").notNull().default(3_000_000),
+  egressAllowlistEnabled: boolean("egress_allowlist_enabled").notNull().default(false),
+  /** 管理员维护的额外允许域名；供应商 / GitHub / npm / pypi 内置在代码里，不写库 */
+  egressAllowlist: jsonb("egress_allowlist").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });
@@ -552,6 +558,24 @@ export const platformSkillFiles = pgTable(
   (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
 );
 
+/**
+ * 全局个人记忆：跨项目的个人偏好与习惯，只属于本人。
+ * scope 决定能否进入共享项目：private 只在自己是 owner 的项目使用；
+ * shared 是用户明确选择「可用于所有项目」，会进入其他成员可见的运行记录。
+ */
+export const personalMemories = pgTable(
+  "personal_memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    scope: text("scope").notNull().default("private"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("personal_memories_user_idx").on(t.userId, t.createdAt)],
+);
+
 export const projectMemories = pgTable(
   "project_memories",
   {
@@ -587,6 +611,14 @@ export const projectMemorySuggestions = pgTable(
     index("project_memory_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
   ],
 );
+
+export const egressAllowlistState = pgTable("egress_allowlist_state", {
+  id: smallint("id").primaryKey().default(1),
+  hosts: jsonb("hosts").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  ips: jsonb("ips").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  syncedAt: timestamp("synced_at", { withTimezone: true }),
+  lastError: text("last_error"),
+});
 
 export const skillImports = pgTable(
   "skill_imports",

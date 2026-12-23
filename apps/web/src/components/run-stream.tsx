@@ -5,7 +5,7 @@ import {
   type CompactionPayload,
 } from "@phalanx/shared";
 import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -45,14 +45,10 @@ function contentBlocks(content: unknown[]): Record<string, Block> {
 function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
   const [open, setOpen] = useState(active);
   const manuallyClosed = useRef(false);
-  const contentRef = useRef<HTMLDivElement>(null);
   const contentId = useId();
   useEffect(() => {
     if (active && !manuallyClosed.current) setOpen(true);
   }, [active]);
-  useLayoutEffect(() => {
-    if (active && open && contentRef.current) contentRef.current.scrollTop = contentRef.current.scrollHeight;
-  }, [text, active, open]);
   return (
     <div className="rounded-lg border border-border/60 bg-muted/40">
       <button
@@ -70,15 +66,20 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
         <span>{active ? "思考中…" : `思考过程（${text.length} 字）`}</span>
         <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <div id={contentId} ref={contentRef} className="max-h-52 overflow-y-auto border-t border-border/60 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
+      {open && <div id={contentId} className="border-t border-border/60 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
     </div>
   );
 }
 
-interface Props { run: Run; onDone: (status: string) => void }
+interface Props {
+  run: Run;
+  onDone: (status: string) => void;
+  /** 运行过程卡片的外层纵向滚动容器；时间线不再有自己的纵向滚动 */
+  scrollRef: RefObject<HTMLDivElement | null>;
+}
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone }: Props) {
+export function RunStream({ run, onDone, scrollRef }: Props) {
   const [status, setStatus] = useState(run.status);
   const [stage, setStage] = useState<{ label: string } | null>(null);
   const [compaction, setCompaction] = useState<string | null>(null);
@@ -93,7 +94,7 @@ export function RunStream({ run, onDone }: Props) {
   );
   const [conn, setConn] = useState<ConnectionState>("connecting");
   const [stick, setStick] = useState(true);
-  const timelineRef = useRef<HTMLDivElement>(null);
+  const contentRef = useRef<HTMLDivElement>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
   const finishedRef = useRef(false);
@@ -246,9 +247,36 @@ export function RunStream({ run, onDone }: Props) {
   const startedMs = new Date(run.startedAt ?? run.createdAt).getTime();
   const elapsed = active ? Math.max(0, now - startedMs) : run.durationMs;
 
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller) return;
+    const onScroll = () => {
+      const content = contentRef.current;
+      if (!content) return;
+      setStick(content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom <= 24);
+    };
+    scroller.addEventListener("scroll", onScroll, { passive: true });
+    return () => scroller.removeEventListener("scroll", onScroll);
+  }, [scrollRef]);
+
   useLayoutEffect(() => {
-    if (stick && timelineRef.current) timelineRef.current.scrollTop = timelineRef.current.scrollHeight;
-  }, [entries, messages, tools, stick]);
+    if (!stick) return;
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (!scroller || !content) return;
+    const delta = content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+    if (delta > 0) scroller.scrollTop += delta;
+  }, [entries, messages, tools, error, stick, scrollRef]);
+
+  const scrollToBottom = () => {
+    const scroller = scrollRef.current;
+    const content = contentRef.current;
+    if (scroller && content) {
+      const delta = content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
+      if (delta > 0) scroller.scrollTop += delta;
+    }
+    setStick(true);
+  };
 
   const visibleEntries = entries.filter((entry) => entry.type === "tool" || messages[entry.key]);
   const finalMessage = Object.entries(messages)
@@ -284,29 +312,21 @@ export function RunStream({ run, onDone }: Props) {
   })();
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge variant={meta.variant}>{meta.label}</Badge>
-        {active && <MarchDecor className="opacity-90" />}
-        {active && stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
-        <span className="ml-auto text-xs text-muted-foreground tabular-nums">{active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}</span>
-      </div>
-      {active && (conn === "reconnecting" || conn === "polling") && <Alert><AlertDescription>{conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}</AlertDescription></Alert>}
-      {queueText && <Alert><AlertDescription>{queueText}</AlertDescription></Alert>}
-      {active && compaction !== null && <Alert><AlertDescription>{compactionStartLabel(compaction as CompactionPayload["reason"])}</AlertDescription></Alert>}
-      <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
-      {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
+    <div>
+      <div ref={contentRef} className="space-y-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge variant={meta.variant}>{meta.label}</Badge>
+          {active && <MarchDecor className="opacity-90" />}
+          {active && stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">{active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}</span>
+        </div>
+        {active && (conn === "reconnecting" || conn === "polling") && <Alert><AlertDescription>{conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}</AlertDescription></Alert>}
+        {queueText && <Alert><AlertDescription>{queueText}</AlertDescription></Alert>}
+        {active && compaction !== null && <Alert><AlertDescription>{compactionStartLabel(compaction as CompactionPayload["reason"])}</AlertDescription></Alert>}
+        <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
+        {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
 
-      <div className="relative">
-        <div
-          ref={timelineRef}
-          onScroll={() => {
-            const element = timelineRef.current;
-            if (element) setStick(element.scrollHeight - element.scrollTop - element.clientHeight <= 24);
-          }}
-          className="max-h-[620px] space-y-3 overflow-y-auto pr-1"
-          aria-live="polite"
-        >
+        <div className="space-y-3" aria-live="polite">
           {visibleEntries.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">{active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}</p>}
           {visibleEntries.map((entry, index) => {
             const previous = visibleEntries[index - 1];
@@ -344,10 +364,14 @@ export function RunStream({ run, onDone }: Props) {
             </section>
           )}
         </div>
-        {!stick && <Button type="button" variant="secondary" size="xs" className="absolute right-2 bottom-2 shadow" onClick={() => { const element = timelineRef.current; if (element) element.scrollTop = element.scrollHeight; setStick(true); }}><ArrowDown />回到底部</Button>}
-      </div>
 
-      {error && <div className="space-y-1"><p className="flex items-start gap-1.5 text-sm break-words text-destructive"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{error.message}</p><p className="pl-[22px] text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p></div>}
+        {error && <div className="space-y-1"><p className="flex items-start gap-1.5 text-sm break-words text-destructive"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{error.message}</p><p className="pl-[22px] text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p></div>}
+      </div>
+      {!stick && (
+        <div className="pointer-events-none sticky bottom-2 z-10 flex justify-end">
+          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow" onClick={scrollToBottom}><ArrowDown />回到底部</Button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,6 +1,32 @@
 import { pool } from "./db";
 import { dlpScan } from "../../../runner/resources/extensions/dlp-rules";
-import type { ProjectMemoryState } from "./memory-prompt";
+import type { PersonalMemoryState, ProjectMemoryState } from "./memory-prompt";
+
+/**
+ * 加载个人记忆并按项目作用域过滤（隐私边界）。
+ * - 用户未开启：返回空且 enabled=false，调用方据此注入「不要假设偏好」。
+ * - 发起人是项目 owner：这是他自己的项目，private 与 shared 都可用。
+ * - 发起人只是成员：其他成员能看到运行记录，因此只注入他明确标记为 shared 的条目。
+ */
+export async function loadPersonalMemoryState(userId: string, projectId: string): Promise<PersonalMemoryState> {
+  const { rows: user } = await pool.query<{ personal_memory_enabled: boolean }>(
+    "SELECT personal_memory_enabled FROM users WHERE id = $1",
+    [userId],
+  );
+  const enabled = user[0]?.personal_memory_enabled ?? false;
+  if (!enabled) return { enabled: false, entries: [] };
+  const { rows } = await pool.query<{ id: string; content: string; scope: "private" | "shared" }>(
+    `SELECT m.id, m.content, m.scope
+       FROM personal_memories m
+       JOIN projects p ON p.id = $2
+      WHERE m.user_id = $1
+        AND (p.owner_id = $1 OR m.scope = 'shared')
+      ORDER BY m.created_at, m.id
+      LIMIT 50`,
+    [userId, projectId],
+  );
+  return { enabled: true, entries: rows };
+}
 
 export async function loadProjectMemoryState(projectId: string): Promise<ProjectMemoryState> {
   const { rows: project } = await pool.query<{ memory_enabled: boolean }>("SELECT memory_enabled FROM projects WHERE id = $1", [projectId]);

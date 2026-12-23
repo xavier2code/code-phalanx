@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FolderKanban, Users } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { EmptyState, ErrorState } from "@/components/empty-state";
@@ -30,7 +31,10 @@ import { formatRelativeTime } from "@/lib/utils";
 function ProjectCardSkeleton() {
   return (
     <Card className="gap-3 p-5">
-      <Skeleton className="h-5 w-2/3" />
+      <div className="flex items-center gap-2.5">
+        <Skeleton className="size-9 shrink-0 rounded-lg" />
+        <Skeleton className="h-5 w-2/3" />
+      </div>
       <Skeleton className="h-4 w-full" />
       <Skeleton className="h-4 w-4/5" />
       <Skeleton className="mt-2 h-3 w-1/2" />
@@ -337,14 +341,32 @@ export default function Projects() {
               key={p.id}
               className="group h-full gap-0 p-5 transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1 hover:shadow-(--shadow-lift)"
             >
-              <div className="flex items-start justify-between gap-2">
-                <Link
-                  to={`/projects/${p.id}`}
-                  className="min-w-0 truncate text-base font-semibold transition-colors duration-200 group-hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              <div className="flex items-center gap-2.5">
+                <span
+                  className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary"
+                  aria-hidden="true"
                 >
-                  {p.name}
-                </Link>
-                {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
+                  <FolderKanban className="size-4" />
+                </span>
+                <div className="flex min-w-0 flex-1 items-center justify-between gap-2">
+                  <Link
+                    to={`/projects/${p.id}`}
+                    className="min-w-0 truncate text-base font-semibold transition-colors duration-200 group-hover:text-primary hover:underline focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+                  >
+                    {p.name}
+                  </Link>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {p.status === "archived" && <Badge variant="outline">已归档</Badge>}
+                    <span
+                      className="inline-flex items-center gap-1 text-xs text-muted-foreground tabular-nums"
+                      title="参与人数"
+                    >
+                      <Users className="size-3.5" aria-hidden="true" />
+                      {p.memberCount}
+                      <span className="sr-only"> 人参与</span>
+                    </span>
+                  </div>
+                </div>
               </div>
               <p className="mt-2 line-clamp-2 min-h-10 text-sm text-muted-foreground">
                 {p.goal || "未填写目标"}

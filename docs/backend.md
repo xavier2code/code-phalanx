@@ -97,8 +97,10 @@ erDiagram
 | `project_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`（技能内相对路径）、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 技能包的附带文件（根目录 `SKILL.md` 之外）：脚本、参考文档、素材等；单文件 ≤ 2MB。路径规范化与校验在 `@phalanx/shared/skills`（`normalizeSkillBundle` / `inspectSkillEntryPath`）：忽略 `.DS_Store` / `__MACOSX` 等系统垃圾文件，禁止 `..`、绝对路径、隐藏文件/目录、符号链接、嵌套 `SKILL.md`、可执行与压缩包扩展名；zip 与文件夹上传可带唯一一层顶层目录，入库时剥离。worker 每轮按库重建整个目录树，写盘前再次校验路径。删除技能时级联删除。 |
 | `platform_skills` | `name` UNIQUE（全局唯一）、`description`、`content`（SKILL.md 全文）、`uploaded_by`（ON DELETE SET NULL）、`created_at` / `updated_at` | 平台级自定义技能（管理员维护、对所有项目生效）。字段与校验同 `project_skills`（无内置保留名、SKILL.md ≤ 64KB、frontmatter 与 DLP），累计最多 20 个。上传入口、规范化与附属文件限制与项目技能共用 `apps/api/src/lib/skill-upload.ts` 同一套管线；与项目技能重名互不冲突（不同表，加载优先级为平台 > 项目）。前台 `/skills` 对所有登录成员展示平台技能，管理员上传 / 编辑 / 删除；worker 每轮把平台技能重建到项目独立的 `platform-skills/`，与项目技能一起真正加载进 pi |
 | `platform_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 平台技能的附带文件，结构与 `project_skill_files` 相同；删除平台技能时级联删除。 |
+| `personal_memories` | `user_id`、`content`、`scope` (`private`/`shared`)、时间列 | 每人最多 50 条，只属于本人。`private` 仅在 run.user_id = project.owner_id 时注入；`shared` 才可用于参与的协作项目。users.personal_memory_enabled 默认 false。无 Agent 写入入口。 |
 | `project_memories` | `project_id`、`content`、`source` (`manual`/`agent`)、`created_by` / `updated_by`、时间列 | 团队确认的长期记忆，最多 50 条。只有这里的内容会进入下一次系统提示；手动与 Agent 来源都可编辑 / 删除。 |
 | `project_memory_suggestions` | `project_id`、`run_id`、`tool_call_id`、`content`、`reason`、`status` (`pending`/`accepted`/`rejected`)、`memory_id`、`resolved_by` / `resolved_at` | Agent 工具产生的待确认建议，`(run_id, tool_call_id)` 唯一防重放。采纳时可修改正文并写正式记忆；拒绝只改变建议状态。关闭 `projects.memory_enabled` 时 worker 不记录新建议。 |
+| `egress_allowlist_state` | 单行（`id = 1`）、`hosts`（当前生效域名）、`ips`（解析后的 IP / 网段）、`synced_at`、`last_error` | worker 每次同步后写入。API 保存设置时把 `synced_at` 置空作为「待同步」信号，worker 空闲 tick 看到后立即应用。解析失败时 `ips` 保持上一次的值，`last_error` 记录原因。 |
 | `skill_imports` | `kind` (`discover`/`install`)、`scope` (`platform`/`project`)、`project_id`（scope 决定可空，CHECK）、`requested_by`、`source_url`、`skill_name`、`status`（queued/running/succeeded/failed）、`result`、`error`、时间列 | 公开 GitHub 仓库导入队列。发现结果只含候选名称 / 描述 / 路径；安装成功后现有技能表记录 `source_url/source_commit/source_path/source_cli_version`。临时仓库目录在 job 结束后删除，worker 重启把 running 标失败并清理。 |
 | `session_operations` | `project_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
 
@@ -212,7 +214,11 @@ data/
 
 **手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载项目当前会话与临时凭据；pi 参数与生成一致（同样带 `--skill /workspace/platform-skills --skill /workspace/skills`，`skills/` 与 `platform-skills/` 都在每次会话操作前重新同步）。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `projects.agent_session_id`；旧 JSONL 保留，页面与版本不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
 
+**个人长期记忆**：`users.personal_memory_enabled` 默认 false；`personal_memories` 每条带 scope。worker 用 `loadPersonalMemoryState(run.userId, projectId)` 过滤：自己是 owner 时 private + shared，参与他人项目时仅 shared。`combinedMemoryPrompt` 把项目记忆放前、个人偏好放后；个人记忆不是团队约定，不能外泄到页面、注释或项目记忆建议。关闭时提示模型不得假设偏好。API 把 private 提升为 shared 时要求 `confirmShared: true`，并在所有权检查后再查开关，避免通过 404/409 差异探测他人记忆 ID。
+
 **项目长期记忆**（`memory.ts` / `memory-prompt.ts`）：worker 每轮读取 `projects.memory_enabled` 与正式 `project_memories`，把确认内容追加到本次 APPEND_SYSTEM；待确认建议不注入。关闭时系统提示明确禁止读取 / 更新。runner 守卫注册 `suggest_project_memory` JSON-schema 工具，校验长度、开关与 DLP；worker 配对工具 start/end，仅成功事件写入 pending 建议并防重。成员在 API 采纳 / 拒绝后，下一次任务才使用新记忆。 |
+
+**出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
 
 **仓库技能导入**（`skill-import.ts` + runner `resources/skill-import.mjs`）：API 只接受公开 GitHub URL 或 `owner/repo`，拒绝本地路径、SSH、userinfo 与查询参数。worker 在 `skillImport` 用途的一次性加固容器里运行固定 `skills@1.12.2` 的 `resolveSource` / `installSkills`（universal copy、拒绝符号链接与重名目录、关闭遥测），运行时不 npx。发现返回候选；安装后读取临时目录并调用与上传完全相同的 `apps/api/src/lib/skill-validation.ts`（Fastify 无关的纯校验）→ 事务写现有技能与附带文件表 → 记录来源 → 删除容器与临时目录。CLI 只下载，不执行仓库脚本。 |
 
@@ -239,9 +245,12 @@ data/
 | `GET/POST /api/auth/*` | 已实现 | better-auth（`sign-in/email`、`sign-out`、`get-session` 等），由 `toNodeHandler` 接管。`sign-in/email` 接受 `rememberMe`（默认 `true`）：`true` 种 30 天持久会话 cookie，`false` 种浏览器会话 cookie（服务端 1 天过期） |
 | `POST /api/register` | 已实现 | 邀请注册；首个用户自动 `admin` |
 | `GET /api/health` | 已实现 | 存活探针 |
-| `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role`；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |
+| `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role` 与 `memberCount`（含所有者的参与人数）；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |
 | `GET/POST /api/projects/:id/members`、`PATCH/DELETE /api/projects/:id/members/:userId` | 已实现 | 成员列表任意成员可见（附 `image` 头像地址）；增删与改角色仅 owner（admin 例外）。`POST` body `{ email, role?: editor\|viewer }` 按已注册邮箱添加（未注册 404 `user_not_found`、已禁用 400 `user_disabled`、已是成员 409 `already_member`）；所有者不可被改角色/移除（409 `cannot_modify_owner` / `cannot_remove_owner`） |
 | `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
+| `GET /api/settings/memory` | 已实现 | 仅本人：开关、上限与个人记忆列表。默认关闭，任何成员不能读取他人数据 |
+| `PATCH /api/settings/memory` | 已实现 | body `{ enabled }` 启停个人记忆；关闭后不读取，也不能新增 / 编辑，但仍允许删除旧数据 |
+| `POST /api/settings/memory`、`PATCH/DELETE .../memory/:memoryId` | 已实现 | 仅本人手动维护；正文 ≤ 2000 字、高危 DLP、每人 50 条。设为 shared 或 private → shared 必须 `{ confirmShared: true }`，否则 428；已是 shared 的正文编辑无需重复确认 |
 | `GET/PATCH /api/settings/profile` | 已实现 | 当前登录用户的个人资料与活跃用量。`GET` 返回 `{ profile, stats }`（`profile` 含 `id/name/email/image/bio/role/status`）；`PATCH` body `{ name?, bio? }`（至少一项，昵称 trim 后 1~40 字、简介 trim 后 ≤ 200 字），更新 `users` 后返回 `{ profile }`。`stats` 按北京时间自然日统计：`range`（含今天在内的近 365 天）、`year`（`runs` + `session_operations` 的输入 / 输出 / 缓存读 / 缓存写 token 与估算费用）、`dailyPeak`（近一年单日 Token 最高值 `{ date, tokens }`，无消耗为 `null`）、`streak`（`current` 连续活跃天数：从今天起算，今天尚未活跃则从昨天起算；`todayActive`；`lastActiveDate`）、`totalActiveDays`（全部历史有运行或会话操作的日期数）。活跃 = 当天存在 `runs` 或 `session_operations` 记录（不要求 token > 0） |
 | `POST/DELETE /api/settings/avatar`、`GET /api/users/:id/avatar` | 已实现 | 头像上传 / 移除 / 读取（均需登录）。`POST` multipart 字段 `file`：≤ 1MB（413 `avatar_too_large`）、空文件 400 `empty_file`、只按文件头识别 PNG / JPEG / WebP（400 `unsupported_avatar_type`），写入 `user_avatars` 并把带版本号的地址写进 `users.image`，返回 `{ image }`；`DELETE` 幂等删除并置空 `image`；`GET` 返回图片字节，`Content-Type` 按存储值、`X-Content-Type-Options: nosniff`、`Cache-Control: private, max-age=3600`，不存在 404 `avatar_not_found` |
 | `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
@@ -258,6 +267,8 @@ data/
 | `POST /api/projects/:id/memory`、`PATCH/DELETE .../memory/:memoryId` | 已实现 | 手动添加、编辑、删除长期记忆；正文 ≤ 2000 字、高危 DLP、每项目 50 条；关闭时 409 `memory_disabled` |
 | `POST /api/projects/:id/memory/suggestions/:id/accept` | 已实现 | editor+；可附 `{ content }` 修改后采纳，事务写正式记忆并标记 accepted |
 | `POST /api/projects/:id/memory/suggestions/:id/reject` | 已实现 | editor+；pending → rejected，不进入正式记忆 |
+| `GET /api/settings/egress` | 已实现 | 任意登录用户可读：开关、管理员域名、内置域名、当前生效域名、IP 数、最近同步时间与错误。`syncedAt === null` 表示已保存但尚未应用 |
+| `PATCH /api/admin/settings/egress` | 已实现 | 仅管理员。body `{ enabled?, hosts? }`（整体替换域名列表，每行一个主机名或 IPv4 / 网段）；格式无效 400 `invalid_egress_host`。落库前规范化，只改开关不丢域名；保存后置 `synced_at = NULL` 让 worker 立即同步 |
 | `POST /api/skills/imports/discover` | 已实现 | 异步解析公开仓库。body `{ scope, projectId?, sourceUrl }`；平台仅 admin，项目 editor+ 且未归档。返回 202 与 queued 任务，同一用户最多 3 个活跃导入 |
 | `POST /api/skills/imports` | 已实现 | 异步安装选中技能，额外 body `{ skillName }`；下载后经统一校验写库并返回来源元数据 |
 | `GET /api/skills/imports/:id` | 已实现 | 轮询任务状态 / 候选 / 结果。平台任务登录可读，项目任务按项目可见权限；前端每 1.5s 轮询活跃任务 |

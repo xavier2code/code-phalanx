@@ -6,6 +6,7 @@ import {
 import { promisify } from "node:util";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID, hardenedArgs } from "./hardening";
+import { allocateEgressIp, egressNetworkArgs } from "./egress-ip";
 import { workspaceDir } from "./paths";
 
 const execFileAsync = promisify(execFile);
@@ -15,19 +16,24 @@ export interface PiProcess {
   child: ChildProcessWithoutNullStreams;
 }
 
-/** 运行 pi 的一次性容器：加固 flag 来自 deploy/hardening.json（需要出网调模型 API） */
-export function startPiContainer(opts: {
+/**
+ * 运行 pi 的一次性容器：加固 flag 来自 deploy/hardening.json（需要出网调模型 API）。
+ * 分配固定 IP（172.18.250.x），使出站白名单的 iptables 规则能只作用于它。
+ */
+export async function startPiContainer(opts: {
   containerName: string;
   projectId: string;
   piArgs: string[];
   extraEnv?: Record<string, string>;
-}): PiProcess {
+}): Promise<PiProcess> {
+  const ip = await allocateEgressIp("pi");
   const args = [
     "run",
     "--rm",
     "-i",
     "--name",
     opts.containerName,
+    ...egressNetworkArgs(ip),
     "--memory",
     `${env.RUN_MEMORY_MB}m`,
     "--memory-swap",

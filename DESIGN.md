@@ -138,7 +138,7 @@ components:
     usage: "分享弹窗：版本 / 有效期 / 可选数字密码、创建后二维码、复制、撤销与按天访问统计；editor+ 可创建和撤销，viewer 只读查看"
   prompt-library-dialog:
     component: PromptLibraryDialog
-    usage: "模板与生成向导：结构化字段生成提示词、内置类型、项目共享模板保存 / 编辑 / 删除；填入创作区前不发起生成"
+    usage: "生成向导：单弹窗（sm:max-w-4xl）无 tab；左栏选起点（任务类型 + 项目模板），右栏结构化字段 + 实时预览，底栏「另存为项目模板」「填入创作区」；模板只填入创作区，不自动生成"
   session-dialog:
     component: SessionDialog
     usage: "会话弹窗：上下文占用、消息 / token / 费用、整理重点、手动整理与重置；操作期间轮询状态"
@@ -251,7 +251,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ```
 
 - 页面外壳（顶栏 + `max-w-7xl` + 页边距 + 顶部氛围光）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽或铺背景。
-- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
+- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key / 个人记忆」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
 - **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角胶囊（选中态 `bg-accent text-foreground`，非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口 / 主题切换 / 退出。
 - **内容区**：`max-w-7xl`，`px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12`；页面纵向节奏大区块 `space-y-6`，卡片内部子块 `space-y-3`。
 - **页面背景**：`Layout` 根节点 `.app-shell` 在 `--background` 上叠两团极淡的顶部径向氛围光（靛蓝 + 靛紫，`background-repeat: no-repeat`），不使用图片；暗色下才明显，浅色下几乎不可见。
@@ -285,7 +285,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
-  - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
+  - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑，版本与运行列表的「暂无运行 / 暂无版本」、`/skills` 平台技能空态与生成向导左栏的项目模板空态也传 `decor="none"` 或改用紧凑文字空态，避免与右侧预览空态及顶栏品牌标识重复 GIF）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
   - `MarchDecor`（原生 48×12、`h-3`、`image-rendering: pixelated`）只用于「进行中」指示：`RunStream` 活跃状态行、顶栏 `ActiveRunsIndicator`（替代旋转 `Loader2`）与登录 / 注册页底部；不要放到标题、按钮文字旁或静态卡片里。
   - reduced-motion 下 `.decor-gif` 隐藏、`.decor-static` 显示静态替代（`EmptyDecor` 用 `BrandMark`，`MarchDecor` 用四个渐淡方块）；GIF 均为 `alt=""` + `aria-hidden`，不承载语义。
 
@@ -295,10 +295,11 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 默认不用图标：只在必须靠图形区分的地方使用图标。带文字的按钮、顶栏导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀、拖拽上传提示等一律不配装饰图标。
 - 允许使用图标的情形：
-  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`；悬停 Tooltip 说明功能）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭、项目详情页头部操作（会话 / 分享 / 成员 / 编辑 / 归档 / 恢复 / 更多）；
+  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`；悬停 Tooltip 说明功能）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭、项目详情页头部操作（会话 / 分享 / 成员 / 项目技能 / 项目记忆 / 编辑 / 归档 / 恢复 / 更多）；
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
   - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
+  - 项目卡片标识：卡片左侧默认项目图标 `FolderKanban`（`size-9` 圆角 `bg-primary/10 text-primary`，暂不支持自定义）与右上角参与人数 `Users` 图标（仅用于项目卡片，均 `aria-hidden="true"`，不用于其他卡片标题或装饰）；
   - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页品牌锁存复用顶栏 `BrandBadge`，深浅色统一走 `--primary` 底色）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
 - 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
@@ -310,7 +311,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 主操作：`<Button>`（每个页面 / 表单至多一个，如保存 Key、新建项目、开始生成）；加 `rolling` 后 hover 时文案上下滚动换字（仅普通 button，`asChild` 链接忽略）。
 - 次操作：`variant="outline" size="xs|sm"`（测试连接、打开预览、复制）。
 - 行内操作：`variant="ghost" size="xs"`；危险行内操作加 `text-muted-foreground hover:bg-destructive/10 hover:text-destructive`（或 `text-destructive`），并且必须走 `AlertDialog` 确认。
-- 项目详情页头部操作统一为纯图标按钮（`variant="outline" size="icon-sm"` + `Tooltip` + `aria-label`），不再混用带文字按钮与纯图标按钮：`xl` 以上展示会话（`MessageSquare`，Tooltip 附带上下文占比）、分享（`Share2`）、成员（`Users`）、编辑（`Pencil`）、归档（`Archive`）/ 恢复（`ArchiveRestore`）；`xl` 以下把会话 / 分享 / 成员收进带 Tooltip 的「更多」（`MoreHorizontal`）下拉，编辑与归档 / 恢复保持纯图标。
+- 项目详情页头部操作统一为纯图标按钮（`variant="outline" size="icon-sm"` + `Tooltip` + `aria-label`），不再混用带文字按钮与纯图标按钮：`xl` 以上展示会话（`MessageSquare`，Tooltip 附带上下文占比）、分享（`Share2`）、成员（`Users`）、项目技能（`LibraryBig`）、项目记忆（`Brain`）、编辑（`Pencil`）、归档（`Archive`）/ 恢复（`ArchiveRestore`）；`xl` 以下把会话 / 分享 / 成员 / 项目技能 / 项目记忆收进带 Tooltip 的「更多」（`MoreHorizontal`）下拉，编辑与归档 / 恢复保持纯图标。
 - 表单内非提交按钮必须写 `type="button"`。
 - 禁用态若原因不明显，必须用 `<ReasonTip reason="…">` 包住。
 
@@ -327,7 +328,8 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
-- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 个人中心新增 `PersonalMemoryPanel`：默认关闭，启用后可添加 / 编辑 / 删除；每条作用域为「仅自己 / 所有项目」，前者 secondary Badge、后者 warning Badge。新建 private 可直接保存；新建 shared 或 private → shared 必须先弹 `AlertDialog` 说明「其他成员可能在运行记录、摘要或成果里看到」，确认后才带 `confirmShared: true` 提交。已是 shared 的正文编辑不重复确认。关闭后编辑 / 新增禁用，但删除旧数据保留。
+- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
@@ -342,21 +344,23 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
   - 空态：`EmptyState`（表格内用 `TableEmptyRow`）；
   - 错误：`ErrorState`（带 `onRetry` 重新拉取）；全局 `QueryCache.onError` 另会弹 toast，`meta: { silentError: true }` 可静音，`meta: { errorLabel: "…" }` 可定制文案。
 - 进度条：流程类步骤用 `StepProgress`（`steps` + `current` + `state: pending | active | done | error`），编号固定显示 `01/02/03`，已完成整段 `bg-primary`，进行中显示不定光带，错误整段 `bg-destructive`；运行状态到步骤的映射只在 `lib/status.ts` 的 `runProgress()`。
-- 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；文本区仅在停留底部时自动滚动，上滚后暂停并出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`；上下文压缩进行中显示 `Alert` 提示，结束后在操作列表追加一条「已整理历史上下文（约 X → Y tokens）」（失败则显示原因）。
-- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、仅停留底部时自动滚动；出现正文 / 工具动作 / 压缩 / 结束时自动收起为「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
+- 运行过程统一用 `RunStream`（外层面板由页面用 `Card` 包裹）：连接 `/api/runs/:id/events`，实时运行与历史回放共用同一组件；断线显示 `Alert` 提示重连，SSE 彻底不可用时降级为 2s 轮询；文本输出交给 `components/markdown.tsx` 的 `Markdown` 按 GFM 渲染（标题、列表、代码块、表格、链接；原始 HTML 不解析），流式增量约 80ms 批量刷新一次；运行过程窗口只保留外层内容区一个纵向滚动条，文本区仅在停留底部时自动跟随外层滚动，上滚后暂停并在外层视口底部出现「回到底部」；历史回放错误优先展示数据库里的完整 `errorMessage`；上下文压缩进行中显示 `Alert` 提示，结束后在操作列表追加一条「已整理历史上下文（约 X → Y tokens）」（失败则显示原因）。
+- `RunStream` 的思考过程（`thinking_delta`）：与正文分开累积（同样约 80ms 批量刷新、保留尾部 20k 字、不按 Markdown 渲染），放在 `rounded-lg border border-border/70 bg-muted/40` 的折叠面板里；思考进行中自动展开，标题 `Loader2` 旋转图标 +「思考中…」，正文 `whitespace-pre-wrap` 弱化色显示思考原文、不设内部纵向滚动（随运行过程外层滚动，实时输出由外层跟随到底部）；出现正文 / 工具动作 / 压缩 / 结束时自动收起为「思考过程（N 字）」，点击可展开或收起（`aria-expanded`，右侧 `ChevronDown` 旋转）；历史回放同样默认收起。
+- `RunStream` 的工具卡片（写入内容 / 调用参数 / 工具结果）与 `RunFilesPanel` 的文件列表同样不设 `max-h-*` 或内部纵向滚动，内容随运行过程外层滚动；仅代码块、表格等需要横向滚动时保留横向 `overflow-x-auto`。
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
-- 项目记忆用 `ProjectMemoryPanel` 放在项目工作台内，不设一级菜单：折叠头显示正式记忆数、关闭 Badge 与待确认建议数。启用 Checkbox 控制 `projects.memory_enabled`；关闭后所有编辑与建议操作禁用，只保留重新开启。正式记忆卡区分「手动添加 / Agent 建议」；建议卡使用可编辑 Textarea，成员可修改后「采纳」或「拒绝」，pending 建议绝不显示成已生效记忆。
-- 工作台中间栏使用 `grid-rows-[minmax(0,1fr)_auto]`：上方运行 / 技能内容在 minmax(0,1fr) 内滚动，下方 Composer 永远占第二行；Composer 展开材料时最多占中间栏 70% 并内部滚动，不得被上方内容顶出视口。三个 Resizable Panel 都必须 `min-h-0 overflow-hidden`。
-- 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
+- 平台设置页新增 `EgressAllowlistCard`：启用 Checkbox 显示「仅白名单可访问 / 不限制」；额外域名为每行一个的等宽 `Textarea`，格式无效逐项提示。底部状态区显示「等待应用 / 已生效 N 个 IP / 未启用」、最近同步时间与解析失败原因，生效域名列表可折叠查看。保存后轮询到 `syncedAt` 非空才显示已生效。
+- 项目记忆用 `ProjectMemoryDialog`（`components/project-memory-dialog.tsx`，`sm:max-w-2xl`）从项目详情页头部的「项目记忆」图标打开，不设一级菜单：标题行显示已确认记忆数、关闭 Badge 与待确认建议数。启用 Checkbox 控制 `projects.memory_enabled`；关闭后所有编辑与建议操作禁用，只保留重新开启。正式记忆卡区分「手动添加 / Agent 建议」；建议卡使用可编辑 Textarea，成员可修改后「采纳」或「拒绝」，pending 建议绝不显示成已生效记忆。viewer 只读（启停禁用，无增删改与采纳 / 拒绝入口）。
+- 工作台中间栏用 `flex h-full min-h-0 flex-col gap-3 overflow-hidden`：上方运行过程（或空占位）`min-h-0 flex-1`，运行过程卡片的内容区是唯一纵向滚动容器（`overflow-y-auto`），RunStream 时间线、思考过程、工具卡片输出与 `RunFilesPanel` 文件列表都不得再设内部纵向滚动，避免嵌套滚动条；实时跟随与「回到底部」按钮作用于该外层滚动容器。下方 Composer 固定底部（`shrink-0`）；项目技能与项目记忆不再放在中间栏，改由头部弹窗打开。创作输入框 `Textarea` 限高 `max-h-40` 并在内部滚动时隐藏滚动条，参考材料列表与 Composer 外层也隐藏滚动条（`.no-scrollbar`，外层保留 `overflow-y-auto` 仅作极矮视口兜底）；工作台内不得出现可见的输入框 / 外层滚动条，Composer 也不得被顶出视口。三个 Resizable Panel 都必须 `min-h-0 overflow-hidden`。
+- 项目技能用 `ProjectSkillsDialog`（`components/project-skills-dialog.tsx`，`sm:max-w-2xl`）从项目详情页头部的「项目技能」图标打开：标题行显示技能数量；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md，关闭后仍回到技能列表弹窗；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用。底部「从仓库安装」仅 editor+ 且未归档（说明支持公开 GitHub 仓库）；`SkillUploader` 仅 editor+ 渲染（归档时禁用），说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有自定义技能」。
 - 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`，`max-h-[90vh] overflow-y-auto`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；有附带文件时在下方展示 `rounded-lg border` 清单（标题「附带文件（N 个，随技能目录提供给模型；当前仅支持上传与查看清单）」，`aria-label="技能附带文件"`，每行 `font-mono` 路径 + 右对齐 `tabular-nums` 大小，`max-h-32` 可滚动）；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。
 - 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
-- 生成向导用 `PromptLibraryDialog`：「生成向导 / 模板库」分段切换；向导字段为目标受众、场景、核心卖点（每行一条）、页面结构（每行一段）、视觉风格与额外约束，底部只读提示词预览带字数，主按钮「填入创作区」。项目模板卡显示名称、「项目共享」Badge 与最多三行摘要；使用不自动提交，删除走 `AlertDialog`。
+- 生成向导用 `PromptLibraryDialog`（`sm:max-w-4xl`，`max-h-[90svh]`，`sm` 以上固定 `h-[min(90svh,48rem)]` 避免切换状态时高度跳变，`flex flex-col overflow-hidden`，弹窗本身不滚动；`sm` 以下主体改单列整体滚动、底栏始终可见）：不再分「生成向导 / 模板库」tab，统一标题「生成向导」，描述说明用结构化信息生成提示词或从项目模板快速开始，填入后仍可修改、不会直接发起生成。`sm` 以上主体双栏 `sm:grid-cols-[16rem_minmax(0,1fr)]`，左栏为「起点」：上方「任务类型」用单列紧凑卡片按钮（名称 + 完整描述两行内，`aria-pressed`，选中态 `border-primary/60 bg-primary/10`）选择 4 个内置模板，切换类型重置该类型的默认受众 / 场景 / 页面结构 / 视觉风格并保留已填的核心需求与额外约束；下方「项目模板」用紧凑行（名称 + 两行摘要，选中高亮），点击在右栏只读查看完整提示词，行本身不带操作按钮；模板空态为虚线框文字（「还没有项目模板」+ 一句说明，不用 `EmptyState` / GIF）；左栏底部在 editor+ 且未归档时显示「保存当前提示词」（无提示词时禁用并配 `ReasonTip`），点击在右栏进入编辑态并预填创作区当前提示词。右栏三态：向导态 = 字段表单（目标受众、使用场景、核心需求与功能、页面结构、视觉风格、必须包含或遵守）在右栏上部内滚 + 底部常驻「实时预览」只读框（`field-sizing-fixed`、固定高度、内部滚动并隐藏滚动条），编辑上方字段时预览始终可见；模板态 = 名称 + 「项目共享」Badge + 只读提示词 `Textarea` 撑满右栏，右上角「编辑」「删除」（`AlertDialog` 确认）；编辑态 = 模板名称 `Input` + 提示词 `Textarea` 表单，保存成功后选中该模板并在缓存中更新。底栏 `shrink-0 border-t border-border/70`：向导态左侧字数 `N / 4000`（超限 `text-destructive`，超限禁用走 `ReasonTip`），右侧「另存为项目模板」（仅 editor+ 且未归档，把当前生成结果带入编辑态）与主按钮「填入创作区」；模板态左侧字数、右侧主按钮「使用模板」；编辑态左侧说明、右侧「取消」与「保存模板」。内置模板不写库；模板只填入创作区（`onApply` 后关闭并 toast），不自动发起生成。
 - 会话弹窗用 `SessionDialog`：上下文占用用 2px 进度条与百分比，85% 以上 `bg-destructive`；消息 / 累计 token / 费用三列统计卡。整理与重置不改动站点文件，重置必须 `AlertDialog` 说明旧对话不再带入；整理后 token 若是估算值必须显示「估算」Badge，不冒充精确值。
 - 服务器资源面板用 `ServerResourcesPanel`（管理「监控 → 服务器资源」分区）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
-- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，其下保留技能只读块；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
-- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
+- 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，头部仍可打开「项目技能」「项目记忆」弹窗做只读查看（无上传 / 删除 / 编辑 / 启停入口）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
+- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）。项目卡片标题行左侧为 `size-9` 圆角 `bg-primary/10 text-primary` 默认项目图标（`FolderKanban`，`aria-hidden`），右侧为参与人数（`Users` `size-3.5` + `tabular-nums` 数量，含所有者，`title="参与人数"`，读屏文案含「人参与」），已归档 Badge 与参与人数并排；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。

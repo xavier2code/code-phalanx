@@ -13,6 +13,7 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
   5. markitdown 一次性容器能跑
   6. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
   7. 技能仓库导入：本地 fixture 在断网容器中完成发现与安装（不依赖真实 GitHub）
+  8. 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -316,6 +317,23 @@ def main():
     with open(os.path.join(job, "result.json")) as f:
         installed = json.load(f)
     check(installed.get("name") == "demo-skill", "安装结果含选中技能名", installed)
+
+    print("\n[8] 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动")
+    # worker 的 startPiContainer 现在带 --network code-phalanx_default --ip 172.18.250.x；
+    # 出站白名单的 iptables 规则只匹配这个固定网段。这里验证「固定 IP 与加固 flag 能共存」，
+    # 否则白名单开启后 Pi 容器会因参数冲突起不来。
+    smoke_net = "phalanx-smoke-egress"
+    subprocess.run(["docker", "network", "create", "--subnet", "172.18.250.0/24", smoke_net],
+                   capture_output=True, text=True, timeout=30)
+    try:
+        ws = mk_ws("egress", BASE_SETTINGS)
+        r = run(["docker", "run", "--rm", "--network", smoke_net, "--ip", "172.18.250.10", "--memory", "256m",
+                 *hardened("pi"), "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-w", "/workspace",
+                 IMAGE, "sh", "-lc", "hostname -i | grep -q 172.18.250.10 && echo ip-ok && test -w /tmp && echo tmpfs-ok"], 120)
+        check(r.returncode == 0 and "ip-ok" in r.stdout, "Pi 容器在自定义网络拿到固定 IP，加固 flag 不冲突", (r.stdout + r.stderr)[-300:])
+        check("tmpfs-ok" in r.stdout, "只读根下 /tmp 仍可写（--read-only 与 --ip 共存）")
+    finally:
+        subprocess.run(["docker", "network", "rm", smoke_net], capture_output=True, text=True, timeout=30)
 
     shutil.rmtree(ROOT, ignore_errors=True)
     print("\nALL PASSED" if failures == 0 else f"\n{failures} FAILED")
