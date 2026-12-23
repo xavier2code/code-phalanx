@@ -20,7 +20,7 @@ function BrandLockup() {
   );
 }
 
-/** 登录 / 注册共用外壳：全屏靛蓝方阵品牌背景 + 左侧品牌 / 右侧暗色玻璃卡片；不放标语与说明文案。 */
+/** 登录 / 注册共用外壳：全屏靛蓝方阵品牌背景 + 左侧品牌与主标语 / 右侧暗色玻璃卡片；除单句主标语外不放说明文案。 */
 export function AuthShell({
   title,
   children,
@@ -80,9 +80,19 @@ export function AuthShell({
       </div>
 
       <div className="relative grid min-h-svh lg:grid-cols-[1.08fr_1fr]">
-        <aside className="relative hidden flex-col justify-between p-12 lg:flex">
+        <aside className="relative hidden flex-col p-12 lg:flex">
           <div className="auth-appear" style={{ "--auth-delay": "40ms" } as CSSProperties}>
             <BrandLockup />
+          </div>
+          <div
+            className="auth-appear my-auto max-w-md pr-6"
+            style={{ "--auth-delay": "140ms" } as CSSProperties}
+          >
+            <p className="text-5xl leading-[1.14] font-semibold tracking-tight text-white xl:text-6xl">
+              把 <span className="text-primary">Agent</span>
+              <br />
+              编入团队
+            </p>
           </div>
           <div
             className="auth-appear flex items-center gap-3 text-xs text-white/70"
@@ -95,10 +105,11 @@ export function AuthShell({
 
         <main className="auth-main relative flex flex-col items-center justify-center gap-6 px-4 py-10 sm:px-8">
           <div
-            className="auth-appear lg:hidden"
+            className="auth-appear flex flex-col items-center gap-2 lg:hidden"
             style={{ "--auth-delay": "40ms" } as CSSProperties}
           >
             <BrandLockup />
+            <p className="text-sm text-white/70">把 Agent 编入团队</p>
           </div>
 
           <div
