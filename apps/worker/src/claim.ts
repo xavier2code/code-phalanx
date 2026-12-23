@@ -166,6 +166,74 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
     : null;
 }
 
+/** 续写抢占：取出同一 Run 的下一条消息，parentRunId / parentEntryId 原样继承，绝不创建子分支。 */
+export async function claimNextRunMessage(workerId: string): Promise<RunRow | null> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const { rows } = await client.query(
+      `WITH next_message AS (
+         SELECT id, run_id, prompt, material_ids, credential_id
+           FROM run_messages
+          WHERE status = 'queued'
+            AND NOT EXISTS (
+              SELECT 1 FROM session_operations o
+               WHERE o.project_id = run_messages.run_id AND o.status = 'running'
+            )
+          ORDER BY seq
+          FOR UPDATE SKIP LOCKED LIMIT 1
+       ), claimed_run AS (
+         UPDATE runs
+            SET status = 'preparing', worker_id = $1, locked_at = now(),
+                started_at = COALESCE(started_at, now()), updated_at = now()
+          WHERE id = (SELECT run_id FROM next_message)
+         RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,
+                   parent_run_id, parent_entry_id, start_entry_id, end_entry_id, base_version_id,
+                   provider, model, thinking_level, credential_id, kind, restore_from_version_id
+       ), claimed_message AS (
+         UPDATE run_messages
+            SET status = 'preparing', started_at = now(), updated_at = now()
+          WHERE id = (SELECT id FROM next_message)
+         RETURNING id
+       )
+       SELECT claimed_run.*, next_message.id AS message_id,
+              next_message.prompt AS message_prompt,
+              next_message.material_ids AS message_material_ids,
+              next_message.credential_id AS message_credential_id
+         FROM claimed_run, next_message, claimed_message`,
+      [workerId],
+    );
+    await client.query("COMMIT");
+    const row = rows[0];
+    if (!row) return null;
+    return {
+      id: row.id,
+      projectId: row.project_id,
+      userId: row.user_id,
+      prompt: row.message_prompt ?? row.prompt,
+      materialIds: row.message_material_ids ?? row.material_ids ?? [],
+      agentSessionId: row.agent_session_id,
+      parentRunId: row.parent_run_id ?? null,
+      parentEntryId: row.parent_entry_id ?? null,
+      startEntryId: row.start_entry_id ?? null,
+      endEntryId: row.end_entry_id ?? null,
+      baseVersionId: row.base_version_id ?? null,
+      provider: row.provider,
+      model: row.model,
+      thinkingLevel: row.thinking_level,
+      credentialId: row.message_credential_id ?? row.credential_id,
+      kind: row.kind ?? "generate",
+      restoreFromVersionId: row.restore_from_version_id ?? null,
+      messageId: row.message_id,
+    };
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 export async function claimNextRun(workerId: string): Promise<RunRow | null> {
   const client = await pool.connect();
   try {

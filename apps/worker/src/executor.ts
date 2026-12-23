@@ -74,9 +74,21 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
 
 async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
   await pool.query(
-    `UPDATE runs
-        SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
-            cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
+    `WITH message_usage AS (
+       UPDATE run_messages
+          SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
+              cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
+        WHERE run_id = $1 AND status = 'preparing'
+     )
+     UPDATE runs
+        SET input_tokens = input_tokens + $2,
+            output_tokens = output_tokens + $3,
+            cache_read_tokens = cache_read_tokens + $4,
+            cache_write_tokens = cache_write_tokens + $5,
+            cost_usd = cost_usd + $6,
+            turn_count = turn_count + $7,
+            tool_call_count = tool_call_count + $8,
+            updated_at = now()
       WHERE id = $1`,
     [
       runId,
@@ -103,6 +115,15 @@ async function finalizeRun(
             duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
       WHERE id = $1`,
     [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null, opts.versionId ?? null],
+  );
+  await pool.query(
+    `UPDATE run_messages
+        SET status = $2, error_code = $3, error_message = $4,
+            version_id = COALESCE($5, version_id), finished_at = COALESCE(finished_at, now()),
+            updated_at = now(),
+            duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
+      WHERE run_id = $6 AND status = 'preparing'`,
+    [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null, opts.versionId ?? null, runId],
   );
 }
 

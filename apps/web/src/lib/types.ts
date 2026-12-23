@@ -1,4 +1,4 @@
-import type { RunFile, RunSessionEntry } from "@phalanx/shared";
+import type { RunFile, RunMessage, RunSessionEntry } from "@phalanx/shared";
 
 export type ProjectRole = "owner" | "editor" | "viewer";
 /** admin 对任意项目拥有全部权限，但不是项目成员角色 */
@@ -267,6 +267,7 @@ export interface RunDetails {
   run: Run;
   entries: RunSessionEntry[];
   files: RunFile[];
+  messages: RunMessage[];
   finalResponse: string | null;
 }
 

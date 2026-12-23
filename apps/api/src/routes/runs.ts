@@ -12,6 +12,7 @@ import {
   providerCredentials,
   runEvents,
   runFiles,
+  runMessages,
   runSessionEntries,
   runs,
   sessionOperations,
@@ -52,6 +53,12 @@ const createBody = z.object({
   credentialId: z.uuid().optional(),
   /** 从历史成功版本继续：同时恢复其源码快照和关联 Run 的 Pi 终点 */
   baseVersionId: z.uuid().optional(),
+  /** 首次从某条历史 Run 派生新路径；后续续写请使用 /runs/:runId/messages */
+  parentRunId: z.uuid().optional(),
+});
+
+const messageBody = createBody.extend({
+  baseVersionId: z.undefined().optional(),
 });
 
 const restoreBody = z.object({
@@ -235,7 +242,7 @@ export async function runRoutes(app: FastifyInstance) {
     await assertNoActiveRun(project.id);
 
     let baseVersionId = project.workspaceVersionId;
-    let parentRunId: string | null = null;
+    let parentRunId: string | null = body.parentRunId ?? null;
     let parentEntryId: string | null = null;
     if (body.baseVersionId) {
       const [base] = await db
@@ -261,6 +268,16 @@ export async function runRoutes(app: FastifyInstance) {
       baseVersionId = base.id;
       parentRunId = base.runId;
       parentEntryId = base.endEntryId;
+    } else if (body.parentRunId) {
+      const [parent] = await db
+        .select({ id: runs.id, endEntryId: runs.endEntryId, versionId: runs.versionId })
+        .from(runs)
+        .where(and(eq(runs.id, body.parentRunId), eq(runs.projectId, project.id)));
+      if (!parent?.endEntryId) {
+        throw new HttpError(409, "continuation_unavailable", "该历史记录还没有可续写的 Pi 会话终点");
+      }
+      parentEntryId = parent.endEntryId;
+      baseVersionId = parent.versionId ?? baseVersionId;
     }
 
     const [run] = await db
@@ -292,6 +309,76 @@ export async function runRoutes(app: FastifyInstance) {
 
     reply.code(201);
     return { run };
+  });
+
+  /** 在当前 Run 路径上追加一条续写消息；不新建 Run、不改变 parentRunId。 */
+  app.post("/runs/:runId/messages", async (req, reply) => {
+    const user = await requireUser(req);
+    const runId = z.uuid().parse((req.params as { runId: string }).runId);
+    const parentRun = await loadEditableRun(user, runId);
+    if (!parentRun.endEntryId) {
+      throw new HttpError(409, "continuation_unavailable", "该历史记录还没有可续写的 Pi 会话终点");
+    }
+    const body = messageBody.parse(req.body);
+    const promptHits = dlpScan(body.prompt, "high");
+    if (promptHits.length > 0) {
+      throw new HttpError(400, "prompt_contains_secret", `提示词中疑似包含密钥（${promptHits.map((h) => h.label).join("、")}），请移除后再试`);
+    }
+
+    const credential = body.credentialId
+      ? (await db
+          .select()
+          .from(providerCredentials)
+          .where(and(eq(providerCredentials.id, body.credentialId), eq(providerCredentials.userId, user.id))))[0]
+      : parentRun.credentialId
+        ? (await db.select().from(providerCredentials).where(eq(providerCredentials.id, parentRun.credentialId)))[0]
+        : await loadDefaultCredential(user.id);
+    if (!credential) throw new HttpError(400, "no_model_key", "请先在「设置 → 模型与 Key」里配置模型 Key 并设为默认");
+    if (!credential.defaultModel) throw new HttpError(400, "no_default_model", "所选模型 Key 还没有指定模型");
+
+    const ready = await db
+      .select({ id: materials.id })
+      .from(materials)
+      .where(and(eq(materials.projectId, parentRun.projectId), eq(materials.status, "ready")));
+    const readyIds = new Set(ready.map((r) => r.id));
+    if (body.materialIds && body.materialIds.length > 0) {
+      const notReady = body.materialIds.filter((id) => !readyIds.has(id));
+      if (notReady.length > 0) {
+        throw new HttpError(409, "materials_not_ready", `所选材料中有 ${notReady.length} 份尚未转换完成或转换失败，请等待转换完成或取消勾选`);
+      }
+    }
+    const materialIds = body.materialIds && body.materialIds.length > 0 ? [...body.materialIds] : [...readyIds];
+    await assertNoActiveRun(parentRun.projectId);
+    const [{ nextSeq }] = await db
+      .select({ nextSeq: sql<number>`COALESCE(MAX(seq), 0) + 1` })
+      .from(runMessages)
+      .where(eq(runMessages.runId, parentRun.id));
+    const [message] = await db
+      .insert(runMessages)
+      .values({
+        runId: parentRun.id,
+        seq: nextSeq,
+        prompt: body.prompt,
+        materialIds,
+        credentialId: credential.id,
+      })
+      .returning();
+    await db
+      .update(runs)
+      .set({
+        status: "queued",
+        baseVersionId: parentRun.versionId ?? parentRun.baseVersionId,
+        cancelRequestedAt: null,
+        finishedAt: null,
+        durationMs: null,
+        errorCode: null,
+        errorMessage: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(runs.id, parentRun.id));
+    await db.update(projects).set({ updatedAt: new Date() }).where(eq(projects.id, parentRun.projectId));
+    reply.code(201);
+    return { run: parentRun, message };
   });
 
   /**
@@ -437,19 +524,11 @@ export async function runRoutes(app: FastifyInstance) {
     const user = await requireUser(req);
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadVisibleRun(user, runId);
-    const [entries, files, finalMessage] = await Promise.all([
-      db
-        .select()
-        .from(runSessionEntries)
-        .where(eq(runSessionEntries.runId, run.id))
-        .orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
-      db
-        .select()
-        .from(runFiles)
-        .where(eq(runFiles.runId, run.id))
-        .orderBy(asc(runFiles.category), asc(runFiles.path)),
-      db
-        .select({ payload: runEvents.payload })
+    const [entries, files, messages, finalMessage] = await Promise.all([
+      db.select().from(runSessionEntries).where(eq(runSessionEntries.runId, run.id)).orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
+      db.select().from(runFiles).where(eq(runFiles.runId, run.id)).orderBy(asc(runFiles.category), asc(runFiles.path)),
+      db.select().from(runMessages).where(eq(runMessages.runId, run.id)).orderBy(asc(runMessages.seq)),
+      db.select({ payload: runEvents.payload })
         .from(runEvents)
         .where(and(eq(runEvents.runId, run.id), eq(runEvents.kind, "message")))
         .orderBy(desc(runEvents.seq))
@@ -459,6 +538,7 @@ export async function runRoutes(app: FastifyInstance) {
       run,
       entries,
       files: files.map(presentRunFile),
+      messages,
       finalResponse: finalMessageText(finalMessage[0]?.payload),
     };
   });

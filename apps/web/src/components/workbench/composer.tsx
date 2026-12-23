@@ -23,6 +23,8 @@ export interface CreateRunInput {
   materialIds?: string[];
   credentialId?: string;
   baseVersionId?: string;
+  /** 首次从历史 Run 派生新路径时携带；后续续写不传，继续使用 continueParam。 */
+  parentRunId?: string;
 }
 interface CredentialOption { id: string; provider: string; defaultModel: string | null; isDefault: boolean }
 export interface ComposerPreset { prompt: string; materialIds?: string[]; nonce: number }

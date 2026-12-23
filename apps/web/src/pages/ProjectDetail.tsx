@@ -81,7 +81,7 @@ export default function ProjectDetail() {
   const [currentPrompt, setCurrentPrompt] = useState("");
   const runScrollRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const updateUrl = useCallback((patch: Partial<Record<"run" | "version" | "file" | "base" | "panel", string>>) => {
+  const updateUrl = useCallback((patch: Partial<Record<"run" | "version" | "file" | "base" | "panel" | "continue", string>>) => {
     // 一次交互只 navigate 一次，避免多个独立 setter 从同一 render 闭包互相覆盖。
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
@@ -95,11 +95,13 @@ export default function ProjectDetail() {
   const versionParam = searchParams.get("version") ?? "";
   const fileParam = searchParams.get("file") ?? "";
   const baseParam = searchParams.get("base") ?? "";
+  const continueParam = searchParams.get("continue") ?? "";
   const panelParam = searchParams.get("panel") ?? "create";
   const setRunParam = useCallback((value: string) => updateUrl({ run: value }), [updateUrl]);
   const setVersionParam = useCallback((value: string) => updateUrl({ version: value }), [updateUrl]);
   const setFileParam = useCallback((value: string) => updateUrl({ file: value }), [updateUrl]);
   const setBaseParam = useCallback((value: string) => updateUrl({ base: value }), [updateUrl]);
+  const setContinueParam = useCallback((value: string) => updateUrl({ continue: value }), [updateUrl]);
   const setPanelParam = useCallback((value: string) => updateUrl({ panel: value }), [updateUrl]);
 
   const project = useQuery({
@@ -162,8 +164,14 @@ export default function ProjectDetail() {
     : null;
 
   useEffect(() => {
-    if (liveRun && !runParam) setRunParam(liveRun.id);
-  }, [liveRun, runParam, setRunParam]);
+    if (continueParam && !runParam) setRunParam(continueParam);
+    else if (liveRun && !runParam) setRunParam(liveRun.id);
+  }, [liveRun, runParam, continueParam, setRunParam]);
+  useEffect(() => {
+    if (continueParam && tree.data && !tree.data.runs.some((run) => run.id === continueParam)) {
+      setContinueParam("");
+    }
+  }, [continueParam, tree.data, setContinueParam]);
   useEffect(() => {
     if (runParam && tree.data && !selectedRun) setRunParam("");
   }, [runParam, selectedRun, tree.data, setRunParam]);
@@ -183,13 +191,21 @@ export default function ProjectDetail() {
     if (selectedRun) void qc.invalidateQueries({ queryKey: ["run-details", selectedRun.id] });
   }, [qc, id, selectedRun]);
 
+  const continueRun = useMutation({
+    mutationFn: (input: CreateRunInput) => {
+      requestNotifyPermission();
+      return apiFetch<{ run: Run; message: unknown }>(`/api/runs/${continueParam}/messages`, { method: "POST", json: input });
+    },
+    onSuccess: () => invalidateWorkbench(),
+  });
   const startRun = useMutation({
     mutationFn: (input: CreateRunInput) => {
       requestNotifyPermission();
       return apiFetch<{ run: Run }>(`/api/projects/${id}/runs`, { method: "POST", json: input });
     },
     onSuccess: ({ run }) => {
-      updateUrl({ run: run.id, version: "", base: "", file: "", panel: "create" });
+      setContinueParam(run.id);
+      updateUrl({ run: run.id, version: "", base: "", file: "", panel: "create", continue: run.id });
       invalidateWorkbench();
     },
   });
@@ -208,7 +224,8 @@ export default function ProjectDetail() {
   const restoreVersion = useMutation({
     mutationFn: (versionId: string) => apiFetch<{ run: Run }>(`/api/projects/${id}/versions/${versionId}/restore`, { method: "POST", json: {} }),
     onSuccess: ({ run }) => {
-      updateUrl({ run: run.id, file: "", base: "", panel: "create" });
+      setContinueParam("");
+      updateUrl({ run: run.id, file: "", base: "", panel: "create", continue: "" });
       invalidateWorkbench();
       toast.success("已加入恢复队列，完成后发布为新版本");
     },
@@ -225,9 +242,11 @@ export default function ProjectDetail() {
   });
 
   const selectRun = (run: RunTreeNode) => {
+    if (continueParam !== run.id) setContinueParam("");
     updateUrl({ run: run.id, ...(run.versionId ? { version: run.versionId } : {}), file: "", panel: "create" });
   };
   const selectVersion = (version: VersionTreeNode) => {
+    if (version.runId && continueParam !== version.runId) setContinueParam("");
     updateUrl({ version: version.id, ...(version.runId ? { run: version.runId } : {}), file: "", panel: "preview" });
   };
   const continueVersion = (versionId: string) => {
@@ -236,6 +255,12 @@ export default function ProjectDetail() {
   };
   const selectFile = (file: RunFile) => {
     updateUrl({ file: file.id, panel: "preview" });
+  };
+  const startOrContinue = (input: CreateRunInput) => {
+    if (continueParam && selectedRun?.id === continueParam) {
+      return continueRun.mutateAsync(input);
+    }
+    return startRun.mutateAsync({ ...input, parentRunId: selectedRun?.id ?? undefined });
   };
 
   if (project.isLoading) {
@@ -316,11 +341,11 @@ export default function ProjectDetail() {
           credentials={credentials.data?.credentials ?? []}
           providers={providers.data?.providers ?? []}
           active={Boolean(liveRun)}
-          pending={startRun.isPending}
-          error={startRun.error}
+          pending={startRun.isPending || continueRun.isPending}
+          error={startRun.error ?? continueRun.error}
           baseVersion={baseVersion}
           onClearBase={() => setBaseParam("")}
-          onStart={(input) => startRun.mutateAsync(input)}
+          onStart={startOrContinue}
           canEdit={canEdit}
           onOpenPromptLibrary={() => setPromptLibraryOpen(true)}
           preset={promptPreset}

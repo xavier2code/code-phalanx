@@ -92,24 +92,27 @@ export class RunSessionTracker {
   ) {}
 
   async initialize(): Promise<void> {
-    if (this.run.baseVersionId && this.run.parentEntryId) {
+    const continuing = Boolean(this.run.messageId);
+    if (!continuing && this.run.baseVersionId && this.run.parentEntryId) {
       await this.rpc.navigateTree(this.run.parentEntryId);
     }
     const baseline = await this.rpc.getEntries();
     this.cursor = baseline.entries.at(-1)?.id;
     this.leafId = baseline.leafId;
-    if (this.run.parentEntryId && baseline.leafId !== this.run.parentEntryId) {
+    if (!continuing && this.run.parentEntryId && baseline.leafId !== this.run.parentEntryId) {
       throw Object.assign(new Error("Pi 会话树未恢复到指定节点"), { code: "tree_navigation_failed" });
     }
     const parentRunId =
       this.run.parentRunId ??
       (await findParentRun(this.run.projectId, baseline.leafId, baseline.entries));
-    this.run.parentEntryId = baseline.leafId;
-    this.run.parentRunId = parentRunId;
-    await pool.query(
-      "UPDATE runs SET parent_entry_id = $2, parent_run_id = $3, updated_at = now() WHERE id = $1",
-      [this.run.id, baseline.leafId, parentRunId],
-    );
+    if (!continuing) {
+      this.run.parentEntryId = baseline.leafId;
+      this.run.parentRunId = parentRunId;
+      await pool.query(
+        "UPDATE runs SET parent_entry_id = $2, parent_run_id = $3, updated_at = now() WHERE id = $1",
+        [this.run.id, baseline.leafId, parentRunId],
+      );
+    }
   }
 
   async sync(): Promise<void> {

@@ -54,6 +54,8 @@ export interface RunRow {
   kind: "generate" | "restore";
   /** restore 运行的来源版本 id */
   restoreFromVersionId: string | null;
+  /** 续写消息 id；首次生成的 Run 没有该字段 */
+  messageId?: string;
 }
 
 /** generate 运行：provider / model 由 API 写入，非空 */

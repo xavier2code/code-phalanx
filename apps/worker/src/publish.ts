@@ -167,6 +167,14 @@ export async function publishVersion(
       [run.id, versionId],
     );
     if (finalized.rowCount !== 1) throw new Error("成功运行状态落库失败");
+    await client.query(
+      `UPDATE run_messages
+          SET status = 'succeeded', error_code = NULL, error_message = NULL,
+              version_id = $2, finished_at = COALESCE(finished_at, now()), updated_at = now(),
+              duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
+        WHERE run_id = $3 AND status = 'preparing'`,
+      [run.id, versionId, run.id],
+    );
     await client.query("COMMIT");
     return { versionId, versionNo, runFileCount: runFiles.length };
   } catch (err) {
