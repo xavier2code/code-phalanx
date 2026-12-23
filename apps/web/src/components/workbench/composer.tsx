@@ -145,7 +145,7 @@ export function Composer({ project, materials, credentials, providers, active, p
   }
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-[border-color,box-shadow] focus-within:border-ring" aria-label="创作区">
+    <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-[border-color,box-shadow]" aria-label="创作区">
       <h2 className="sr-only">创作区</h2>
       <form onSubmit={submit}>
         {baseVersion && (
