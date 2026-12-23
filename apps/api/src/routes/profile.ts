@@ -84,6 +84,7 @@ function avatarTooLargeError(): HttpError {
 /**
  * 个人活跃与用量统计（北京时间自然日）：
  * - 近一年 = 含今天在内的最近 365 天
+ * - daily = 近一年逐日 Token 与估算费用，按日期升序补零（固定 365 项），供热力图前端切片
  * - 活跃日 = 当天有生成运行或会话操作（compact / reset）
  * - 连续活跃 = 从今天（今天尚未活跃则从昨天）往前连续活跃的天数
  */
@@ -134,6 +135,7 @@ async function loadUserStats(userId: string) {
     .select({
       day: runDayExpr,
       tokens: sql<number>`(coalesce(sum(${runs.inputTokens}), 0) + coalesce(sum(${runs.outputTokens}), 0) + coalesce(sum(${runs.cacheReadTokens}), 0) + coalesce(sum(${runs.cacheWriteTokens}), 0))::bigint`,
+      costUsd: sql<string>`coalesce(sum(${runs.costUsd}), 0)`,
     })
     .from(runs)
     .where(and(eq(runs.userId, userId), gte(runs.createdAt, from)))
@@ -144,18 +146,31 @@ async function loadUserStats(userId: string) {
     .select({
       day: opDayExpr,
       tokens: sql<number>`(coalesce(sum(${sessionOperations.inputTokens}), 0) + coalesce(sum(${sessionOperations.outputTokens}), 0) + coalesce(sum(${sessionOperations.cacheReadTokens}), 0) + coalesce(sum(${sessionOperations.cacheWriteTokens}), 0))::bigint`,
+      costUsd: sql<string>`coalesce(sum(${sessionOperations.costUsd}), 0)`,
     })
     .from(sessionOperations)
     .where(and(eq(sessionOperations.userId, userId), gte(sessionOperations.createdAt, from)))
     .groupBy(opDayExpr);
 
-  const dayTokens = new Map<string, number>();
+  const dayTotals = new Map<string, { tokens: number; costUsd: number }>();
   for (const row of [...runDayRows, ...opDayRows]) {
-    dayTokens.set(row.day, (dayTokens.get(row.day) ?? 0) + num(row.tokens));
+    const cur = dayTotals.get(row.day) ?? { tokens: 0, costUsd: 0 };
+    cur.tokens += num(row.tokens);
+    cur.costUsd += num(row.costUsd);
+    dayTotals.set(row.day, cur);
   }
   let dailyPeak: { date: string; tokens: number } | null = null;
-  for (const [date, tokens] of [...dayTokens.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+  for (const [date, { tokens }] of [...dayTotals.entries()].sort(([a], [b]) => a.localeCompare(b))) {
     if (tokens > 0 && (!dailyPeak || tokens >= dailyPeak.tokens)) dailyPeak = { date, tokens };
+  }
+  const daily: Array<{ date: string; tokens: number; costUsd: number }> = [];
+  for (let day = fromKey; day <= todayKey; day = shiftDayKey(day, 1)) {
+    const totals = dayTotals.get(day);
+    daily.push({
+      date: day,
+      tokens: totals?.tokens ?? 0,
+      costUsd: usd(totals?.costUsd ?? 0),
+    });
   }
 
   const activeRows = await db.execute(sql`
@@ -183,6 +198,7 @@ async function loadUserStats(userId: string) {
   return {
     range: { from: fromKey, to: todayKey, timezone: "Asia/Shanghai" },
     year,
+    daily,
     dailyPeak,
     streak: {
       current: currentStreak,

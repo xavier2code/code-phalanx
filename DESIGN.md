@@ -46,6 +46,12 @@ colors:
     chart-3: var(--chart-3)
     chart-4: var(--chart-4)
     chart-5: var(--chart-5)
+  heat:
+    heat-0: var(--heat-0)                    # 无消耗格（中性底）
+    heat-1: var(--heat-1)                    # 低
+    heat-2: var(--heat-2)
+    heat-3: var(--heat-3)
+    heat-4: var(--heat-4)                    # 当前范围单日峰值
 
 typography:
   font-family: "Inter Variable, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Source Han Sans SC', 'Noto Sans SC', sans-serif"
@@ -142,6 +148,9 @@ components:
   session-dialog:
     component: SessionDialog
     usage: "会话弹窗：上下文占用、消息 / token / 费用、整理重点、手动整理与重置；操作期间轮询状态"
+  usage-heatmap:
+    component: UsageHeatmap
+    usage: "个人中心每日 Token 热力图：默认近 3 个月（14 个周列）、可切「近一年」；--heat-0..4 按当前范围单日最高开方自适应 4 档；单格按钮悬停 / 聚焦 / 点按显示日期、Token 与估算费用，方向键移动"
   search-input:
     component: SearchInput
     usage: "列表页顶部搜索框；/ 聚焦、Esc 清空并失焦；值用 useUrlState 同步进 URL"
@@ -193,6 +202,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ### Brand & Accent
 
 - `--primary` 靛蓝（hue 262）：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图；暗色下提亮，浅色下沉稳。
+- 用量热力图色阶 `--heat-0` … `--heat-4`：`--heat-0` 为无消耗格的中性底，1–4 档沿 `--primary` 靛蓝色相由浅到深；只表达相对强度，不映射固定数值阈值。`UsageHeatmap` 按当前范围本人单日最高值开方分 4 档，切换范围即重算。
 - `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（暗色下为略亮的靛紫灰）。
 - 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏品牌背景（恒定 `--brand-ink` 叠 `assets/auth-bg.jpg` 靛蓝方阵光纹，已压暗一档避免比工作区更艳）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
 
@@ -325,6 +335,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
+- 文件源码预览用 `CodeBlock` + `prism-react-renderer`：按后缀映射 Prism 内置语言（TS / TSX / JS / JSON / CSS / HTML / Markdown / Python / SQL / YAML 等），显示行号、保留缩进与空行、长行横向滚动；暗色 / 浅色跟随 next-themes。组件经 React.lazy 独立 chunk 加载；超过 200k 字符 / 5000 行或未识别格式回退普通等宽 pre。只读高亮不使用 HTML 注入，不改变下载、复制和 Diff 的原文。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
@@ -361,6 +372,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 服务器资源面板用 `ServerResourcesPanel`（管理「监控 → 服务器资源」分区）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
 - 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，头部仍可打开「项目技能」「项目记忆」弹窗做只读查看（无上传 / 删除 / 编辑 / 启停入口）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
 - 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）。项目卡片标题行左侧为 `size-9` 圆角 `bg-primary/10 text-primary` 默认项目图标（`FolderKanban`，`aria-hidden`），右侧为参与人数（`Users` `size-3.5` + `tabular-nums` 数量，含所有者，`title="参与人数"`，读屏文案含「人参与」），已归档 Badge 与参与人数并排；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
+- 个人中心「活跃与用量」的每日 Token 热力图用 `UsageHeatmap`（`components/usage-heatmap.tsx`）：7 行（周一至周日）× 周列，月份标签在列上方；默认「近 3 个月」（当前周起往前 14 个周列，360px 宽即可完整显示；≤ 350px 再缩一档格子），可切「近一年」（`xl` 以上放大到 17px 格并完整铺开，窄屏在卡片内横向滚动、不撑破页面，`lg` 以下底部提示「左右滑动查看」）。无消耗日与范围外占位不显色阶；有消耗日按当前范围单日最高值开方分 4 档（`--heat-1`…`--heat-4`），切换范围即按新范围峰值重算。单格是按钮（roving tabindex，`aria-label` 含完整日期与用量）：方向键上下移一天、左右移一周，Home / End 跳至当前范围首尾；悬停、键盘聚焦或点按用浮层显示日期（今天带标注）、Token 与估算费用（> 0 时）。底部左侧「少 → 多」图例，右侧显示当前范围合计 Token 与「有消耗 N 天」——「有消耗」只统计 Token > 0，不与「活跃」（有运行或会话操作）混用。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。

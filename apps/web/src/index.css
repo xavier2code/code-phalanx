@@ -36,6 +36,12 @@
   --chart-3: oklch(0.72 0.16 75);
   --chart-4: oklch(0.62 0.16 155);
   --chart-5: oklch(0.62 0.2 350);
+  /* 用量热力图色阶：0 = 无消耗，1–4 沿 --primary 色相由浅到深（只表达相对强度） */
+  --heat-0: oklch(0.94 0.008 275);
+  --heat-1: oklch(0.89 0.05 266);
+  --heat-2: oklch(0.8 0.105 264);
+  --heat-3: oklch(0.67 0.155 262);
+  --heat-4: oklch(0.52 0.19 262);
   /* 语义辅助色（成功 / 信息 / 破坏性 Badge 均满足白字 AA；警告 Badge 用深字） */
   --success: oklch(0.53 0.15 155);
   --success-foreground: oklch(0.985 0 0);
@@ -92,6 +98,11 @@
   --chart-3: oklch(0.78 0.14 75);
   --chart-4: oklch(0.72 0.15 155);
   --chart-5: oklch(0.7 0.18 350);
+  --heat-0: oklch(0.265 0.024 278);
+  --heat-1: oklch(0.34 0.06 268);
+  --heat-2: oklch(0.45 0.11 264);
+  --heat-3: oklch(0.59 0.155 262);
+  --heat-4: oklch(0.72 0.16 262);
   --success: oklch(0.74 0.15 155);
   --success-foreground: oklch(0.17 0.03 155);
   --warning: oklch(0.82 0.13 80);

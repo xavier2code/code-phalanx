@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { THINKING_LEVELS, type ProviderPreset } from "@phalanx/shared";
 import { CircleCheck, CircleX, Loader2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PersonalMemoryPanel } from "@/components/personal-memory-panel";
@@ -132,7 +133,11 @@ export default function Settings() {
   const setDefault = useMutation({
     mutationFn: (id: string) =>
       apiFetch(`/api/settings/credentials/${id}/default`, { method: "POST", json: {} }),
-    onSuccess: refresh,
+    onSuccess: () => {
+      refresh();
+      toast.success("已设为默认 Key");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
   });
 
   const testConnection = useMutation({

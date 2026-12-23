@@ -188,6 +188,10 @@ def main():
     ok, err = build_one_shot(ws)
     check(ok, "npm run build 在 --network none --read-only --user 1000 下成功", err)
     check(os.path.isfile(os.path.join(ws, "site/dist/index.html")), "dist/index.html 产出")
+    # 通用运行契约保留构建要求，但不得再强制 Belgrade / 固定沙色松绿主题
+    r = run(["docker", "run", "--rm", "--network", "none", "--entrypoint", "sh", IMAGE, "-lc",
+             "grep -q 'npm run build' /opt/pi-resources/APPEND_SYSTEM.md && ! grep -Eqi 'Belgrade|#f4f0db|#2e3a26' /opt/pi-resources/APPEND_SYSTEM.md"], 30)
+    check(r.returncode == 0, "APPEND_SYSTEM 保留构建契约且不强制固定视觉主题", (r.stdout + r.stderr)[-200:])
 
     print("\n[2] pi RPC + 守卫（happy）")
     ws = mk_ws("happy", BASE_SETTINGS)

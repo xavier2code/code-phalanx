@@ -49,7 +49,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 16. **DLP 规则只在 `runner/resources/extensions/dlp-rules.ts` 改**（纯 RegExp，不 import 任何 Node/浏览器 API）。守卫（写入拦截 / 工具输出脱敏）、worker（markitdown 材料脱敏后落盘，命中存 `materials.dlp_hits`）、api（提示词含高危密钥 → 400）三处共用这一份；worker / api 通过相对路径 import 它。`test:unit` 里的 `dlp.test.ts` 守住语义。
 17. **产物是"先写盘、后写库"**（发布 / 转换 / 上传都是）。中途崩溃会留下没有 DB 行的孤儿文件，只在 worker **启动时**盘点删除（`housekeeping.ts`，纯函数 `planOrphanArtifacts` 有单测）。`storage/uploads/` 是 api 写的，正可能有上传在落盘，必须保留 10 分钟宽限期；不要把它改成运行时的周期清理——会和正在进行的发布竞争。纯函数模块不要顶层 import `./db` / `./paths`（加载时就解析 `process.env`，单测会炸）。
 18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 **`prompt`** 回灌同一会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
-19. **生成站点的设计语言放在 `runner/resources/design-language.md`，不要写进本文件**。本文件约束平台开发；`APPEND_SYSTEM.md` 负责把目录、交付验收与设计语言注入生成过程。改设计语言或 `APPEND_SYSTEM.md` 后必须重建 runner 镜像并重跑冒烟。
+19. **生成站点的可选设计风格放在 `runner/resources/design-language.md`，不要写进本文件，也不得在 `APPEND_SYSTEM.md` 里设成强制默认**。本文件约束平台开发；`APPEND_SYSTEM.md` 只注入目录、交付验收与通用设计质量契约。固定配色 / 字体 / 页面结构属于可选任务风格，未明确选择时不得注入。改设计资源或 `APPEND_SYSTEM.md` 后必须重建 runner 镜像并重跑冒烟。
 20. **模型 Key 是每人各自的 BYOK，这是有意的产品决策，不要改成共享 Key**。`provider_credentials` 严格按 `user_id` 隔离（`routes/credentials.ts` 每一处查询都带 `userId`），管理员也不能替成员配置或代管 Key。理由：每个人用自己的 API Key，模型的**用量与并发能力由各自的账号额度承担**——共用一个 Key 会互相挤占并发、撞供应商限流，费用与责任也说不清。任何「组织级 Key 池」「管理员给成员分配 Key」「平台内置公共 Key」的改动都要先和用户确认，不要当作待办顺手做掉。
 21. **「从历史版本继续」必须走 worker 队列并复用 `publishVersion`，不要在 API 里直接改工作区**。`runs.kind = 'restore'` 的运行不绑凭据、不调模型，但仍经 `claimNextRun` 抢占（与生成互斥靠 `runs_one_active_per_project`）；`restore.ts` 先把现有 `site/` 原子 rename 到备份，任何一步失败都要把备份挪回去；发布后必须换新的 `projects.agent_session_id`（旧会话记忆里的代码与新工作区不一致）。不要绕过独立构建与门禁。
 22. **`WORKER_CONCURRENCY` 与生成限制的真实值在 `platform_settings`，`.env` 只是初始默认**。worker 在 `index.ts` 读取并缓存运行时设置，新 run 启动时快照；超时与 Token 开关默认 false，不能给它们再加一个隐式 env 强制闸。设置入口只有平台设置页（`PATCH /api/admin/settings`）。
@@ -61,6 +61,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 28. **正式项目记忆与 Agent 建议必须分离**。只有 `project_memories` 能经 `memory-prompt.ts` 注入后续系统提示；`project_memory_suggestions` 永远 pending 到成员采纳。Agent 只能用 `suggest_project_memory` 工具提交建议，worker 必须防重放、DLP 与开关检查；关闭 `memory_enabled` 时既不读取也不更新。纯提示函数不得顶层 import DB / env。
 29. **出站白名单默认关闭，开启后靠固定容器 IP 隔离**。规则只匹配 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入），所以这两个容器必须经 `egress-ip.ts` 拿固定 IP；不要改回默认 IP 分配，否则白名单对它们无效。纯逻辑只在 `@phalanx/shared/egress`（无 Node API，浏览器也用）；`egress-rules.ts` 只做 DNS 解析。解析失败保持现有规则，不要改成清空。回环 / 云元数据 / 链路本地永远拒绝，即使管理员显式填写。识别不到宿主 DNS 时拒绝启用。IPv6 转发在开启期间全拒，扩展 v6 支持前不要放宽。
 30. **个人记忆默认关闭、仅本人手动维护，shared 暴露必须显式确认**。`loadPersonalMemoryState` 的 SQL 必须保留「owner 项目可读 private + shared，协作项目只读 shared」；不要按项目成员身份放开 private。`personalMemoryPrompt` 要禁止把偏好外泄到产物 / 项目建议。API 先 `ownMemory` 再查开关，不能通过错误码泄露他人 ID；管理员也没有代管入口。
+31. **系统提示词按 base + runtime profile + 任务 / 设计 + 记忆组合，不得重新堆成单一巨型文件**。base 只放跨项目类型的安全、真实性、验证与审批契约，禁止固定配色和 static / fullstack / distributed 专属规则；项目类型规则互相隔离，视觉风格独立注入。组合逻辑必须是纯函数并有 profile 隔离测试；密钥与生产凭据不得进入组合结果。详见 `docs/evolution.md` 7.5。
 
 ## 代码约定
 

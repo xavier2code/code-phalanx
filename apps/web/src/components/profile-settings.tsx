@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
+import { UsageHeatmap } from "@/components/usage-heatmap";
 import { UserAvatar } from "@/components/user-avatar";
 import {
   AlertDialog,
@@ -136,6 +137,15 @@ export function ProfileSettingsPanel() {
             <Skeleton key={i} className="h-24 rounded-xl" />
           ))}
         </div>
+        <Card>
+          <CardHeader>
+            <Skeleton className="h-5 w-28" />
+            <Skeleton className="h-3.5 w-64 max-w-full" />
+          </CardHeader>
+          <CardContent>
+            <Skeleton className="h-[123px] w-full max-w-[276px] rounded-lg sm:h-[164px] sm:max-w-[360px]" />
+          </CardContent>
+        </Card>
       </div>
     );
   }
@@ -152,7 +162,7 @@ export function ProfileSettingsPanel() {
     );
   }
 
-  const { year, dailyPeak, streak, totalActiveDays, range } = stats;
+  const { year, daily, dailyPeak, streak, totalActiveDays, range } = stats;
   const streakHint = !streak.lastActiveDate
     ? "还没有活跃记录"
     : streak.todayActive
@@ -283,7 +293,7 @@ export function ProfileSettingsPanel() {
         <div>
           <h2 className="text-base font-semibold">活跃与用量</h2>
           <p className="text-xs text-muted-foreground">
-            近一年按北京时间统计（{range.from} 至 {range.to}）；活跃指当天有生成运行或会话操作，Token 含输入、输出与缓存。
+            按北京时间统计（近一年 {range.from} 至 {range.to}）；活跃指当天有生成运行或会话操作，Token 含输入、输出与缓存。
           </p>
         </div>
         <div className="stagger-list grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -336,6 +346,7 @@ export function ProfileSettingsPanel() {
           近一年 Token 构成：输入 {fmtNum(year.inputTokens)} · 输出 {fmtNum(year.outputTokens)} ·
           缓存读 {fmtNum(year.cacheReadTokens)} · 缓存写 {fmtNum(year.cacheWriteTokens)}
         </p>
+        <UsageHeatmap daily={daily} from={range.from} to={range.to} />
       </section>
     </div>
   );

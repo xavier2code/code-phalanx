@@ -191,19 +191,24 @@ export async function credentialRoutes(app: FastifyInstance) {
     const id = z.uuid().parse((req.params as { id: string }).id);
 
     await db.transaction(async (tx) => {
-      const [target] = await tx
+      // 锁住该用户的全部 Key，避免并发切换默认撞部分唯一索引
+      const rows = await tx
         .select({ id: providerCredentials.id })
         .from(providerCredentials)
-        .where(sql`${providerCredentials.id} = ${id} AND ${providerCredentials.userId} = ${user.id}`);
-      if (!target) throw new HttpError(404, "credential_not_found", "模型 Key 不存在");
+        .where(eq(providerCredentials.userId, user.id))
+        .for("update");
+      if (!rows.some((row) => row.id === id)) {
+        throw new HttpError(404, "credential_not_found", "模型 Key 不存在");
+      }
 
       await tx
         .update(providerCredentials)
-        .set({
-          isDefault: sql`${providerCredentials.id} = ${id}`,
-          updatedAt: new Date(),
-        })
-        .where(eq(providerCredentials.userId, user.id));
+        .set({ isDefault: false, updatedAt: new Date() })
+        .where(and(eq(providerCredentials.userId, user.id), eq(providerCredentials.isDefault, true)));
+      await tx
+        .update(providerCredentials)
+        .set({ isDefault: true, updatedAt: new Date() })
+        .where(and(eq(providerCredentials.userId, user.id), eq(providerCredentials.id, id)));
     });
     return { ok: true };
   });
