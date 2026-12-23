@@ -167,6 +167,7 @@ export const projects = pgTable(
     /** 最近一次生成 / 整理 / 重置后由 worker 通过 pi get_session_stats 保存 */
     sessionStats: jsonb("session_stats"),
     sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
+    memoryEnabled: boolean("memory_enabled").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -549,6 +550,42 @@ export const platformSkillFiles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
+export const projectMemories = pgTable(
+  "project_memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    source: text("source").notNull().default("manual"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("project_memories_project_idx").on(t.projectId, t.createdAt)],
+);
+
+export const projectMemorySuggestions = pgTable(
+  "project_memory_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    toolCallId: text("tool_call_id"),
+    content: text("content").notNull(),
+    reason: text("reason"),
+    status: text("status").notNull().default("pending"),
+    memoryId: uuid("memory_id").references(() => projectMemories.id, { onDelete: "set null" }),
+    resolvedBy: text("resolved_by").references(() => users.id, { onDelete: "set null" }),
+    resolvedAt: timestamp("resolved_at", { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("project_memory_suggestions_tool_unique").on(t.runId, t.toolCallId).where(sql`${t.toolCallId} IS NOT NULL`),
+    index("project_memory_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
+  ],
 );
 
 export const skillImports = pgTable(

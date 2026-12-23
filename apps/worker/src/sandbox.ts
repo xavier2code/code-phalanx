@@ -20,6 +20,7 @@ export function startPiContainer(opts: {
   containerName: string;
   projectId: string;
   piArgs: string[];
+  extraEnv?: Record<string, string>;
 }): PiProcess {
   const args = [
     "run",
@@ -36,6 +37,7 @@ export function startPiContainer(opts: {
     ...hardenedArgs("pi"),
     "--user",
     `${RUNNER_UID}:${RUNNER_GID}`,
+    ...Object.entries(opts.extraEnv ?? {}).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
     "-v",
     `${workspaceDir(opts.projectId)}:/workspace`,
     "-w",

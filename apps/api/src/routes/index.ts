@@ -4,6 +4,7 @@ import { artifactRoutes } from "./artifacts";
 import { credentialRoutes } from "./credentials";
 import { materialRoutes } from "./materials";
 import { memberRoutes } from "./members";
+import { projectMemoryRoutes } from "./memories";
 import { platformSkillRoutes } from "./platform-skills";
 import { profileRoutes } from "./profile";
 import { projectRoutes } from "./projects";
@@ -20,6 +21,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(signupRoutes);
   await app.register(projectRoutes);
   await app.register(memberRoutes);
+  await app.register(projectMemoryRoutes);
   await app.register(credentialRoutes);
   await app.register(profileRoutes);
   await app.register(materialRoutes);

@@ -7,6 +7,8 @@ import { agentDir } from "./paths";
 import { PiRpc } from "./rpc";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
+import { loadProjectMemoryState } from "./memory";
+import { projectMemoryPrompt } from "./memory-prompt";
 import {
   parseCompactionResult,
   parseSessionStats,
@@ -117,9 +119,10 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
       kind: "generate",
       restoreFromVersionId: null,
     };
-    await writeAgentDir(syntheticRun, credential);
     await syncSkills(operation.projectId, await loadProjectSkills(operation.projectId));
     await syncPlatformSkills(operation.projectId, await loadPlatformSkills());
+    const projectMemory = await loadProjectMemoryState(operation.projectId);
+    await writeAgentDir(syntheticRun, credential, projectMemoryPrompt(projectMemory));
     await fixOwnership(operation.projectId);
 
     const proc = startPiContainer({
@@ -138,6 +141,7 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
         "--skill", PROJECT_SKILLS_DIR,
         "--no-approve",
       ],
+      extraEnv: { PHALANX_PROJECT_MEMORY_ENABLED: projectMemory.enabled ? "1" : "0" },
     });
     child = proc.child;
     child.stderr.on("data", (chunk: Buffer) => {

@@ -176,6 +176,39 @@ async function checkToolCall(
 }
 
 export default function phalanxGuard(pi: ExtensionAPI): void {
+  pi.registerTool({
+    name: "suggest_project_memory",
+    label: "建议项目记忆",
+    description: "提交一条需要项目成员确认的长期项目记忆建议；不会直接写入正式记忆。仅用于稳定、长期有效的项目规则、决策与经验。",
+    parameters: {
+      type: "object",
+      properties: {
+        content: { type: "string", description: "值得长期保留的项目规则、决策或经验，不超过 2000 字" },
+        reason: { type: "string", description: "为什么这对后续任务长期有用，不超过 500 字" },
+      },
+      required: ["content"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: { content?: unknown; reason?: unknown }) {
+      if (process.env.PHALANX_PROJECT_MEMORY_ENABLED !== "1") {
+        return { content: [{ type: "text" as const, text: "项目记忆已关闭，本次不会记录建议。" }], details: { pending: false } };
+      }
+      const content = typeof params.content === "string" ? params.content.trim() : "";
+      const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+      if (!content || content.length > 2000 || reason.length > 500 || dlpScan(content, "high").length > 0 || dlpScan(reason, "high").length > 0) {
+        return {
+          content: [{ type: "text" as const, text: "建议内容为空、超长或疑似包含密钥，未提交。请改为长期有效且不含敏感信息的规则或经验。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: "建议已提交，等待项目成员确认；确认前不会作为项目记忆使用。" }],
+        details: { pending: true },
+      };
+    },
+  });
+
   // RPC 没有暴露 navigate_tree；内部命令只封装官方导航，不直接修改会话 JSONL。
   // 禁用分支摘要，避免导航本身触发额外模型调用；调用方必须等待 handled 而不是 agent_settled。
   pi.registerCommand("phalanx-navigate", {
