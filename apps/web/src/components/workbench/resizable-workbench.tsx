@@ -47,15 +47,15 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
         autoSaveId={`phalanx-workbench-${projectId}`}
         className="h-full min-h-0 w-full overflow-hidden rounded-xl border border-border/70 bg-background"
       >
-        <Panel id="tree" order={1} defaultSize={22} minSize={15} maxSize={38} className="min-w-0">
+        <Panel id="tree" order={1} defaultSize={22} minSize={15} maxSize={38} className="min-h-0 min-w-0 overflow-hidden">
           {left}
         </Panel>
         <ResizeHandle />
-        <Panel id="create" order={2} defaultSize={50} minSize={32} className="min-w-0">
+        <Panel id="create" order={2} defaultSize={50} minSize={32} className="min-h-0 min-w-0 overflow-hidden">
           {center}
         </Panel>
         <ResizeHandle />
-        <Panel id="preview" order={3} defaultSize={28} minSize={20} maxSize={45} className="min-w-0">
+        <Panel id="preview" order={3} defaultSize={28} minSize={20} maxSize={45} className="min-h-0 min-w-0 overflow-hidden">
           {right}
         </Panel>
       </PanelGroup>

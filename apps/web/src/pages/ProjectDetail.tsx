@@ -266,9 +266,9 @@ export default function ProjectDetail() {
   ) : null;
 
   const center = (
-    <div className="flex h-full min-h-0 flex-col gap-4 overflow-hidden p-3">
+    <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-hidden p-3">
       {currentRun && selectedRun ? (
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card" aria-label="运行过程">
+        <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border/70 bg-card" aria-label="运行过程">
           <header className="shrink-0 border-b border-border/70 px-4 py-3">
             <div className="flex items-center gap-2">
               <Activity className="size-4 text-muted-foreground" />
@@ -303,7 +303,7 @@ export default function ProjectDetail() {
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto"><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
       )}
-      <div className="mt-auto max-h-[80%] shrink-0 overflow-y-auto overscroll-contain">
+      <div className="max-h-[70%] min-h-0 overflow-y-auto overscroll-contain">
         <Composer
           project={p}
           materials={materials.data?.materials ?? []}
