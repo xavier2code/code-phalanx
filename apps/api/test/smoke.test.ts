@@ -1450,6 +1450,79 @@ test("API smoke：平台级技能（管理员维护、成员只读、多文件�
   assert.deepEqual((afterCleanup.json() as { skills: unknown[] }).skills, []);
 });
 
+test("API smoke：模型 Key「设为默认」在双向切换时都生效", async () => {
+  const s = await newSession(app);
+  const post = (url: string, payload: Record<string, unknown> = {}) =>
+    app.inject({
+      method: "POST",
+      url,
+      payload,
+      headers: { cookie: s.cookie, origin: APP },
+    });
+  const list = async () => {
+    const res = await app.inject({
+      method: "GET",
+      url: "/api/settings/credentials",
+      headers: { cookie: s.cookie },
+    });
+    assert.equal(res.statusCode, 200, res.body);
+    return (res.json() as { credentials: Array<{ id: string; label: string; isDefault: boolean }> }).credentials;
+  };
+  const assertSingleDefault = async (expectedId: string) => {
+    const rows = await list();
+    const defaults = rows.filter((c) => c.isDefault);
+    assert.equal(defaults.length, 1, `应只有一个默认 Key: ${JSON.stringify(rows)}`);
+    assert.equal(defaults[0]?.id, expectedId);
+  };
+
+  const first = await post("/api/settings/credentials", {
+    provider: "minimax-cn",
+    label: "first",
+    apiKey: "smoke-default-key-1",
+    defaultModel: "model-first",
+  });
+  assert.equal(first.statusCode, 201, first.body);
+  const firstId = (first.json() as { credential: { id: string; isDefault: boolean } }).credential;
+  assert.equal(firstId.isDefault, true, "首个 Key 自动设为默认");
+
+  const second = await post("/api/settings/credentials", {
+    provider: "minimax-cn",
+    label: "second",
+    apiKey: "smoke-default-key-2",
+    defaultModel: "model-second",
+    makeDefault: false,
+  });
+  assert.equal(second.statusCode, 201, second.body);
+  const secondId = (second.json() as { credential: { id: string; isDefault: boolean } }).credential;
+  assert.equal(secondId.isDefault, false);
+  await assertSingleDefault(firstId.id);
+
+  // 新 Key → 旧 Key 的切换：目标行先于旧默认行被更新时会撞部分唯一索引
+  const toSecond = await post(`/api/settings/credentials/${secondId.id}/default`);
+  assert.equal(toSecond.statusCode, 200, toSecond.body);
+  await assertSingleDefault(secondId.id);
+
+  const toFirst = await post(`/api/settings/credentials/${firstId.id}/default`);
+  assert.equal(toFirst.statusCode, 200, toFirst.body);
+  await assertSingleDefault(firstId.id);
+
+  // 重复设为当前默认仍保持幂等
+  const again = await post(`/api/settings/credentials/${firstId.id}/default`);
+  assert.equal(again.statusCode, 200, again.body);
+  await assertSingleDefault(firstId.id);
+
+  // 不属于自己的 Key 不能设为默认
+  const other = await newSession(app);
+  const forbidden = await app.inject({
+    method: "POST",
+    url: `/api/settings/credentials/${firstId.id}/default`,
+    payload: {},
+    headers: { cookie: other.cookie, origin: APP },
+  });
+  assert.equal(forbidden.statusCode, 404);
+  await assertSingleDefault(firstId.id);
+});
+
 test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
