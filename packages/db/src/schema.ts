@@ -342,6 +342,45 @@ export const runEvents = pgTable(
   (t) => [uniqueIndex("run_events_run_seq").on(t.runId, t.seq)],
 );
 
+export const runMessages = pgTable(
+  "run_messages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    seq: integer("seq").notNull(),
+    prompt: text("prompt").notNull(),
+    materialIds: uuid("material_ids")
+      .array()
+      .notNull()
+      .default(sql`'{}'::uuid[]`),
+    credentialId: uuid("credential_id").references(() => providerCredentials.id, {
+      onDelete: "set null",
+    }),
+    status: text("status").notNull().default("queued"),
+    versionId: uuid("version_id").references(() => versions.id, { onDelete: "set null" }),
+    errorCode: text("error_code"),
+    errorMessage: text("error_message"),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    turnCount: integer("turn_count").notNull().default(0),
+    toolCallCount: integer("tool_call_count").notNull().default(0),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("run_messages_run_seq").on(t.runId, t.seq),
+    index("run_messages_claim_idx").on(t.status, t.createdAt).where(sql`status = 'queued'`),
+    index("run_messages_run_idx").on(t.runId, t.seq),
+  ],
+);
+
 export const runSessionEntries = pgTable(
   "run_session_entries",
   {

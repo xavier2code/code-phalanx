@@ -177,6 +177,30 @@ export interface RunFile {
   metadata: Record<string, unknown>;
 }
 
+export interface RunMessage {
+  id: string;
+  runId: string;
+  seq: number;
+  prompt: string;
+  materialIds: string[];
+  credentialId: string | null;
+  status: string;
+  versionId: string | null;
+  errorCode: string | null;
+  errorMessage: string | null;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  costUsd: string;
+  turnCount: number;
+  toolCallCount: number;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RunSessionEntry {
   runId: string;
   entryId: string;
