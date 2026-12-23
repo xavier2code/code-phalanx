@@ -171,6 +171,12 @@ export interface UserProfile {
   updatedAt: string;
 }
 
+export interface DailyUsage {
+  date: string;
+  tokens: number;
+  costUsd: number;
+}
+
 export interface UserStats {
   range: { from: string; to: string; timezone: string };
   year: {
@@ -181,6 +187,8 @@ export interface UserStats {
     totalTokens: number;
     costUsd: number;
   };
+  /** 近一年逐日 Token 与估算费用（从 range.from 到 range.to 升序，无消耗日补 0，固定 365 项） */
+  daily: DailyUsage[];
   /** 近一年单日 Token 消耗最高的一天；没有消耗时为 null */
   dailyPeak: { date: string; tokens: number } | null;
   streak: { current: number; todayActive: boolean; lastActiveDate: string | null };
