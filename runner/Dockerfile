@@ -15,7 +15,7 @@ ARG NPM_CONFIG_REGISTRY=
 # unzip：worker 的 restore.ts 在一次性容器里把历史版本的 source.zip 解回 site/（「从历史版本继续」）
 RUN if [ -n "$APT_MIRROR" ]; then sed -i "s|deb.debian.org|$APT_MIRROR|g" /etc/apt/sources.list.d/debian.sources; fi \
 	&& apt-get update \
-	&& apt-get install -y --no-install-recommends python3 python3-venv ca-certificates unzip \
+	&& apt-get install -y --no-install-recommends python3 python3-venv ca-certificates unzip git \
 	&& rm -rf /var/lib/apt/lists/*
 
 RUN python3 -m venv /opt/markitdown \
@@ -23,6 +23,14 @@ RUN python3 -m venv /opt/markitdown \
 	&& ln -s /opt/markitdown/bin/markitdown /usr/local/bin/markitdown
 
 RUN npm install -g @earendil-works/pi-coding-agent@1.10.0 \
+	&& npm cache clean --force
+
+# 技能仓库导入：固定 CLI 版本，运行时不执行 npx 下载，避免上游变化影响可复现性
+COPY resources/skill-import.mjs /opt/skills-cli/import.mjs
+# 这两个包版本在国内镜像可能尚未同步；固定版本只从官方 npm 源安装，其余依赖仍走镜像源
+RUN cd /opt/skills-cli \
+	&& npm init -y >/dev/null \
+	&& npm install --omit=dev --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org skills@1.12.2 \
 	&& npm cache clean --force
 
 # 站点模板：镜像构建时就把 node_modules 装好，运行时容器无外网也能构建

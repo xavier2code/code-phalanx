@@ -17,7 +17,7 @@ import { requireAdmin, requireUser } from "../auth";
 import { db } from "../db";
 import { env } from "../env";
 import { HttpError } from "../lib/errors";
-import { readConcurrency } from "../lib/platform-settings";
+import { readPlatformSettings } from "../lib/platform-settings";
 import { collectSystemResources } from "../lib/system-resources";
 
 const patchUserBody = z
@@ -61,8 +61,12 @@ const createInviteBody = z.object({
 });
 
 const settingsBody = z.object({
-  concurrency: z.number().int().min(CONCURRENCY_MIN).max(CONCURRENCY_MAX),
-});
+  concurrency: z.number().int().min(CONCURRENCY_MIN).max(CONCURRENCY_MAX).optional(),
+  runTimeoutEnabled: z.boolean().optional(),
+  runTimeoutSec: z.number().int().min(60).max(86400).optional(),
+  runMaxTokensEnabled: z.boolean().optional(),
+  runMaxTokens: z.number().int().min(1000).max(1_000_000_000).optional(),
+}).refine((b) => Object.values(b).some((v) => v !== undefined), { message: "至少需要提供一项设置" });
 
 export async function adminRoutes(app: FastifyInstance) {
   app.get("/admin/invites", async (req) => {
@@ -216,13 +220,13 @@ export async function adminRoutes(app: FastifyInstance) {
     return { user: updated };
   });
 
-  // ---- 平台设置（并发数） ----
+  // ---- 平台设置（并发与默认关闭的生成限制） ----
 
   app.get("/settings/platform", async (req) => {
     await requireUser(req);
     return {
       settings: {
-        concurrency: await readConcurrency(),
+        ...(await readPlatformSettings()),
         min: CONCURRENCY_MIN,
         max: CONCURRENCY_MAX,
       },
@@ -232,14 +236,13 @@ export async function adminRoutes(app: FastifyInstance) {
   app.patch("/admin/settings", async (req) => {
     const user = await requireAdmin(req);
     const body = settingsBody.parse(req.body);
-    // 单行 upsert：并发改动时后写赢，改的就是当前值
+    const current = await readPlatformSettings();
+    const next = { ...current, ...body };
+    const values = { ...next, updatedBy: user.id, updatedAt: new Date() };
     const [row] = await db
       .insert(platformSettings)
-      .values({ id: 1, concurrency: body.concurrency, updatedBy: user.id, updatedAt: new Date() })
-      .onConflictDoUpdate({
-        target: platformSettings.id,
-        set: { concurrency: body.concurrency, updatedBy: user.id, updatedAt: new Date() },
-      })
+      .values({ id: 1, ...values })
+      .onConflictDoUpdate({ target: platformSettings.id, set: values })
       .returning();
     return { settings: row };
   });

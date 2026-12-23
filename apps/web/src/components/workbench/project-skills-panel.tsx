@@ -1,7 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
+import { SkillRepoImportDialog } from "@/components/skill-repo-import-dialog";
 import { SkillUploader } from "@/components/skill-uploader";
 import { Button } from "@/components/ui/button";
 import {
@@ -21,6 +23,7 @@ interface Props {
 /** main 的项目技能能力，嵌入现有运行区滚动容器，避免占用固定创作区。 */
 export function ProjectSkillsPanel({ projectId, canEdit, archived, onView }: Props) {
   const qc = useQueryClient();
+  const [repoOpen, setRepoOpen] = useState(false);
   const skills = useQuery({
     queryKey: ["skills", projectId],
     queryFn: () => apiFetch<{ skills: ProjectSkill[] }>(`/api/projects/${projectId}/skills`),
@@ -52,6 +55,7 @@ export function ProjectSkillsPanel({ projectId, canEdit, archived, onView }: Pro
                   <p className="truncate font-mono text-xs font-medium">{skill.name}</p>
                   <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">{skill.description}</p>
                   <p className="mt-0.5 text-[10px] text-muted-foreground">{skill.fileCount} 个文件</p>
+                  {skill.sourceUrl && <a href={skill.sourceUrl} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[10px] text-primary hover:underline">仓库安装{skill.sourceCommit ? ` · ${skill.sourceCommit.slice(0, 8)}` : ""}</a>}
                 </div>
                 <Button type="button" variant="ghost" size="xs" onClick={() => onView(skill.id)}>{canEdit && !archived ? "编辑" : "查看"}</Button>
                 {canEdit && (
@@ -67,7 +71,14 @@ export function ProjectSkillsPanel({ projectId, canEdit, archived, onView }: Pro
             ))}
           </ul>
         )}
+        {canEdit && !archived && (
+          <div className="flex items-center justify-between gap-2 pt-3">
+            <Button type="button" variant="outline" size="xs" onClick={() => setRepoOpen(true)}>从仓库安装</Button>
+            <span className="text-[10px] text-muted-foreground">支持公开 GitHub 仓库</span>
+          </div>
+        )}
         {canEdit && <SkillUploader key={projectId} projectId={projectId} disabled={archived} />}
+        {repoOpen && <SkillRepoImportDialog scope="project" projectId={projectId} onClose={() => setRepoOpen(false)} />}
       </div>
     </details>
   );

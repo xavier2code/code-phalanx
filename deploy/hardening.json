@@ -1,5 +1,5 @@
 {
-  "$comment": "容器加固 flag 的唯一来源。worker（apps/worker/src/hardening.ts → sandbox.ts / convert.ts）与 deploy/smoke_runner.py 都从这里读；uid/gid 必须与 runner 镜像里的用户一致（node:24-bookworm-slim 自带 uid 1000 的 node 用户）。改这里两边同时生效；不要在任何一侧再硬编码。network 为 null 表示该用途需要出网（pi 容器要调模型 API，出站白名单是 TODO）。",
+  "$comment": "容器加固 flag 的唯一来源。worker（apps/worker/src/hardening.ts → sandbox.ts / convert.ts）与 deploy/smoke_runner.py 都从这里读；uid/gid 必须与 runner 镜像里的用户一致（node:24-bookworm-slim 自带 uid 1000 的 node 用户）。改这里两边同时生效；不要在任何一侧再硬编码。network 为 null 表示该用途需要出网（pi 调模型 API、skillImport 访问公开仓库；出站白名单仍是 TODO）。",
   "uid": 1000,
   "gid": 1000,
   "common": [
@@ -11,6 +11,7 @@
   ],
   "purposes": {
     "pi":         { "network": null,   "pidsLimit": 512, "extra": ["--tmpfs", "/run:rw,size=64m,mode=1777"] },
+    "skillImport": { "network": null,   "pidsLimit": 256, "extra": [] },
     "oneShot":    { "network": "none", "pidsLimit": 512, "extra": [] },
     "markitdown": { "network": "none", "pidsLimit": 256, "extra": [] }
   }

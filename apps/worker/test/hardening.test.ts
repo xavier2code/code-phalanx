@@ -1,6 +1,6 @@
 /**
  * 加固 flag 单一来源的两条断言（零依赖，node:assert + tsx）：
- *   1. 策略：每个用途都带不可妥协的 flag；只有 pi 允许出网
+ *   1. 策略：每个用途都带不可妥协的 flag；只有 pi / skillImport 允许出网
  *   2. 一致：TS 侧 hardenedArgs() 与 Python 侧 smoke_runner.hardened() 逐字节相同
  *
  *   pnpm --filter @phalanx/worker test:unit
@@ -22,10 +22,10 @@ for (const p of purposes) {
   const allowsNetwork = HARDENING_SPEC.purposes[p].network === null;
   assert.equal(hasNetworkNone, !allowsNetwork, `${p}: network=${HARDENING_SPEC.purposes[p].network} 与参数不一致`);
   if (allowsNetwork) {
-    assert.equal(p, "pi", `只有 pi 容器允许出网，${p} 必须 --network none`);
+    assert.ok(["pi", "skillImport"].includes(p), `只有 pi / skillImport 允许出网，${p} 必须 --network none`);
   }
 }
-console.log("✓ 策略：每个用途都有 --read-only / --cap-drop ALL / no-new-privileges / --pids-limit，且只有 pi 出网");
+console.log("✓ 策略：每个用途都有 --read-only / --cap-drop ALL / no-new-privileges / --pids-limit，且只有 pi / skillImport 出网");
 
 // 2) TS 与 Python 逐字节一致
 const repo = path.resolve(import.meta.dirname, "../../..");

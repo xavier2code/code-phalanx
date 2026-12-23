@@ -390,8 +390,10 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
     headers: { cookie: member.cookie },
   });
   assert.equal(read1.statusCode, 200, `read ${read1.statusCode}: ${read1.body}`);
-  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number } }).settings;
+  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number; runTimeoutEnabled: boolean; runMaxTokensEnabled: boolean } }).settings;
   assert.equal(typeof initial.concurrency, "number");
+  assert.equal(initial.runTimeoutEnabled, false, "生成超时默认不启用");
+  assert.equal(initial.runMaxTokensEnabled, false, "Token 上限默认不启用");
   assert.equal(initial.min, 1);
   assert.equal(initial.max, 8);
 
@@ -437,6 +439,23 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
     headers: { cookie: member.cookie },
   });
   assert.equal((active.json() as { concurrency: number }).concurrency, 3, "/runs/active 应带最新并发数");
+
+  const limits = await app.inject({
+    method: "PATCH", url: "/api/admin/settings",
+    payload: { runTimeoutEnabled: true, runTimeoutSec: 1200, runMaxTokensEnabled: true, runMaxTokens: 5000000 },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(limits.statusCode, 200, limits.body);
+  const limitSettings = (limits.json() as { settings: { runTimeoutEnabled: boolean; runTimeoutSec: number; runMaxTokensEnabled: boolean; runMaxTokens: number; concurrency: number } }).settings;
+  assert.equal(limitSettings.runTimeoutEnabled, true);
+  assert.equal(limitSettings.runTimeoutSec, 1200);
+  assert.equal(limitSettings.runMaxTokensEnabled, true);
+  assert.equal(limitSettings.runMaxTokens, 5000000);
+  assert.equal(limitSettings.concurrency, 3, "只改限制不得重置并发数");
+  for (const payload of [{ runTimeoutSec: 10 }, { runMaxTokens: 100 }]) {
+    const invalid = await app.inject({ method: "PATCH", url: "/api/admin/settings", payload, headers: { cookie: admin.cookie, origin: APP } });
+    assert.equal(invalid.statusCode, 400);
+  }
 
   // 还原：避免影响其它用例（本文件共享一个 app 与库）
   await db.execute(sql`delete from platform_settings where id = 1`);
@@ -1789,4 +1808,60 @@ test("API smoke：登录「记住我」——勾选持久 cookie，未勾选浏�
     sessionOnlyCookies.some((c) => c.includes("dont_remember")),
     `缺少 dont_remember cookie: ${JSON.stringify(sessionOnlyCookies)}`,
   );
+});
+
+test("API smoke：仓库技能导入——来源校验、权限、发现 / 安装队列与任务可见性", async () => {
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  const member = await newSession(app);
+
+  const memberPlatform = await app.inject({
+    method: "POST", url: "/api/skills/imports/discover",
+    payload: { scope: "platform", sourceUrl: "vercel-labs/skills" },
+    headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(memberPlatform.statusCode, 403);
+
+  for (const bad of ["file:///tmp/skills", "git@github.com:vercel-labs/skills.git", "https://github.com/vercel/skills?access_token=secret", "https://evil.example/skills"]) {
+    const res = await app.inject({
+      method: "POST", url: "/api/skills/imports/discover",
+      payload: { scope: "platform", sourceUrl: bad }, headers: { cookie: admin.cookie, origin: APP },
+    });
+    assert.equal(res.statusCode, 400, `${bad}: ${res.body}`);
+    assert.equal((res.json() as { error: string }).error, "invalid_skill_source");
+  }
+
+  const discovered = await app.inject({
+    method: "POST", url: "/api/skills/imports/discover",
+    payload: { scope: "platform", sourceUrl: "vercel-labs/skills" }, headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(discovered.statusCode, 202, discovered.body);
+  const discoveryJob = (discovered.json() as { import: { id: string; kind: string; sourceUrl: string; status: string } }).import;
+  assert.equal(discoveryJob.kind, "discover");
+  assert.equal(discoveryJob.status, "queued");
+  assert.equal(discoveryJob.sourceUrl, "https://github.com/vercel-labs/skills");
+
+  const installed = await app.inject({
+    method: "POST", url: "/api/skills/imports",
+    payload: { scope: "platform", sourceUrl: "https://github.com/vercel-labs/skills", skillName: "find-skills" },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(installed.statusCode, 202, installed.body);
+  const installJob = (installed.json() as { import: { id: string; kind: string; skillName: string } }).import;
+  assert.equal(installJob.kind, "install");
+  assert.equal(installJob.skillName, "find-skills");
+
+  const read = await app.inject({ method: "GET", url: `/api/skills/imports/${discoveryJob.id}`, headers: { cookie: member.cookie } });
+  assert.equal(read.statusCode, 200, read.body);
+
+  const projectId = await createProject(app, member);
+  const projectImport = await app.inject({
+    method: "POST", url: "/api/skills/imports",
+    payload: { scope: "project", projectId, sourceUrl: "vercel-labs/skills", skillName: "find-skills" },
+    headers: { cookie: member.cookie, origin: APP },
+  });
+  assert.equal(projectImport.statusCode, 202, projectImport.body);
+  const outsider = await newSession(app);
+  const hidden = await app.inject({ method: "GET", url: `/api/skills/imports/${(projectImport.json() as any).import.id}`, headers: { cookie: outsider.cookie } });
+  assert.equal(hidden.statusCode, 404, "非项目成员不得读取项目导入任务");
 });

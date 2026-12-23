@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
 import { cleanupOrphanArtifacts } from "./housekeeping";
-import { workspacesDir } from "./paths";
+import { workspacesDir, skillImportsDir } from "./paths";
 import type { RunRow } from "./workspace";
 
 const execFileAsync = promisify(execFile);
@@ -12,6 +12,7 @@ const execFileAsync = promisify(execFile);
 export interface RestartCleanup {
   staleRuns: number;
   staleOperations: number;
+  staleSkillImports: number;
   staleMaterials: number;
   agentDirs: number;
   containers: number;
@@ -29,11 +30,12 @@ export interface RestartCleanup {
 export async function cleanupAfterRestart(): Promise<RestartCleanup> {
   const staleRuns = await resetStaleRuns();
   const staleOperations = await resetStaleSessionOperations();
+  const staleSkillImports = await resetStaleSkillImports();
   const staleMaterials = await resetStaleMaterials();
   const agentDirs = await removeStaleAgentDirs();
   const containers = await removeStaleContainers();
   const artifacts = await cleanupOrphanArtifacts();
-  return { staleRuns, staleOperations, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
+  return { staleRuns, staleOperations, staleSkillImports, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
 }
 
 async function resetStaleSessionOperations(): Promise<number> {
@@ -54,6 +56,15 @@ export async function resetStaleRuns(): Promise<number> {
             error_message = 'worker 重启导致任务中断', finished_at = now(), updated_at = now()
       WHERE status IN ('preparing', 'running', 'publishing')`,
   );
+  return rowCount ?? 0;
+}
+
+async function resetStaleSkillImports(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE skill_imports SET status = 'failed', error = 'worker 重启导致仓库导入中断', finished_at = now(), updated_at = now()
+      WHERE status = 'running'`,
+  );
+  await rm(skillImportsDir, { recursive: true, force: true });
   return rowCount ?? 0;
 }
 

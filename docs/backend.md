@@ -72,7 +72,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `platform_settings` | 单行（`id = 1`，CHECK 保证）、`concurrency`（1~8，CHECK）、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整的生成并发数；worker 每次调度前最多每 2s 读一次，读失败沿用上次值。**行不存在 = 从未改过**，api / worker 都回退到 `.env` 的 `WORKER_CONCURRENCY`；只有写入时才建行。范围常量 `CONCURRENCY_MIN` / `CONCURRENCY_MAX` 在 `schema.ts`，API 校验与迁移里的 CHECK 必须一致。 |
+| `platform_settings` | 单行（`id = 1`）、`concurrency`（1~8）、`run_timeout_enabled` / `run_timeout_sec`、`run_max_tokens_enabled` / `run_max_tokens`、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整。**超时和 Token 开关默认 false**，数值仅作为开启时的配置；worker 调度前读取，新 run 启动时快照，已有 run 不中途改变。行不存在时并发/数值回退 `.env`，开关仍为 false。 |
 
 ### 模型凭据（BYOK）
 
@@ -97,6 +97,7 @@ erDiagram
 | `project_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`（技能内相对路径）、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 技能包的附带文件（根目录 `SKILL.md` 之外）：脚本、参考文档、素材等；单文件 ≤ 2MB。路径规范化与校验在 `@phalanx/shared/skills`（`normalizeSkillBundle` / `inspectSkillEntryPath`）：忽略 `.DS_Store` / `__MACOSX` 等系统垃圾文件，禁止 `..`、绝对路径、隐藏文件/目录、符号链接、嵌套 `SKILL.md`、可执行与压缩包扩展名；zip 与文件夹上传可带唯一一层顶层目录，入库时剥离。worker 每轮按库重建整个目录树，写盘前再次校验路径。删除技能时级联删除。 |
 | `platform_skills` | `name` UNIQUE（全局唯一）、`description`、`content`（SKILL.md 全文）、`uploaded_by`（ON DELETE SET NULL）、`created_at` / `updated_at` | 平台级自定义技能（管理员维护、对所有项目生效）。字段与校验同 `project_skills`（无内置保留名、SKILL.md ≤ 64KB、frontmatter 与 DLP），累计最多 20 个。上传入口、规范化与附属文件限制与项目技能共用 `apps/api/src/lib/skill-upload.ts` 同一套管线；与项目技能重名互不冲突（不同表，加载优先级为平台 > 项目）。前台 `/skills` 对所有登录成员展示平台技能，管理员上传 / 编辑 / 删除；worker 每轮把平台技能重建到项目独立的 `platform-skills/`，与项目技能一起真正加载进 pi |
 | `platform_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 平台技能的附带文件，结构与 `project_skill_files` 相同；删除平台技能时级联删除。 |
+| `skill_imports` | `kind` (`discover`/`install`)、`scope` (`platform`/`project`)、`project_id`（scope 决定可空，CHECK）、`requested_by`、`source_url`、`skill_name`、`status`（queued/running/succeeded/failed）、`result`、`error`、时间列 | 公开 GitHub 仓库导入队列。发现结果只含候选名称 / 描述 / 路径；安装成功后现有技能表记录 `source_url/source_commit/source_path/source_cli_version`。临时仓库目录在 job 结束后删除，worker 重启把 running 标失败并清理。 |
 | `session_operations` | `project_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
 
 ### 运行、版本、事件
@@ -144,7 +145,7 @@ stateDiagram-v2
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **两种运行**（`runs.kind`）：`generate` 调模型生成；`restore` 把历史版本的 `source.zip` 重放回工作区并重新发布，不调模型。两者共用同一套状态机与队列，由 `runs_one_active_per_project` 保证一个项目同一时刻只有一条——所以 restore 与生成天然互斥。restore 的 `provider / model / credential_id` 为空，`cost_usd` 与 token 恒为 0。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
-- **超时**：worker 本地定时器到点发 `abort`；预算超限同样 `abort` 后落 `failed/budget_exceeded`。三道闸任一触发即停：费用 `costUsd > RUN_MAX_COST_USD`、总 token（输入+输出+缓存读+缓存写）`> RUN_MAX_TOKENS`、轮次 `> RUN_MAX_TURNS`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token 与轮次闸是必需的。错误信息会写明是哪一道闸。
+- **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有 DB 行的 `previews/<pid>/<vid>/`、`storage/versions/<pid>/<vid>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
 抢任务 SQL（`apps/worker/src/claim.ts`）：
@@ -209,6 +210,8 @@ data/
 
 **手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载项目当前会话与临时凭据；pi 参数与生成一致（同样带 `--skill /workspace/platform-skills --skill /workspace/skills`，`skills/` 与 `platform-skills/` 都在每次会话操作前重新同步）。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `projects.agent_session_id`；旧 JSONL 保留，页面与版本不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
 
+**仓库技能导入**（`skill-import.ts` + runner `resources/skill-import.mjs`）：API 只接受公开 GitHub URL 或 `owner/repo`，拒绝本地路径、SSH、userinfo 与查询参数。worker 在 `skillImport` 用途的一次性加固容器里运行固定 `skills@1.12.2` 的 `resolveSource` / `installSkills`（universal copy、拒绝符号链接与重名目录、关闭遥测），运行时不 npx。发现返回候选；安装后读取临时目录并调用与上传完全相同的 `apps/api/src/lib/skill-validation.ts`（Fastify 无关的纯校验）→ 事务写现有技能与附带文件表 → 记录来源 → 删除容器与临时目录。CLI 只下载，不执行仓库脚本。 |
+
 ## 预览鉴权与分享访问
 
 预览由 Caddy 直接服务 `/srv/previews`，api 不代理文件流。2026-12-22 起 `/p/<pid>/<vid>/` 不再公开：Caddy 对每个静态请求发 `forward_auth` 子请求到 `GET /api/preview/auth`，通过后才 `file_server`。
@@ -246,6 +249,9 @@ data/
 | `GET /api/projects/:id/runs`、`GET /api/runs/:runId`、`POST /api/runs/:runId/cancel` | 已实现 | 列表按项目返回最近 50 条，附 `compacted`（未中止的压缩事件）与 `userName`；行上带 `kind` / `restoreFromVersionId` / `materialIds`，前端据此隐藏 restore 的「重试」并把 generate 的 prompt + 材料回填创作区。`queued` 直接取消；`preparing`/`running` 写 `cancel_requested_at`；`publishing` 阶段 worker 已停止轮询取消标记 → 409 `run_publishing`（前端会显示该提示） |
 | `GET/POST /api/projects/:id/prompt-templates`、`PATCH/DELETE .../:templateId` | 已实现 | 项目共享模板；viewer 可读取使用，editor+ 且未归档可增删改。名称每项目唯一、最多 50 个、prompt 最长 4000 字。内置生成向导不下发模型，只在浏览器组成提示词 |
 | `GET/POST /api/projects/:id/skills`、`GET/PATCH/DELETE .../skills/:skillId` | 已实现 | 项目自定义技能。`GET` 列表任意项目成员可见（返回 `id/name/description/uploadedBy/createdAt/updatedAt/fileCount`，`fileCount` 为技能目录总文件数（含 SKILL.md），不回传 `content`）；`GET` 单条详情（任意项目成员）额外返回完整 `content` 与附带文件清单 `files: [{ path, sizeBytes }]`（不含 `SKILL.md` 与文件内容）；`POST` multipart 三种入口：字段 `file` 单个 `.md`（SKILL.md）或 `.zip`（技能包），或字段 `files` 多文件 + 字段 `paths`（JSON 字符串数组，顺序对应，浏览器选择文件夹上传）。统一管线：`@phalanx/shared/skills` 的 `normalizeSkillBundle` 规范化路径（可剥离唯一一层顶层目录、忽略 `.DS_Store` / `__MACOSX` 等垃圾文件）、拒绝 `..` / 绝对路径 / 隐藏文件 / 符号链接 / 嵌套 `SKILL.md` / 可执行与压缩包扩展名 / 重复文件 / 缺失根 `SKILL.md`（400 `invalid_skill` 或 `unsupported_file_type`）；限制：每技能 ≤ 50 个文件（含 SKILL.md，400 `too_many_skill_files`）、整包 ≤ 5MB（413 `skill_too_large`）、单个附带文件 ≤ 2MB（413 `skill_file_too_large`）、SKILL.md ≤ 64KB、zip 压缩包 ≤ 6MB、空文件 400 `empty_file`；附带文本文件（严格 UTF-8）也过 `dlpScan` high（400 `skill_contains_secret`，文案带文件路径）；SKILL.md frontmatter（`name`/`description`/正文）由 `parseSkillManifest` 校验，无内置保留名，高危密钥 → 400 `skill_contains_secret`，同名 → 409 `skill_name_exists`，每项目最多 10 个（409 `too_many_skills`）。`SKILL.md` 存 `project_skills.content`，其余文件按相对路径与原始字节存 `project_skill_files`（同一事务）；`PATCH` body `{ content }` 在线编辑 SKILL.md 全文（可改 `name` / `description`，过与上传相同的校验与重名检查，响应含 `fileCount` 不回传 `content`，附带文件保持不变）；`DELETE` 级联删除附带文件；`POST`/`PATCH`/`DELETE` 需 editor+ 且未归档（归档 409 `project_archived`），技能不存在 → 404 `skill_not_found` |
+| `POST /api/skills/imports/discover` | 已实现 | 异步解析公开仓库。body `{ scope, projectId?, sourceUrl }`；平台仅 admin，项目 editor+ 且未归档。返回 202 与 queued 任务，同一用户最多 3 个活跃导入 |
+| `POST /api/skills/imports` | 已实现 | 异步安装选中技能，额外 body `{ skillName }`；下载后经统一校验写库并返回来源元数据 |
+| `GET /api/skills/imports/:id` | 已实现 | 轮询任务状态 / 候选 / 结果。平台任务登录可读，项目任务按项目可见权限；前端每 1.5s 轮询活跃任务 |
 | `GET /api/platform/skills`、`GET /api/platform/skills/:skillId` | 已实现 | 平台级自定义技能只读接口，任意登录用户可见：列表返回 `id/name/description/uploadedBy/createdAt/updatedAt/fileCount`（不回传 `content`）；详情额外返回完整 `content` 与附带文件清单 `files: [{ path, sizeBytes }]`（不含 `SKILL.md` 与文件内容），不存在 → 404 `skill_not_found` |
 | `POST /api/platform/skills`、`PATCH/DELETE /api/platform/skills/:skillId` | 已实现 | 仅管理员（未登录 401，非管理员 403 `forbidden`）。上传入口（`file` .md/.zip 或 `files` + `paths` 文件夹）、规范化、安全校验、大小/数量限制、DLP 与错误码与项目技能共用同一套管线（`lib/skill-upload.ts`）；平台技能累计最多 20 个（409 `too_many_skills`）。`PATCH` body `{ content }` 只改 SKILL.md 字段并保留附带文件；`DELETE` 级联删除附带文件；同名 409 `skill_name_exists`，不存在 404 `skill_not_found` |
 | `GET /api/projects/:id/session` | 已实现 | 项目成员可见：当前 `session_stats`、统计更新时间与最近 10 次 compact / reset 操作；不含对话或摘要原文 |
@@ -265,8 +271,8 @@ data/
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
 | `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
-| `GET /api/settings/platform` | 已实现 | 任意登录用户可读 `{ concurrency, min, max }`（排队提示要显示并发数）。行不存在时返回 `.env` 的 `WORKER_CONCURRENCY` |
-| `PATCH /api/admin/settings` | 已实现 | 仅管理员。body `{ concurrency }`（1~8，越界 400）；单行 upsert 进 `platform_settings`，**worker 下一个调度 tick 生效，无需重启**；调低不中断在跑的任务，只是不再接新任务 |
+| `GET /api/settings/platform` | 已实现 | 任意登录用户可读并发、超时 / Token 开关与阈值及并发范围；限制默认关闭 |
+| `PATCH /api/admin/settings` | 已实现 | 仅管理员；支持部分更新 `concurrency`、`runTimeoutEnabled` / `runTimeoutSec`、`runMaxTokensEnabled` / `runMaxTokens`，未提供字段保留。开关默认 false，只影响新任务 |
 | `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率、Token、费用、平均耗时）、`byUser`、`byDay`。**手动 compact 的 token / 费用合并进总量、成员与日期统计，但不计生成次数 / 成功率** |
 | `GET /api/admin/resources` | 已实现 | 仅管理员。实时返回服务器资源：CPU 使用率（两次采样差值，含核数与 1 / 5 / 15 分钟负载）、内存（已用 / 可用 / 交换）、`DATA_DIR` 所在磁盘分区（已用 / 可用）与运行时间。指标取自 api 容器内看到的宿主机内核视图（`/proc/meminfo`、`os.cpus()`、`os.loadavg()`、`os.uptime()`、`statfs`；macOS 本地开发回退 `os.totalmem/freemem`），容器共享内核、不受 api 自身内存限额影响；`Cache-Control: private, no-store`，不落库。管理页「服务器资源」Tab 每 5 秒轮询 |
 

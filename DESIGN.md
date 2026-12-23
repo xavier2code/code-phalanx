@@ -12,7 +12,7 @@ colors:
   brand:
     primary: var(--primary)                  # light oklch(0.52 0.19 262) / dark oklch(0.72 0.16 262)
     primary-foreground: var(--primary-foreground)
-    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝；登录 / 注册全屏底色，系统暗色背景与卡片与之同源
+    ink: var(--brand-ink)                    # oklch(0.194 0.055 283)，恒定深靛蓝；登录 / 注册全屏底色与系统暗色背景同源
     secondary: var(--secondary)
     secondary-foreground: var(--secondary-foreground)
     accent: var(--accent)
@@ -176,7 +176,7 @@ components:
 
 Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材料、提示词、技能与连续会话，共同构建和迭代应用、内部工具与交互原型。界面需要让每位协作者都能看懂项目进展、Agent 正在做什么、失败原因与下一步操作。
 
-设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻，暗色氛围延续到系统内，但不把背景图、浮尘或大面积光斑搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、暖白底、柔和浮雕，通过顶栏 `ThemeToggle` 切换。
+设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻：靛蓝方阵背景、左品牌与单句主标语、右表单的分栏与右侧暗色卡片（沿用系统暗色 token）；系统内不把背景图或大面积光纹搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、暖白底、柔和浮雕，通过顶栏 `ThemeToggle` 切换。
 
 **Key Characteristics:**
 
@@ -194,7 +194,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - `--primary` 靛蓝（hue 262）：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图；暗色下提亮，浅色下沉稳。
 - `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（暗色下为略亮的靛紫灰）。
-- 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏暗色背景（恒定 `--brand-ink` 叠 `assets/auth-hero.jpg` + 品牌光斑）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
+- 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏品牌背景（恒定 `--brand-ink` 叠 `assets/auth-bg.jpg` 靛蓝方阵光纹，已压暗一档避免比工作区更艳）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
 
 ### Surface
 
@@ -283,7 +283,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
 - 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-lift) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用同一玻璃浮层 + `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
-- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、浮尘、卡片聚光与入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（浮尘透明、卡片不模糊）。
+- 登录 / 注册页的入场与氛围动效（背景漂移、指针视差、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
   - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
   - `MarchDecor`（原生 48×12、`h-3`、`image-rendering: pixelated`）只用于「进行中」指示：`RunStream` 活跃状态行、顶栏 `ActiveRunsIndicator`（替代旋转 `Loader2`）与登录 / 注册页底部；不要放到标题、按钮文字旁或静态卡片里。
@@ -299,7 +299,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
   - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
-  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页顶栏直接使用 `BrandMark`）。
+  - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页品牌锁存复用顶栏 `BrandBadge`，深浅色统一走 `--primary` 底色）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
 - 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
 - 装饰性与状态图标一律 `aria-hidden="true"`；纯图标按钮必须保留 `aria-label`。
@@ -325,8 +325,9 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
-- 平台并发设置在管理二级导航的独立 `/admin/settings` 页面，以 `Card max-w-2xl` 展示；不再占用一级菜单，也不放进用量统计。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
+- 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
 - 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
@@ -345,6 +346,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
+- 工作台中间栏使用 `grid-rows-[minmax(0,1fr)_auto]`：上方运行 / 技能内容在 minmax(0,1fr) 内滚动，下方 Composer 永远占第二行；Composer 展开材料时最多占中间栏 70% 并内部滚动，不得被上方内容顶出视口。三个 Resizable Panel 都必须 `min-h-0 overflow-hidden`。
 - 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
 - 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`，`max-h-[90vh] overflow-y-auto`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；有附带文件时在下方展示 `rounded-lg border` 清单（标题「附带文件（N 个，随技能目录提供给模型；当前仅支持上传与查看清单）」，`aria-label="技能附带文件"`，每行 `font-mono` 路径 + 右对齐 `tabular-nums` 大小，`max-h-32` 可滚动）；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。
 - 分享弹窗用 `ShareDialog`：创建区为版本 / 有效期双列 Select 与可选 4~8 位数字密码；创建成功在 `bg-primary/5` 卡片里展示二维码、只读链接与复制主按钮。分享记录每张卡显示版本、状态 Badge、是否有密码、总访问数、到期 / 最近访问；「二维码」「按天统计」折叠展开，撤销走 `AlertDialog`。链接用 `font-mono text-xs` 只读 `Input`，获得焦点全选，不能只显示一次。
@@ -371,17 +373,18 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - **浅色是同源备选**：与暗色共用靛蓝色相、圆角、镂空/浮雕规则；所有新增页面与组件必须同时在暗色（默认）与浅色下检查，不得只做一套。
 - 顶栏玻璃、浮层玻璃、`.app-shell` 顶部氛围光都通过 CSS 变量随主题切换，不在组件里写死 `dark:` 颜色（只有不透明度/玻璃浓度这类微调用 `dark:` 前缀）。
 - 切换入口是顶栏 `ThemeToggle`（内部调用 `runThemeTransition` 加 `.theme-transition` 过渡），页面不要自建切换按钮。
+- 登录 / 注册卡片沿用暗色 token（`bg-card` / `--primary` / `--primary-foreground`），不设浅色作用域；品牌标识复用顶栏 `BrandBadge`，不另造一套头像色。
 - `Toaster` 跟随 `resolvedTheme`（`light` / `dark`），不写死主题。
 
 ### Auth Pages
 
-- 登录 / 注册统一走 `AuthShell`：全屏电影感背景（恒定暗色，不随明暗主题切换），是系统暗色材质的源头。根节点挂 `.dark scheme-dark`，内部一律走暗色 token 与白色系文字（`text-white/xx`），避免浅色主题下玻璃卡片与输入框失真。
-- 背景：`assets/auth-hero.jpg`（深色工作室氛围图）`bg-cover bg-center` 铺满，叠 `brand-ink` 上下渐变遮罩 + `.auth-vignette` 径向暗角 + 两团品牌色 `.auth-glow` 氛围光 + `.auth-dust` 浮尘粒子；背景 38s 缓慢漂移（`.auth-backdrop-drift`）并随指针做 ±14px 视差（`--auth-px/--auth-py`，reduced-motion 或触屏不启用）。
-- 顶栏：左侧 `BrandMark` + 白色「Code Phalanx」；无右侧标语、导航、主题切换。
-- 页面保持极简：不放三行标语、副标题、能力列表或任何营销说明文案，只有品牌、居中表单卡片与底部一行。
-- 表单卡片：`Card max-w-sm` 玻璃态覆盖（`bg-card/45` + `backdrop-blur-2xl` + `border-white/12` + 顶部高光线 + `shadow-(--shadow-lift)`），`CardHeader` 只保留单个标题（登录页「登录」，注册页「注册」），不要 `CardDescription`；外层 `.auth-rise-in` 入场、`.auth-card` 内指针聚光 `.auth-spotlight`（`--auth-mx/--auth-my`）；卡片入场动画不得带 `filter`（祖先的 filter 会截断 `backdrop-filter` 的采样背景）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`。登录页密码下方放 `Checkbox`「记住我」（默认勾选，`htmlFor` 关联 `Label`，`text-sm text-muted-foreground`），不额外加说明文案；注册页不放。
-- 底部：`MarchDecor` + 单行小字「仅限受邀成员」；整个页面的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
-- 矮屏收紧：`@media (min-width: 640px) and (max-height: 840px)` 下收紧 `.auth-main` / `.auth-footer` 间距，保证 1280×800 登录表单完整落在首屏。
+- 登录 / 注册统一走 `AuthShell`：全屏品牌时刻（恒定靛蓝背景，不随明暗主题切换），根节点挂 `.dark scheme-dark`，页面级文字用白色系（`text-white/xx`）；表单卡片直接沿用暗色 token（`bg-card`、暗色 `--primary` 与 `--primary-foreground`），不再设浅色作用域，保证与系统默认主题一致。
+- 背景：`assets/auth-bg.jpg`（靛蓝方阵与电路光纹，品牌标意象）`bg-cover bg-center` 铺满，叠 `brand-ink` 遮罩压暗左上品牌角、顶部、中段与底部，背景亮度与饱和度比纯图略收（`brightness(0.92) saturate(0.94)`）；背景 38s 缓慢漂移（`.auth-backdrop-drift`）并随指针做 ±14px 视差（`--auth-px/--auth-py`，reduced-motion 或触屏不启用）。不再叠加浮尘、光斑、暗角或卡片聚光。
+- 桌面分栏：`lg` 以上 `lg:grid-cols-[1.08fr_1fr]`；左栏品牌区（`p-12`）左上复用顶栏 `BrandBadge` + 白色「Code Phalanx」，无右侧导航、主题切换；左栏垂直居中左对齐主标语「把 Agent 编入团队」，拆成「把 Agent / 编入团队」两行大字（`text-5xl xl:text-6xl`、`font-semibold`、`tracking-tight`），仅 `Agent` 用 `--primary` 提亮，其余白色；右栏垂直居中表单卡片。窄屏隐藏左栏，把同一品牌锁存放在卡片上方，并在品牌下方以紧凑一行（`text-sm text-white/70`）显示同句标语。
+- 页面保持极简：只有一句主标语，不放副标题、能力列表或多行营销说明文案；只有品牌、单句标语、居中表单卡片与底部一行。
+- 表单卡片：暗色玻璃卡片（`Card max-w-sm` + `bg-card/85` + `border border-white/10` + 顶部高光线 + `backdrop-blur-xl` + `shadow-(--shadow-lift)`），`CardHeader` 只保留单个标题（登录页「登录」，注册页「注册」），不要 `CardDescription`；外层 `.auth-rise-in` 入场且不带 `filter`（祖先 filter 会截断卡片 `backdrop-filter` 采样）。字段 `space-y-1.5` + 裸 `Input`（暗色 token 生效，无图标前缀）；主按钮 `size="lg"` + `rolling`，按钮、链接、勾选框与错误文案全部走暗色 token（与工作区一致）。登录页密码下方放 `Checkbox`「记住我」（默认勾选，`htmlFor` 关联 `Label`，`text-sm text-muted-foreground`），不额外加说明文案；注册页不放。
+- 底部：`MarchDecor` + 单行小字「仅限受邀成员」（`text-xs text-white/70`）；桌面端放在左栏左下角与品牌锁存上下呼应，窄屏放在卡片下方居中。整个页面的入场与氛围动效只做展示，不得延迟表单交互，reduced-motion 下停在终态。
+- 矮屏收紧：`@media (min-width: 640px) and (max-height: 760px)` 下收紧 `.auth-main` 的上下内边距，保证 1280×720 下注册表单完整落在首屏。
 
 ## Do's and Don'ts
 
@@ -398,7 +401,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ### Don't
 
 - 新增平行色板或自造 hex、`text-slate-*`、`bg-white`、`text-gray-*` 等不映射主题的类；语义色不要写死 Tailwind 调色板（如 `text-amber-600`：警告文字 / 图标用 `text-warning-strong`，warning Badge 用 `bg-warning text-warning-foreground`）。
-- 把登录页的背景图、浮尘、大光斑搬进工作区；工作区氛围光只允许 `.app-shell` 顶部极淡的径向光。
+- 把登录页的品牌背景图与大面积光纹搬进工作区；工作区氛围光只允许 `.app-shell` 顶部极淡的径向光。
 - 给 `Card` 加 border 或自写 shadow；默认给静态卡片挂 hover 浮动；给普通卡片加 `backdrop-filter`。
 - 同一状态在不同页面用不同 Badge variant。
 - 用 `window.confirm` / `window.alert`；破坏性操作必须 `AlertDialog`。

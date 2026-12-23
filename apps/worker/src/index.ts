@@ -4,40 +4,48 @@ import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
 import { executeSessionOperation } from "./session";
+import { claimNextSkillImport, executeSkillImport } from "./skill-import";
+import { readWorkerRuntimeSettings, type WorkerRuntimeSettings } from "./platform-settings";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let running = 0;
 let stopping = false;
 let concurrency = env.WORKER_CONCURRENCY;
+let runtimeSettings: WorkerRuntimeSettings = {
+  concurrency: env.WORKER_CONCURRENCY,
+  runTimeoutEnabled: false,
+  runTimeoutSec: env.RUN_TIMEOUT_SEC,
+  runMaxTokensEnabled: false,
+  runMaxTokens: env.RUN_MAX_TOKENS,
+};
 let concurrencyCheckedAt = 0;
 
 /**
  * 管理员在管理页改并发（platform_settings）后无需重启 worker：
  * 这里最多每 2s 读一次 DB，读失败就沿用上一次的值（设置表不可用不该停掉调度）。
  */
-async function currentConcurrency(): Promise<number> {
-  if (Date.now() - concurrencyCheckedAt < 2000) return concurrency;
+async function currentRuntimeSettings(): Promise<WorkerRuntimeSettings> {
+  if (Date.now() - concurrencyCheckedAt < 2000) return runtimeSettings;
   concurrencyCheckedAt = Date.now();
   try {
-    const { rows } = await pool.query<{ concurrency: number }>(
-      "SELECT concurrency FROM platform_settings WHERE id = 1",
-    );
-    const next = rows[0]?.concurrency;
-    if (typeof next === "number" && next >= 1) {
-      if (next !== concurrency) console.log(`[worker] concurrency ${concurrency} → ${next}`);
-      concurrency = next;
+    const next = await readWorkerRuntimeSettings();
+    if (next) {
+      runtimeSettings = next;
+      if (next.concurrency !== concurrency) console.log(`[worker] concurrency ${concurrency} → ${next.concurrency}`);
+      concurrency = next.concurrency;
     }
   } catch (err) {
-    console.warn("[worker] read concurrency failed, keeping", concurrency, (err as Error).message);
+    console.warn("[worker] read platform settings failed, keeping previous values", (err as Error).message);
   }
-  return concurrency;
+  return runtimeSettings;
 }
 
 async function tick(): Promise<boolean> {
   if (await convertOnePendingMaterial()) return true;
 
-  if (running < (await currentConcurrency())) {
+  const settings = await currentRuntimeSettings();
+  if (running < settings.concurrency) {
     const operation = await claimNextSessionOperation();
     if (operation) {
       running += 1;
@@ -53,8 +61,19 @@ async function tick(): Promise<boolean> {
     if (run) {
       running += 1;
       console.log(`[worker] claimed run ${run.id} (project ${run.projectId})`);
-      void executeRun(run)
+      void executeRun(run, settings)
         .catch((err) => console.error(`[worker] executeRun ${run.id} crashed:`, err))
+        .finally(() => {
+          running -= 1;
+        });
+      return true;
+    }
+    const skillImport = await claimNextSkillImport();
+    if (skillImport) {
+      running += 1;
+      console.log(`[worker] claimed skill ${skillImport.kind} ${skillImport.id}`);
+      void executeSkillImport(skillImport)
+        .catch((err) => console.error(`[worker] skill import ${skillImport.id} crashed:`, err))
         .finally(() => {
           running -= 1;
         });
@@ -84,7 +103,7 @@ async function main(): Promise<void> {
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
-      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleMaterials=${cleaned.staleMaterials}` +
+      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );

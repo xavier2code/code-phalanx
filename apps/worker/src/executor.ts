@@ -11,6 +11,8 @@ import { RunSessionTracker } from "./run-session";
 import { PiRpc } from "./rpc";
 import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
 import { captureSessionStats } from "./session";
+import type { WorkerRuntimeSettings } from "./platform-settings";
+import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
@@ -176,7 +178,7 @@ async function executeRestore(run: RunRow): Promise<void> {
   }
 }
 
-export async function executeRun(run: RunRow): Promise<void> {
+export async function executeRun(run: RunRow, settings: WorkerRuntimeSettings): Promise<void> {
   if (run.kind === "restore") return executeRestore(run);
   // generate 运行由 API 写入，provider / model 必然非空；这里只是把类型收窄给下面的 piArgs / writeAgentDir
   const genRun: GenerateRunRow | null =
@@ -191,10 +193,10 @@ export async function executeRun(run: RunRow): Promise<void> {
     await recorder.append("status", { status: "failed" });
     return;
   }
-  await executeGenerate(genRun);
+  await executeGenerate(genRun, settings);
 }
 
-async function executeGenerate(run: GenerateRunRow): Promise<void> {
+async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSettings): Promise<void> {
   const recorder = new RunRecorder(pool, run.id);
   await recorder.init();
   const containerName = `phalanx-run-${run.id}`;
@@ -312,12 +314,15 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       void rpc.abort().catch(() => {});
     };
 
-    timeoutTimer = setTimeout(() => {
-      if (!abortReason) {
-        abortReason = "timeout";
-        requestAbort();
-      }
-    }, env.RUN_TIMEOUT_SEC * 1000);
+    const timeoutMs = configuredTimeoutMs(settings);
+    if (timeoutMs !== null) {
+      timeoutTimer = setTimeout(() => {
+        if (!abortReason) {
+          abortReason = "timeout";
+          requestAbort();
+        }
+      }, timeoutMs);
+    }
 
     cancelTimer = setInterval(() => {
       void pool
@@ -338,10 +343,12 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
     const budgetExceeded = (): string | null => {
       const u = normalizer.usage;
       const totalTokens = u.inputTokens + u.outputTokens + u.cacheReadTokens + u.cacheWriteTokens;
-      if (u.costUsd > env.RUN_MAX_COST_USD) return `单次运行费用超过 $${env.RUN_MAX_COST_USD} 上限`;
-      if (totalTokens > env.RUN_MAX_TOKENS) return `单次运行 token 消耗超过 ${env.RUN_MAX_TOKENS} 上限`;
-      if (u.turnCount > env.RUN_MAX_TURNS) return `单次运行轮次超过 ${env.RUN_MAX_TURNS} 上限`;
-      return null;
+      return budgetExceededDetail(
+        { costUsd: u.costUsd, totalTokens, turnCount: u.turnCount },
+        settings,
+        env.RUN_MAX_COST_USD,
+        env.RUN_MAX_TURNS,
+      );
     };
     budgetTimer = setInterval(() => {
       if (abortReason) return;
@@ -377,7 +384,7 @@ async function executeGenerate(run: GenerateRunRow): Promise<void> {
       if (abortReason === "timeout") {
         await finalizeRun(run.id, "timed_out", {
           errorCode: "timeout",
-          errorMessage: `运行超过 ${env.RUN_TIMEOUT_SEC} 秒上限`,
+          errorMessage: `运行超过 ${settings.runTimeoutSec} 秒上限`,
         });
         await recorder.append("status", { status: "timed_out" });
         return true;

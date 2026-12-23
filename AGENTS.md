@@ -37,7 +37,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 4. **RPC 分帧只按 `\n`**，不要用 `readline`（它把 U+2028/U+2029 也当行边界）。命令带 `id`，按 `id` 关联响应；`prompt` 的 response 只代表受理。
 5. **守卫扩展（`runner/resources/extensions/phalanx-guard.ts`）在容器里由 pi 的 jiti 运行时编译**，不在 `tsc` 范围内。只能 import `@earendil-works/pi-coding-agent`（类型）、`@earendil-works/pi-ai`、Node 内置模块和 `/opt/pi-resources` 下的同级文件（import 要带 `.ts` 后缀）；没有 `node_modules`。它只做纵深防御，不假设自己是安全边界（出站白名单仍是 TODO）。拦截与脱敏必须 `pi.appendEntry("phalanx.audit", …)` 留痕；无 UI 时一律 fail closed。
 6. **解密后的模型 Key 只存在于 `.pi-run/agent/`**。它必须在本轮 `finally` 删除、worker 启动时兜底清理；守卫拦截对该目录的一切读写；不要把它写进日志、事件、审计条目或错误信息。
-7. **自定义端点的 `cost` 为 0**，费用熔断对它无效。预算必须有 token 与轮次两道独立于单价的闸（`RUN_MAX_TOKENS` / `RUN_MAX_TURNS`）。
+7. **自定义端点的 `cost` 为 0**，费用熔断对它无效。轮次闸始终保留；Token 闸由管理员在平台设置开启，默认关闭，不能再用 env 假设它必然存在。
 8. **compose 启动顺序是契约**：postgres 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 依赖迁移先完成，不要改回 `depends_on: [postgres]`。
 9. **`.dockerignore` 必须排除 `data/` 与 `.env`**：api / worker 的 Dockerfile 都是 `COPY . .`，而 `data/` 是 Postgres 卷和用户上传。
 10. **脚本里调用 `docker compose exec` 必须带 `-T`**，否则它会吃掉脚本的 stdin（`bash -s` 的剩余内容会被吞掉，表现为脚本"中途静默结束"）。
@@ -45,18 +45,19 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 12. **构建走镜像源**：Dockerfile 都支持 `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_CONFIG_REGISTRY` build-arg，国内云服务器上用内网源；不传则官方源（apt 实测 6 分钟以上）。runner Dockerfile 已分层，不要把 apt / pip / npm 合并回一个 RUN。
 13. **基础镜像 `node:24-bookworm-slim` 自带 uid 1000 的 `node` 用户**，直接复用，不要 `useradd`。worker 的 `RUNNER_UID` 必须与之同步。
 14. **新错误码不加 CHECK**：`runs.error_code` 是自由文本，前端直接显示 `errorMessage`；新增错误码只需在 `executor.ts` 里带上可读的中文 `errorMessage`。
-15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi 容器允许出网"。
+15. **容器加固 flag 与 runner uid/gid 只在 `deploy/hardening.json` 改**。`sandbox.ts` / `convert.ts` 经 `hardening.ts` 读它，`smoke_runner.py` 也读它；不要在任何一侧再硬编码。`test:unit` 守着两侧拼装结果逐字节一致，以及"只有 pi / skillImport 容器允许出网"。
 16. **DLP 规则只在 `runner/resources/extensions/dlp-rules.ts` 改**（纯 RegExp，不 import 任何 Node/浏览器 API）。守卫（写入拦截 / 工具输出脱敏）、worker（markitdown 材料脱敏后落盘，命中存 `materials.dlp_hits`）、api（提示词含高危密钥 → 400）三处共用这一份；worker / api 通过相对路径 import 它。`test:unit` 里的 `dlp.test.ts` 守住语义。
 17. **产物是"先写盘、后写库"**（发布 / 转换 / 上传都是）。中途崩溃会留下没有 DB 行的孤儿文件，只在 worker **启动时**盘点删除（`housekeeping.ts`，纯函数 `planOrphanArtifacts` 有单测）。`storage/uploads/` 是 api 写的，正可能有上传在落盘，必须保留 10 分钟宽限期；不要把它改成运行时的周期清理——会和正在进行的发布竞争。纯函数模块不要顶层 import `./db` / `./paths`（加载时就解析 `process.env`，单测会炸）。
 18. **发布门禁在 `site-gate.ts`，构建/门禁失败必须走回灌而不是直接发布**。`evaluateSiteFiles` 是纯函数（有单测）；`publishVersion` 独立 build 后调用 `assertSiteGate`。executor 对 `build_failed` / `gate_failed` 用 **`prompt`** 回灌同一会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），最多两轮修复（共 3 次尝试）；修复期间 run 状态回到 `running`，超时/预算/取消计时器全程有效。不要为了提高成功率而放宽门禁或跳过回灌后的独立构建。
 19. **生成站点的设计语言放在 `runner/resources/design-language.md`，不要写进本文件**。本文件约束平台开发；`APPEND_SYSTEM.md` 负责把目录、交付验收与设计语言注入生成过程。改设计语言或 `APPEND_SYSTEM.md` 后必须重建 runner 镜像并重跑冒烟。
 20. **模型 Key 是每人各自的 BYOK，这是有意的产品决策，不要改成共享 Key**。`provider_credentials` 严格按 `user_id` 隔离（`routes/credentials.ts` 每一处查询都带 `userId`），管理员也不能替成员配置或代管 Key。理由：每个人用自己的 API Key，模型的**用量与并发能力由各自的账号额度承担**——共用一个 Key 会互相挤占并发、撞供应商限流，费用与责任也说不清。任何「组织级 Key 池」「管理员给成员分配 Key」「平台内置公共 Key」的改动都要先和用户确认，不要当作待办顺手做掉。
 21. **「从历史版本继续」必须走 worker 队列并复用 `publishVersion`，不要在 API 里直接改工作区**。`runs.kind = 'restore'` 的运行不绑凭据、不调模型，但仍经 `claimNextRun` 抢占（与生成互斥靠 `runs_one_active_per_project`）；`restore.ts` 先把现有 `site/` 原子 rename 到备份，任何一步失败都要把备份挪回去；发布后必须换新的 `projects.agent_session_id`（旧会话记忆里的代码与新工作区不一致）。不要绕过独立构建与门禁。
-22. **`WORKER_CONCURRENCY` 的真实值在 `platform_settings` 单行表，`.env` 只是初始默认**。worker 在 `index.ts` 的 `currentConcurrency()` 最多每 2s 读一次 DB，读失败沿用上次值；api 的 `readConcurrency()` 行不存在时回退 env。改并发数的入口只有管理页（`PATCH /api/admin/settings`），不要在别处再写这张表。
+22. **`WORKER_CONCURRENCY` 与生成限制的真实值在 `platform_settings`，`.env` 只是初始默认**。worker 在 `index.ts` 读取并缓存运行时设置，新 run 启动时快照；超时与 Token 开关默认 false，不能给它们再加一个隐式 env 强制闸。设置入口只有平台设置页（`PATCH /api/admin/settings`）。
 23. **平台登录 cookie 绝不能共享到预览域**。生成页面是不可信代码；better-auth cookie 不要配父域 Domain。平台预览走 `/api/.../preview` 签 5 分钟 grant，预览域 `/access` 直接由 API 响应并种独立的 `phalanx_preview` cookie；不要指望 forward_auth 把子请求的 Set-Cookie 转给浏览器。`/s/<token>` 同理种 `phalanx_share`。静态文件仍由 Caddy 直出，`/p/` 必须过 forward_auth，撤销/过期必须每次查库。访问统计只算版本根文档，不能把每个 JS/CSS 请求计成一次访问。
 24. **手动 compact / reset 只能经 `session_operations` 队列在 worker 里执行**，API 不能直接碰工作区或会话 JSONL。与 runs 的互斥按 `claim.ts`：操作等待所有活跃 run；run 只排除 running 操作，不能被 queued 操作卡死。不要在两侧都排除 queued，否则会死锁。统计与操作 result 不存摘要原文；reset 后必须用 `get_session_stats` 返回的新 ID 更新项目。
 25. **提示词向导是纯函数并放 `@phalanx/shared/prompt-wizard`**，前端预览和最终填入共用 `buildGuidedPrompt`，不要在组件里另拼一套。项目自定义模板走 `prompt_templates`，内置模板不写库；模板只是填入创作区，不得自动发起生成。
 26. **技能只走 `--skill` 整目录加载，不要把 SKILL.md 拷进 `.pi-run/agent/`**。通用生成与验收规则只在 `APPEND_SYSTEM.md`，不再内置 `build-site` skill；`build-site` 是允许上传的普通名称。平台与项目技能的 frontmatter / 多文件路径校验只在 `@phalanx/shared/skills`，上传复用同一管线；worker 每轮分别重建 `/workspace/platform-skills` 与 `/workspace/skills`。`executor.ts`、`session.ts` 的参数顺序固定为平台 → 项目，重名先加载者胜；目录必须在受保护的 `.pi-run/` 外且不在可写的 `site/` 内。探测技能时系统消息的 `sections.skills` 与 content 要一起看。
+27. **仓库技能导入只能经 `skill_imports` 队列在 worker 的一次性容器中执行**，不得在 API / 宿主机直接 npx。CLI 固定 `skills@1.12.2` 并用 programmatic API；第一版只接受公开 GitHub，禁止 SSH / 本地路径 / 凭据 URL。CLI 输出只是候选与临时文件，写库前必须调用 Fastify 无关的 `skill-validation.ts` 完整校验，保存 commit / source path / CLI 版本并清理临时目录。新增出网用途只能加 `skillImport`，不要给其他断网容器开口。
 
 ## 代码约定
 

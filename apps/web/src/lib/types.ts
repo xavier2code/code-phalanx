@@ -65,6 +65,10 @@ export interface ProjectSkill {
   /** frontmatter 里的 name（唯一，也是 /workspace/skills/<name>/ 的目录名） */
   name: string;
   description: string;
+  sourceUrl?: string | null;
+  sourceCommit?: string | null;
+  sourcePath?: string | null;
+  sourceCliVersion?: string | null;
   /** 技能目录文件总数（含根目录 SKILL.md） */
   fileCount: number;
   uploadedBy: string | null;
@@ -79,6 +83,32 @@ export interface ProjectSkillDetail extends ProjectSkill {
   files: ProjectSkillFile[];
 }
 
+
+export interface SkillImportCandidate {
+  name: string;
+  description: string;
+  path: string;
+}
+
+export interface SkillImportJob {
+  id: string;
+  kind: "discover" | "install";
+  scope: "platform" | "project";
+  projectId: string | null;
+  sourceUrl: string;
+  skillName: string | null;
+  status: "queued" | "running" | "succeeded" | "failed";
+  result?: {
+    skills?: SkillImportCandidate[];
+    skillId?: string;
+    name?: string;
+    description?: string;
+    sourceCommit?: string | null;
+  } | null;
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
 
 export interface ProjectWithRole extends Project {
   /** 当前用户在该项目中的有效角色（GET /api/projects 附带） */

@@ -5,6 +5,7 @@ import { LIMITS } from "@phalanx/shared";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { SkillDialog } from "@/components/skill-dialog";
+import { SkillRepoImportDialog } from "@/components/skill-repo-import-dialog";
 import { SkillUploader } from "@/components/skill-uploader";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +21,7 @@ export default function PlatformSkills() {
   const qc = useQueryClient();
   const isAdmin = user.role === "admin";
   const [selected, setSelected] = useState<string | null>(null);
+  const [repoOpen, setRepoOpen] = useState(false);
   const custom = useQuery({
     queryKey: ["platform-skills"],
     queryFn: () => apiFetch<{ skills: ProjectSkill[] }>("/api/platform/skills"),
@@ -36,7 +38,7 @@ export default function PlatformSkills() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="技能" description="查看和配置平台技能，对所有项目生效；项目自己的技能在项目详情内管理。平台技能变更从下一次生成开始生效。" />
+      <PageHeader title="技能" description="查看和配置平台技能，对所有项目生效；项目自己的技能在项目详情内管理。平台技能变更从下一次生成开始生效。" actions={isAdmin ? <Button type="button" size="sm" variant="outline" onClick={() => setRepoOpen(true)}>从仓库安装</Button> : undefined} />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">加载顺序</CardTitle>
@@ -64,6 +66,7 @@ export default function PlatformSkills() {
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-xs text-muted-foreground">更新于 {new Date(skill.updatedAt).toLocaleString("zh-CN")}</p>
+                {skill.sourceUrl && <a href={skill.sourceUrl} target="_blank" rel="noreferrer" className="block truncate font-mono text-[11px] text-primary hover:underline" title={skill.sourceCommit ? `${skill.sourceUrl}@${skill.sourceCommit}` : skill.sourceUrl}>仓库安装{skill.sourceCommit ? ` · ${skill.sourceCommit.slice(0, 8)}` : ""}</a>}
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => setSelected(skill.id)}>{isAdmin ? "查看 / 编辑" : "查看"}</Button>
                   {isAdmin && (
@@ -79,6 +82,7 @@ export default function PlatformSkills() {
         </div>
       </section>
 
+      {repoOpen && <SkillRepoImportDialog scope="platform" onClose={() => setRepoOpen(false)} />}
       {selected && <SkillDialog projectId="platform" skillId={selected} endpoint={`/api/platform/skills/${selected}`} listQueryKey={["platform-skills"]} platform canEdit={isAdmin} archived={false} onClose={() => setSelected(null)} />}
     </div>
   );

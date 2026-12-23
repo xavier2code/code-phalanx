@@ -13,6 +13,7 @@ import { sessionRoutes } from "./session";
 import { signupRoutes } from "./register";
 import { runRoutes } from "./runs";
 import { skillRoutes } from "./skills";
+import { skillImportRoutes } from "./skill-imports";
 import { versionRoutes } from "./versions";
 
 export async function registerRoutes(app: FastifyInstance) {
@@ -27,6 +28,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(shareRoutes);
   await app.register(promptTemplateRoutes);
   await app.register(skillRoutes);
+  await app.register(skillImportRoutes);
   await app.register(platformSkillRoutes);
   await app.register(sessionRoutes);
   await app.register(artifactRoutes);

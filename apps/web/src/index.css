@@ -271,8 +271,8 @@
   }
 }
 
-/* ---- 登录 / 注册页：全屏电影感背景与入场动效 ----
-   仅 AuthShell 使用：背景缓慢漂移 + 指针视差、玻璃卡片聚光。
+/* ---- 登录 / 注册页：品牌背景漂移、指针视差与卡片入场 ----
+   仅 AuthShell 使用：背景缓慢漂移 + 指针视差，暗色卡片入场。
    base 样式即最终可见态，入场用 both 停在终态；reduced-motion 下全局规则把时长压为 0.01ms 后也可见。 */
 .auth-parallax {
   position: absolute;
@@ -283,61 +283,29 @@
 
 .auth-backdrop-drift {
   animation: auth-drift 38s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+  filter: brightness(0.92) saturate(0.94);
   will-change: transform;
 }
 
-.auth-vignette {
-  background: radial-gradient(
-    ellipse at 50% 42%,
-    transparent 28%,
-    color-mix(in oklab, var(--brand-ink) 92%, transparent) 100%
-  );
-}
-
-.auth-glow {
-  position: absolute;
-  border-radius: 9999px;
-  pointer-events: none;
-  background: radial-gradient(circle, color-mix(in oklab, var(--primary) 60%, transparent), transparent 68%);
-  filter: blur(80px);
-  mix-blend-mode: screen;
-  opacity: var(--auth-glow-min, 0.2);
-  animation: auth-glow var(--auth-glow-duration, 20s) ease-in-out infinite alternate;
-  will-change: transform, opacity;
-}
-.auth-glow-b {
-  --auth-glow-min: 0.14;
-  --auth-glow-max: 0.3;
-  --auth-glow-duration: 27s;
-  animation-direction: alternate-reverse;
+/* 品牌背景遮罩：压暗左上品牌角、顶部、中段与底部，让光纹与系统深靛蓝暗场同一档亮度 */
+.auth-overlay {
+  background:
+    radial-gradient(42rem 24rem at 0% 0%, color-mix(in oklab, var(--brand-ink) 92%, transparent), transparent 74%),
+    linear-gradient(
+      to bottom,
+      color-mix(in oklab, var(--brand-ink) 62%, transparent) 0%,
+      color-mix(in oklab, var(--brand-ink) 8%, transparent) 32%,
+      color-mix(in oklab, var(--brand-ink) 16%, transparent) 58%,
+      color-mix(in oklab, var(--brand-ink) 84%, transparent) 100%
+    );
 }
 
 .auth-appear {
   animation: auth-appear 0.9s var(--ease-editorial) var(--auth-delay, 0ms) both;
 }
 
-/* 玻璃卡片入场不带 filter：祖先的 filter 会截断卡片 backdrop-filter 的采样背景 */
 .auth-rise-in {
   animation: auth-rise-in 1s var(--ease-editorial) var(--auth-delay, 0ms) both;
-}
-
-.auth-spotlight {
-  background: radial-gradient(
-    340px circle at var(--auth-mx, 50%) var(--auth-my, 0%),
-    rgb(255 255 255 / 0.1),
-    transparent 65%
-  );
-  opacity: 0;
-  transition: opacity 500ms var(--ease-editorial);
-}
-.auth-card:hover .auth-spotlight {
-  opacity: 1;
-}
-
-.auth-dust {
-  opacity: 0;
-  animation: auth-dust var(--auth-dust-duration, 18s) linear var(--auth-dust-delay, 0s) infinite;
-  will-change: transform, opacity;
 }
 
 @keyframes auth-drift {
@@ -346,16 +314,6 @@
   }
   to {
     transform: scale(1.14) translate3d(1.2%, 0.8%, 0);
-  }
-}
-@keyframes auth-glow {
-  from {
-    opacity: var(--auth-glow-min, 0.2);
-    transform: translate3d(-5%, 4%, 0) scale(1);
-  }
-  to {
-    opacity: var(--auth-glow-max, 0.42);
-    transform: translate3d(5%, -4%, 0) scale(1.18);
   }
 }
 @keyframes auth-appear {
@@ -380,28 +338,11 @@
     transform: none;
   }
 }
-@keyframes auth-dust {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0) scale(0.7);
-  }
-  12%,
-  82% {
-    opacity: var(--auth-dust-opacity, 0.5);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--auth-dust-x, 16px), -38vh, 0) scale(1.2);
-  }
-}
 
-/* 矮屏（常见 1280×800 / 1440×800 笔记本）收紧间距，让登录表单完整落在首屏 */
-@media (min-width: 640px) and (max-height: 840px) {
+/* 矮屏（1280×720 等）收紧主区上下间距，保证注册表单完整落在首屏 */
+@media (min-width: 640px) and (max-height: 760px) {
   .auth-main {
-    padding-top: 0.5rem;
-    padding-bottom: 1rem;
-  }
-  .auth-footer {
+    padding-top: 1rem;
     padding-bottom: 1rem;
   }
 }
