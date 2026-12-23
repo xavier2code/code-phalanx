@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/empty-state";
 import type { Project, Version } from "@/lib/types";
 import { FilePreview } from "./file-preview";
+import { VersionFileTree } from "./version-file-tree";
 
 interface Props {
   project: Project;
@@ -64,18 +65,7 @@ export function PreviewPanel({ project, versions, treeVersions, selectedVersionI
               </Button>
             )}
           </div>
-          {versionFiles.length > 0 && (
-            <details className="max-h-56 shrink-0 overflow-y-auto border-b border-border/60 bg-background">
-              <summary className="sticky top-0 cursor-pointer bg-background px-3 py-2 text-xs font-medium hover:bg-muted/50">版本文件（{versionFiles.length}）</summary>
-              <div className="grid grid-cols-1 gap-0.5 px-2 pb-2">
-                {versionFiles.map((file) => (
-                  <button key={file.id} type="button" onClick={() => onSelectFile(file)} className="truncate rounded px-2 py-1 text-left font-mono text-[10px] text-muted-foreground hover:bg-muted hover:text-foreground" title={`${file.category}/${file.path}`}>
-                    {file.path}
-                  </button>
-                ))}
-              </div>
-            </details>
-          )}
+          <VersionFileTree files={versionFiles} selectedId={selectedFile ? (selectedFile as RunFile).id : null} onSelect={onSelectFile} />
           <div className="min-h-0 flex-1 bg-muted/30 p-2">
             <iframe
               key={version.id}
