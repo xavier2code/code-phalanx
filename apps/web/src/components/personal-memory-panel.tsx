@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { apiFetch, errorMessage } from "@/lib/api";
@@ -189,15 +190,15 @@ export function PersonalMemoryPanel() {
               <div className="flex flex-wrap items-center gap-3">
                 <div className="flex items-center gap-2">
                   <label htmlFor="memory-scope" className="text-xs text-muted-foreground">作用范围</label>
-                  <select
-                    id="memory-scope"
-                    value={draft.scope}
-                    onChange={(e) => setDraft({ ...draft, scope: e.target.value as Scope })}
-                    className="h-8 rounded-md border border-input bg-background px-2 text-xs"
-                  >
-                    <option value="private">仅自己</option>
-                    <option value="shared">所有项目</option>
-                  </select>
+                  <Select value={draft.scope} onValueChange={(value) => setDraft({ ...draft, scope: value as Scope })}>
+                    <SelectTrigger id="memory-scope" size="sm" className="h-8 text-xs">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="private">仅自己</SelectItem>
+                      <SelectItem value="shared">所有项目</SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
                 <span className="text-[11px] text-muted-foreground">
                   {draft.scope === "shared" ? "会用于你参与的所有项目，团队成员可能在运行记录中看到" : "只在你作为所有者的项目中使用"}

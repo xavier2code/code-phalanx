@@ -9,6 +9,7 @@ import { ReasonTip } from "@/components/reason-tip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -165,7 +166,7 @@ export function Composer({ project, materials, credentials, providers, active, p
           onChange={(event) => setPrompt(event.target.value)}
           placeholder="描述要构建的应用或工具…"
           aria-label="生成提示词"
-          className="no-scrollbar max-h-40 min-h-20 resize-none rounded-none border-0 px-3 py-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+          className="no-scrollbar max-h-40 min-h-20 resize-none rounded-none border-0 px-3 py-3 text-sm shadow-none focus-visible:border-0 focus-visible:shadow-none focus-visible:ring-0 dark:bg-transparent"
         />
 
         {credentials.length === 0 && (
@@ -195,20 +196,23 @@ export function Composer({ project, materials, credentials, providers, active, p
             {credentials.length > 0 && (
               <>
                 <label htmlFor="run-credential" className="sr-only">本次使用模型</label>
-                <select
-                  id="run-credential"
-                  value={credentialId}
-                  onChange={(event) => setCredentialId(event.target.value)}
-                  className="h-7 w-28 min-w-0 truncate rounded-full border-0 bg-muted px-2 text-[11px] text-muted-foreground outline-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 sm:w-44"
-                  aria-label="本次使用模型"
-                >
-                  {credentials.map((credential) => (
-                    <option key={credential.id} value={credential.id}>
-                      {providers.find((provider) => provider.id === credential.provider)?.name ?? credential.provider}
-                      {" · "}{credential.defaultModel ?? "选择模型"}{credential.isDefault ? " · 默认" : ""}
-                    </option>
-                  ))}
-                </select>
+                <Select value={credentialId} onValueChange={setCredentialId}>
+                  <SelectTrigger
+                    id="run-credential"
+                    aria-label="本次使用模型"
+                    className="h-7 w-28 min-w-0 gap-1.5 rounded-full border-0 bg-muted px-2.5 py-0 text-[11px] text-muted-foreground shadow-none hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40 data-[size=default]:h-7 dark:bg-muted dark:hover:bg-accent sm:w-44 [&_svg]:size-3.5"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {credentials.map((credential) => (
+                      <SelectItem key={credential.id} value={credential.id}>
+                        {providers.find((provider) => provider.id === credential.provider)?.name ?? credential.provider}
+                        {" · "}{credential.defaultModel ?? "选择模型"}{credential.isDefault ? " · 默认" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </>
             )}
             {archived ? (

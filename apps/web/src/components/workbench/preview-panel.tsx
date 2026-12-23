@@ -1,6 +1,7 @@
 import { type RunFile, type VersionTreeNode } from "@phalanx/shared";
 import { Download, ExternalLink, FileCode2, GitBranch, Loader2, PackageCheck, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { EmptyState } from "@/components/empty-state";
 import type { Project, Version } from "@/lib/types";
 import { FilePreview } from "./file-preview";
@@ -39,14 +40,18 @@ export function PreviewPanel({ project, versions, treeVersions, selectedVersionI
           {selectedFile && <Button type="button" variant="ghost" size="icon-xs" onClick={onCloseFile} aria-label="关闭文件预览"><X /></Button>}
         </div>
         {!selectedFile && versions.length > 0 && (
-          <select
-            aria-label="选择预览版本"
-            value={version?.id ?? ""}
-            onChange={(event) => onSelectVersion(event.target.value)}
-            className="mt-2 h-8 w-full rounded-md border border-input bg-background px-2 text-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/40"
-          >
-            {versions.map((item) => <option key={item.id} value={item.id}>v{item.versionNo}{item.id === project.currentVersionId ? "（当前）" : ""}</option>)}
-          </select>
+          <Select value={version?.id ?? ""} onValueChange={onSelectVersion}>
+            <SelectTrigger aria-label="选择预览版本" size="sm" className="mt-2 h-8 w-full text-xs">
+              <SelectValue placeholder="选择预览版本" />
+            </SelectTrigger>
+            <SelectContent>
+              {versions.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  v{item.versionNo}{item.id === project.currentVersionId ? "（当前）" : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         )}
       </header>
 
