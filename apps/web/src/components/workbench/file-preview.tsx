@@ -1,9 +1,11 @@
 import type { RunFile } from "@phalanx/shared";
 import { Download, FileQuestion, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, lazy, Suspense } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
 import { DiffView } from "./diff-view";
+
+const CodeBlock = lazy(() => import("./code-block").then((module) => ({ default: module.CodeBlock })));
 
 function fileUrl(file: RunFile, revision: string, download = false): string {
   return `/api/files/${file.id}?revision=${revision}${download ? "&download=1" : ""}`;
@@ -103,9 +105,15 @@ export function FilePreview({ file }: { file: RunFile }) {
           <div className="grid h-40 place-items-center text-center text-xs text-muted-foreground"><FileQuestion className="mx-auto mb-2 size-6" />此格式不支持内嵌预览，请下载查看。</div>
         ) : textual ? (
           file.previewKind === "markdown" || file.previewKind === "office" ? (
-            mode === "source" ? <pre className="whitespace-pre-wrap break-words font-mono text-[11px]">{text}</pre> : <div className="text-xs"><Markdown>{text}</Markdown></div>
+            mode === "source" ? (
+              <Suspense fallback={<pre className="min-h-full whitespace-pre font-mono text-[11px]">{text}</pre>}>
+                <CodeBlock code={text} filePath={file.path} />
+              </Suspense>
+            ) : <div className="text-xs"><Markdown>{text}</Markdown></div>
           ) : (
-            <pre className="min-h-full whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed"><code>{prettyJson}</code></pre>
+            <Suspense fallback={<pre className="min-h-full whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed"><code>{prettyJson}</code></pre>}>
+              <CodeBlock code={prettyJson} filePath={file.path} />
+            </Suspense>
           )
         ) : (
           <div className="grid h-40 place-items-center text-xs text-muted-foreground">文件不可用</div>

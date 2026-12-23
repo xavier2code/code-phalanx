@@ -325,6 +325,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。
+- 文件源码预览用 `CodeBlock` + `prism-react-renderer`：按后缀映射 Prism 内置语言（TS / TSX / JS / JSON / CSS / HTML / Markdown / Python / SQL / YAML 等），显示行号、保留缩进与空行、长行横向滚动；暗色 / 浅色跟随 next-themes。组件经 React.lazy 独立 chunk 加载；超过 200k 字符 / 5000 行或未识别格式回退普通等宽 pre。只读高亮不使用 HTML 注入，不改变下载、复制和 Diff 的原文。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
