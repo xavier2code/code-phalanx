@@ -167,7 +167,10 @@ components:
     usage: "材料上传区：点击 / 拖拽多选、逐个排队上传与进度、失败重试；归档项目只读"
   skill-uploader:
     component: SkillUploader
-    usage: "项目 / 平台技能上传区：点击 / 拖拽 SKILL.md（.md）或技能包（.zip），或上传保留目录结构的文件夹；客户端预校验路径 / 根 SKILL.md / 数量与大小，逐个排队与进度、失败重试；通过 endpoint / listQueryKey / scopeLabel 复用平台与项目两套入口"
+    usage: "项目 / 平台技能上传区：点击 / 拖拽 SKILL.md（.md）或技能包（.zip），文件选择框只按扩展名 .md/.zip 过滤；默认另有「选择技能文件夹」按钮上传保留目录结构的文件夹（allowFolder=false 时隐藏）；客户端预校验路径 / 根 SKILL.md / 数量与大小，逐个排队与进度、失败重试；通过 endpoint / listQueryKey / scopeLabel 复用平台与项目两套入口；flush 去掉顶部分隔线，供独立弹窗使用"
+  skill-upload-dialog:
+    component: SkillUploadDialog
+    usage: "技能上传弹窗：SkillUploader + Dialog 外壳（flush、allowFolder=false，只留一个上传区），由页面头部的「上传技能文件」图标按钮打开（平台技能页）；关闭即卸载，队列随之清空"
   skill-dialog:
     component: SkillDialog
     usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
@@ -308,7 +311,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 默认不用图标：只在必须靠图形区分的地方使用图标。带文字的按钮、顶栏导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀、拖拽上传提示等一律不配装饰图标。
 - 允许使用图标的情形：
-  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`；悬停 Tooltip 说明功能）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭、项目详情页头部操作（会话 / 分享 / 成员 / 项目技能 / 项目记忆 / 编辑 / 归档 / 恢复 / 更多）；
+  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`；悬停 Tooltip 说明功能）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭、项目详情页头部操作（会话 / 分享 / 成员 / 项目技能 / 项目记忆 / 编辑 / 归档 / 恢复 / 更多）、平台技能页头部（上传技能文件 `FileUp` / 从仓库安装 `FolderGit2`）；
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
   - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
@@ -341,7 +344,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 文件源码预览用 `CodeBlock` + `prism-react-renderer`：按后缀映射 Prism 内置语言（TS / TSX / JS / JSON / CSS / HTML / Markdown / Python / SQL / YAML 等），显示行号、保留缩进与空行、长行横向滚动；暗色 / 浅色跟随 next-themes。组件经 React.lazy 独立 chunk 加载；超过 200k 字符 / 5000 行或未识别格式回退普通等宽 pre。只读高亮不使用 HTML 注入，不改变下载、复制和 Diff 的原文。
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
-- 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
+- 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」，不再显示技能数量标题与「加载顺序」说明卡（优先级规则在 AGENTS.md 与项目技能弹窗文案里维护）；admin 在页面头部右侧有两个图标按钮（Tooltip：「上传技能文件」打开 `SkillUploadDialog`、「从仓库安装」打开 `SkillRepoImportDialog`），卡片支持查看 / 编辑 / 删除；member 右上角显示「只读」Badge。项目技能在项目详情内管理。
 - 个人中心新增 `PersonalMemoryPanel`：默认关闭，启用后可添加 / 编辑 / 删除；每条作用域为「仅自己 / 所有项目」，前者 secondary Badge、后者 warning Badge。新建 private 可直接保存；新建 shared 或 private → shared 必须先弹 `AlertDialog` 说明「其他成员可能在运行记录、摘要或成果里看到」，确认后才带 `confirmShared: true` 提交。已是 shared 的正文编辑不重复确认。关闭后编辑 / 新增禁用，但删除旧数据保留。
 - 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
