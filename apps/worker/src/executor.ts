@@ -15,6 +15,8 @@ import type { WorkerRuntimeSettings } from "./platform-settings";
 import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
+import { loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
+import { projectMemoryPrompt } from "./memory-prompt";
 import {
   fingerprintRunOutputs,
   fixOwnership,
@@ -238,7 +240,8 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     await syncInputs(run.projectId, mats);
     await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
     await syncPlatformSkills(run.projectId, await loadPlatformSkills());
-    await writeAgentDir(run, credential);
+    const projectMemory = await loadProjectMemoryState(run.projectId);
+    await writeAgentDir(run, credential, projectMemoryPrompt(projectMemory));
     if (run.baseVersionId && run.parentEntryId) await restoreVersionWorkspace(run);
     await fixOwnership(run.projectId);
     const beforeFingerprint = await fingerprintRunOutputs(run.projectId);
@@ -277,6 +280,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
       containerName,
       projectId: run.projectId,
       piArgs,
+      extraEnv: { PHALANX_PROJECT_MEMORY_ENABLED: projectMemory.enabled ? "1" : "0" },
     });
     const procChild = proc.child;
     child = procChild;
@@ -287,7 +291,9 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
 
     const rpc = new PiRpc(procChild.stdin, procChild.stdout);
     const normalizer = new PiEventNormalizer(recorder);
+    const memoryTracker = new ProjectMemoryToolTracker();
     rpc.onRecord((record) => {
+      void memoryTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] memory suggestion error:", err));
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
     const sessionTracker = new RunSessionTracker(run, rpc);

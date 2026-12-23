@@ -176,6 +176,7 @@ export async function syncPlatformSkills(projectId: string, skills: SkillForRun[
 export async function writeAgentDir(
   run: GenerateRunRow,
   credential: CredentialRow,
+  memoryPrompt = "",
 ): Promise<void> {
   const dir = agentDir(run.projectId);
   await rm(dir, { recursive: true, force: true });
@@ -231,10 +232,8 @@ export async function writeAgentDir(
     );
   }
 
-  await cp(
-    path.join(env.RUNNER_ASSETS_DIR, "resources", "APPEND_SYSTEM.md"),
-    path.join(dir, "APPEND_SYSTEM.md"),
-  );
+  const appendSystem = await readFile(path.join(env.RUNNER_ASSETS_DIR, "resources", "APPEND_SYSTEM.md"), "utf8");
+  await writeFile(path.join(dir, "APPEND_SYSTEM.md"), appendSystem + memoryPrompt);
 }
 
 export async function chownRecursive(target: string): Promise<void> {

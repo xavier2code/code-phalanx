@@ -72,6 +72,13 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
     { text: "历史对话摘要：已读取产品资料。", stopReason: "stop" },
     { text: "演示站已生成。", stopReason: "stop" },
   ],
+  memory: [
+    {
+      calls: [{ name: "suggest_project_memory", args: { content: "项目统一使用北京时间展示业务日期。", reason: "团队已确认的长期数据口径。" } }],
+      stopReason: "toolUse",
+    },
+    { text: "已提交建议记忆，等待成员确认。", stopReason: "stop" },
+  ],
   stream: [
     {
       thinking: "先读取产品资料，再决定页面结构。",

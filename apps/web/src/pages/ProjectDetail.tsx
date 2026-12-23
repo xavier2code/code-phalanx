@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ProjectTree, type ProviderPreset, type RunFile, type RunTreeNode, type VersionTreeNode } from "@phalanx/shared";
-import { Activity, Archive, ArchiveRestore, Loader2, MoreHorizontal, Pencil, Square } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { DropdownMenu } from "radix-ui";
@@ -18,12 +18,14 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Composer, type CreateRunInput, type ComposerPreset } from "@/components/workbench/composer";
 import { ProjectSkillsPanel } from "@/components/workbench/project-skills-panel";
+import { ProjectMemoryPanel } from "@/components/workbench/project-memory-panel";
 import { PreviewPanel } from "@/components/workbench/preview-panel";
 import { ResizableWorkbench, type WorkbenchPanel } from "@/components/workbench/resizable-workbench";
 import { VersionRunTree } from "@/components/workbench/version-run-tree";
@@ -243,6 +245,8 @@ export default function ProjectDetail() {
   const role = project.data.role;
   const canEdit = role === "owner" || role === "editor" || role === "admin";
   const canManage = role === "owner" || role === "admin";
+  const sessionPercent = p.sessionStats?.contextUsage?.percent;
+  const sessionLabel = sessionPercent != null ? `会话 · 上下文已用 ${sessionPercent.toFixed(0)}%` : "会话";
   const currentRun = selectedRun ? runForStream(selectedRun, runDetails?.run) : null;
   const applyPrompt = (prompt: string, materialIds?: string[]) => {
     setPromptPreset({ prompt, materialIds, nonce: Date.now() });
@@ -297,11 +301,11 @@ export default function ProjectDetail() {
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
             {details.isError && <p className="px-4 pb-4 text-xs text-muted-foreground">详细文件清单暂不可用：{errorMessage(details.error)}</p>}
-            <div className="p-4 pt-0"><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
+            <div className="space-y-3 p-4 pt-0"><ProjectMemoryPanel projectId={id} canEdit={canEdit} archived={archived} /><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
           </div>
         </section>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto"><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto"><ProjectMemoryPanel projectId={id} canEdit={canEdit} archived={archived} /><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
       )}
       <div className="max-h-[70%] min-h-0 overflow-y-auto overscroll-contain">
         <Composer
@@ -365,12 +369,42 @@ export default function ProjectDetail() {
         actions={
           <>
             <div className="hidden gap-2 xl:flex">
-              <Button type="button" variant="outline" size="sm" onClick={() => setSessionOpen(true)}>会话{p.sessionStats?.contextUsage?.percent != null ? ` ${p.sessionStats.contextUsage.percent.toFixed(0)}%` : ""}</Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setShareTarget({ versionId: selectedVersionId })}>分享</Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => setMembersOpen(true)}>成员</Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label={sessionLabel} onClick={() => setSessionOpen(true)}>
+                    <MessageSquare />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{sessionLabel}</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="分享" onClick={() => setShareTarget({ versionId: selectedVersionId })}>
+                    <Share2 />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>分享</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="成员" onClick={() => setMembersOpen(true)}>
+                    <Users />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>成员</TooltipContent>
+              </Tooltip>
             </div>
             <DropdownMenu.Root>
-              <DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="sm" className="xl:hidden"><MoreHorizontal />更多</Button></DropdownMenu.Trigger>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <DropdownMenu.Trigger asChild>
+                    <Button type="button" variant="outline" size="icon-sm" className="xl:hidden" aria-label="更多操作">
+                      <MoreHorizontal />
+                    </Button>
+                  </DropdownMenu.Trigger>
+                </TooltipTrigger>
+                <TooltipContent>更多操作</TooltipContent>
+              </Tooltip>
               <DropdownMenu.Portal>
                 <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
                   <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSessionOpen(true)}>会话</DropdownMenu.Item>
@@ -379,12 +413,37 @@ export default function ProjectDetail() {
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
-            {canEdit && <Button type="button" variant="outline" size="sm" onClick={() => setEditOpen(true)}><Pencil />编辑</Button>}
+            {canEdit && (
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="编辑" onClick={() => setEditOpen(true)}>
+                    <Pencil />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>编辑</TooltipContent>
+              </Tooltip>
+            )}
             {canManage && (archived ? (
-              <Button type="button" variant="outline" size="sm" disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}><ArchiveRestore />恢复</Button>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="恢复项目" disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}>
+                    <ArchiveRestore />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>恢复项目</TooltipContent>
+              </Tooltip>
             ) : (
               <AlertDialog>
-                <AlertDialogTrigger asChild><Button type="button" variant="outline" size="sm"><Archive />归档</Button></AlertDialogTrigger>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <AlertDialogTrigger asChild>
+                      <Button type="button" variant="outline" size="icon-sm" aria-label="归档项目">
+                        <Archive />
+                      </Button>
+                    </AlertDialogTrigger>
+                  </TooltipTrigger>
+                  <TooltipContent>归档项目</TooltipContent>
+                </Tooltip>
                 <AlertDialogContent>
                   <AlertDialogHeader><AlertDialogTitle>归档项目</AlertDialogTitle><AlertDialogDescription>归档后所有成员都不能上传或生成；历史版本、预览与源码下载仍保留。</AlertDialogDescription></AlertDialogHeader>
                   <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => setArchived.mutate(true)}>归档</AlertDialogAction></AlertDialogFooter>

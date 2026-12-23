@@ -14,6 +14,7 @@ export interface Project {
   currentVersionId: string | null;
   workspaceVersionId: string | null;
   archivedAt: string | null;
+  memoryEnabled?: boolean;
   sessionStats?: SessionStats | null;
   sessionStatsUpdatedAt?: string | null;
   createdAt: string;
@@ -108,6 +109,27 @@ export interface SkillImportJob {
   error: string | null;
   createdAt: string;
   finishedAt: string | null;
+}
+
+export interface ProjectMemory {
+  id: string;
+  projectId: string;
+  content: string;
+  source: "manual" | "agent";
+  createdBy: string | null;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ProjectMemorySuggestion {
+  id: string;
+  projectId: string;
+  runId: string | null;
+  content: string;
+  reason: string | null;
+  status: "pending" | "accepted" | "rejected";
+  createdAt: string;
 }
 
 export interface ProjectWithRole extends Project {

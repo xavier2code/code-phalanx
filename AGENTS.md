@@ -58,6 +58,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 25. **提示词向导是纯函数并放 `@phalanx/shared/prompt-wizard`**，前端预览和最终填入共用 `buildGuidedPrompt`，不要在组件里另拼一套。项目自定义模板走 `prompt_templates`，内置模板不写库；模板只是填入创作区，不得自动发起生成。
 26. **技能只走 `--skill` 整目录加载，不要把 SKILL.md 拷进 `.pi-run/agent/`**。通用生成与验收规则只在 `APPEND_SYSTEM.md`，不再内置 `build-site` skill；`build-site` 是允许上传的普通名称。平台与项目技能的 frontmatter / 多文件路径校验只在 `@phalanx/shared/skills`，上传复用同一管线；worker 每轮分别重建 `/workspace/platform-skills` 与 `/workspace/skills`。`executor.ts`、`session.ts` 的参数顺序固定为平台 → 项目，重名先加载者胜；目录必须在受保护的 `.pi-run/` 外且不在可写的 `site/` 内。探测技能时系统消息的 `sections.skills` 与 content 要一起看。
 27. **仓库技能导入只能经 `skill_imports` 队列在 worker 的一次性容器中执行**，不得在 API / 宿主机直接 npx。CLI 固定 `skills@1.12.2` 并用 programmatic API；第一版只接受公开 GitHub，禁止 SSH / 本地路径 / 凭据 URL。CLI 输出只是候选与临时文件，写库前必须调用 Fastify 无关的 `skill-validation.ts` 完整校验，保存 commit / source path / CLI 版本并清理临时目录。新增出网用途只能加 `skillImport`，不要给其他断网容器开口。
+28. **正式项目记忆与 Agent 建议必须分离**。只有 `project_memories` 能经 `memory-prompt.ts` 注入后续系统提示；`project_memory_suggestions` 永远 pending 到成员采纳。Agent 只能用 `suggest_project_memory` 工具提交建议，worker 必须防重放、DLP 与开关检查；关闭 `memory_enabled` 时既不读取也不更新。纯提示函数不得顶层 import DB / env。
 
 ## 代码约定
 

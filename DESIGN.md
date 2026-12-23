@@ -295,7 +295,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 默认不用图标：只在必须靠图形区分的地方使用图标。带文字的按钮、顶栏导航、卡片 / 弹窗标题、筛选 tab、Badge、输入框前缀、拖拽上传提示等一律不配装饰图标。
 - 允许使用图标的情形：
-  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭；
+  - 纯图标按钮（没有可见文字，必须同时有 `aria-label`；悬停 Tooltip 说明功能）：主题切换、退出登录（窄屏隐藏文字）、搜索清除、上传队列移除、移除成员、关闭运行过程、Dialog 关闭、项目详情页头部操作（会话 / 分享 / 成员 / 编辑 / 归档 / 恢复 / 更多）；
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
   - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
@@ -310,6 +310,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 主操作：`<Button>`（每个页面 / 表单至多一个，如保存 Key、新建项目、开始生成）；加 `rolling` 后 hover 时文案上下滚动换字（仅普通 button，`asChild` 链接忽略）。
 - 次操作：`variant="outline" size="xs|sm"`（测试连接、打开预览、复制）。
 - 行内操作：`variant="ghost" size="xs"`；危险行内操作加 `text-muted-foreground hover:bg-destructive/10 hover:text-destructive`（或 `text-destructive`），并且必须走 `AlertDialog` 确认。
+- 项目详情页头部操作统一为纯图标按钮（`variant="outline" size="icon-sm"` + `Tooltip` + `aria-label`），不再混用带文字按钮与纯图标按钮：`xl` 以上展示会话（`MessageSquare`，Tooltip 附带上下文占比）、分享（`Share2`）、成员（`Users`）、编辑（`Pencil`）、归档（`Archive`）/ 恢复（`ArchiveRestore`）；`xl` 以下把会话 / 分享 / 成员收进带 Tooltip 的「更多」（`MoreHorizontal`）下拉，编辑与归档 / 恢复保持纯图标。
 - 表单内非提交按钮必须写 `type="button"`。
 - 禁用态若原因不明显，必须用 `<ReasonTip reason="…">` 包住。
 
@@ -346,6 +347,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
+- 项目记忆用 `ProjectMemoryPanel` 放在项目工作台内，不设一级菜单：折叠头显示正式记忆数、关闭 Badge 与待确认建议数。启用 Checkbox 控制 `projects.memory_enabled`；关闭后所有编辑与建议操作禁用，只保留重新开启。正式记忆卡区分「手动添加 / Agent 建议」；建议卡使用可编辑 Textarea，成员可修改后「采纳」或「拒绝」，pending 建议绝不显示成已生效记忆。
 - 工作台中间栏使用 `grid-rows-[minmax(0,1fr)_auto]`：上方运行 / 技能内容在 minmax(0,1fr) 内滚动，下方 Composer 永远占第二行；Composer 展开材料时最多占中间栏 70% 并内部滚动，不得被上方内容顶出视口。三个 Resizable Panel 都必须 `min-h-0 overflow-hidden`。
 - 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。
 - 技能弹窗用 `SkillDialog`（`sm:max-w-2xl`，`max-h-[90vh] overflow-y-auto`）：打开时通过单条详情接口拉取完整 `SKILL.md`，加载中 `Skeleton`、失败 `ErrorState`（可重试）。标题可编辑时为「编辑技能」、否则「查看技能」，描述说明保存后下一次生成生效（frontmatter 的 name / description 会进入模型技能索引）或只读原因（项目已归档 / 只读权限）。内容区顶部左侧显示技能名、右侧字节计数 `N / 64KB`（超限 `text-destructive`），主体为等宽字体 `Textarea`（`rows≈18`、`spellCheck=false`、只读时 `readOnly`）与 frontmatter 格式提示；有附带文件时在下方展示 `rounded-lg border` 清单（标题「附带文件（N 个，随技能目录提供给模型；当前仅支持上传与查看清单）」，`aria-label="技能附带文件"`，每行 `font-mono` 路径 + 右对齐 `tabular-nums` 大小，`max-h-32` 可滚动）；可编辑时「保存修改」在未改动 / 空内容 / 超限 / 保存中时禁用，成功后 toast「技能「name」已保存，下一次生成生效」并关闭；只读时底部仅「关闭」按钮。

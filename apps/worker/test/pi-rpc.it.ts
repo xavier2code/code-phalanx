@@ -101,7 +101,7 @@ interface Harness {
 
 function startPi(
   ws: string,
-  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills"; extraArgs?: string[] },
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills" | "memory"; memoryEnabled?: boolean; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
   // 允许 PI_BIN 直接指向 cli.js（Windows 本机验证）；Linux 默认仍是可执行文件。
@@ -139,7 +139,7 @@ function startPi(
       cwd: ws,
       stdio: ["pipe", "pipe", "pipe"],
       // HOME 指向空目录：不读本机 ~/.pi、~/.agents/skills，保证测试密封
-      env: { ...process.env, HOME: path.join(ROOT, path.basename(path.dirname(ws)), "home"), PATH: `${nodeDir}:${process.env.PATH}`, FAKE_SCENARIO: opts.scenario },
+      env: { ...process.env, HOME: path.join(ROOT, path.basename(path.dirname(ws)), "home"), PATH: `${nodeDir}:${process.env.PATH}`, FAKE_SCENARIO: opts.scenario, PHALANX_PROJECT_MEMORY_ENABLED: opts.memoryEnabled === false ? "0" : "1" },
     },
   );
 
@@ -635,6 +635,25 @@ async function scenarioSkills(): Promise<void> {
   }
 }
 
+async function scenarioMemoryTool(): Promise<void> {
+  console.log("\n[H] 项目记忆：Agent 建议工具只提交待确认建议");
+  const ws = await mkWorkspace("memory-tool", {
+    defaultProvider: "fake", defaultModel: "fake-1", defaultProjectTrust: "never",
+    enableAnalytics: false, quietStartup: true, retry: { enabled: false },
+  });
+  const h = startPi(ws, { sessionId: "it-memory", scenario: "memory" });
+  try {
+    await h.rpc.prompt("记录一条长期项目规则");
+    await Promise.race([h.settled, h.rpc.closed.then(() => { throw new Error(h.stderr()); })]);
+    const call = toolCalls(h.records).find((t) => t.tool === "suggest_project_memory");
+    check(call?.isError === false, "suggest_project_memory 使用 JSON schema 注册并执行成功", call);
+    check(call?.args.content === "项目统一使用北京时间展示业务日期。", "工具参数保留建议正文", call?.args);
+    check(call?.text.includes("等待项目成员确认"), "工具明确不会直接成为正式记忆", call?.text);
+  } finally {
+    await h.close();
+  }
+}
+
 await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
@@ -644,6 +663,7 @@ await scenarioStreaming();
 await scenarioTreeNavigation();
 await scenarioSessionManagement();
 await scenarioSkills();
+await scenarioMemoryTool();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 

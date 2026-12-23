@@ -116,6 +116,7 @@ const TOOL_LABELS: Record<string, string> = {
   grep: "搜索内容",
   find: "查找文件",
   ls: "查看目录",
+  suggest_project_memory: "提交建议记忆",
 };
 
 function describeTool(tool: string): string {
