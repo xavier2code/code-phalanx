@@ -307,7 +307,7 @@ export default function ProjectDetail() {
       ) : (
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto"><ProjectMemoryPanel projectId={id} canEdit={canEdit} archived={archived} /><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
       )}
-      <div className="max-h-[70%] min-h-0 overflow-y-auto overscroll-contain">
+      <div className="max-h-full min-h-0 shrink-0 overflow-y-auto overscroll-contain">
         <Composer
           project={p}
           materials={materials.data?.materials ?? []}

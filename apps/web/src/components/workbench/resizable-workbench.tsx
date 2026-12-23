@@ -45,7 +45,7 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
       <PanelGroup
         direction="horizontal"
         autoSaveId={`phalanx-workbench-${projectId}`}
-        className="h-full min-h-0 w-full overflow-hidden rounded-xl border border-border/70 bg-background"
+        className="workbench-scrollbar h-full min-h-0 w-full overflow-hidden rounded-xl border border-border/70 bg-background"
       >
         <Panel id="tree" order={1} defaultSize={22} minSize={15} maxSize={38} className="min-h-0 min-w-0 overflow-hidden">
           {left}
@@ -68,7 +68,7 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
     { id: "preview" as const, label: "预览", icon: Eye },
   ];
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/70">
+    <div className="workbench-scrollbar flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/70">
       <div className="flex shrink-0 gap-1 border-b border-border/70 bg-muted/30 p-2" role="group" aria-label="工作台面板">
         {tabs.map((tab) => (
           <Button
