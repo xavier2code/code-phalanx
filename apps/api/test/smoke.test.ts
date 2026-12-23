@@ -390,8 +390,10 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
     headers: { cookie: member.cookie },
   });
   assert.equal(read1.statusCode, 200, `read ${read1.statusCode}: ${read1.body}`);
-  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number } }).settings;
+  const initial = (read1.json() as { settings: { concurrency: number; min: number; max: number; runTimeoutEnabled: boolean; runMaxTokensEnabled: boolean } }).settings;
   assert.equal(typeof initial.concurrency, "number");
+  assert.equal(initial.runTimeoutEnabled, false, "生成超时默认不启用");
+  assert.equal(initial.runMaxTokensEnabled, false, "Token 上限默认不启用");
   assert.equal(initial.min, 1);
   assert.equal(initial.max, 8);
 
@@ -437,6 +439,23 @@ test("API smoke：并发设置——成员只读、管理员可改、越界 400�
     headers: { cookie: member.cookie },
   });
   assert.equal((active.json() as { concurrency: number }).concurrency, 3, "/runs/active 应带最新并发数");
+
+  const limits = await app.inject({
+    method: "PATCH", url: "/api/admin/settings",
+    payload: { runTimeoutEnabled: true, runTimeoutSec: 1200, runMaxTokensEnabled: true, runMaxTokens: 5000000 },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(limits.statusCode, 200, limits.body);
+  const limitSettings = (limits.json() as { settings: { runTimeoutEnabled: boolean; runTimeoutSec: number; runMaxTokensEnabled: boolean; runMaxTokens: number; concurrency: number } }).settings;
+  assert.equal(limitSettings.runTimeoutEnabled, true);
+  assert.equal(limitSettings.runTimeoutSec, 1200);
+  assert.equal(limitSettings.runMaxTokensEnabled, true);
+  assert.equal(limitSettings.runMaxTokens, 5000000);
+  assert.equal(limitSettings.concurrency, 3, "只改限制不得重置并发数");
+  for (const payload of [{ runTimeoutSec: 10 }, { runMaxTokens: 100 }]) {
+    const invalid = await app.inject({ method: "PATCH", url: "/api/admin/settings", payload, headers: { cookie: admin.cookie, origin: APP } });
+    assert.equal(invalid.statusCode, 400);
+  }
 
   // 还原：避免影响其它用例（本文件共享一个 app 与库）
   await db.execute(sql`delete from platform_settings where id = 1`);

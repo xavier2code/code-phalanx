@@ -16,6 +16,9 @@ const schema = z.object({
   ALLOW_CUSTOM_BASE_URL: z.string().default("true"),
   // 仅作并发设置的初始默认（管理员从未在管理页改过时生效）；实际值以 platform_settings 为准
   WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  // 仅作平台设置的回退默认值；两项限制在 platform_settings 里默认关闭
+  RUN_TIMEOUT_SEC: z.coerce.number().int().min(60).max(86400).default(900),
+  RUN_MAX_TOKENS: z.coerce.number().int().min(1000).max(1_000_000_000).default(3_000_000),
 });
 
 export const env = schema.parse(process.env);

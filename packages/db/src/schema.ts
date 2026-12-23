@@ -397,6 +397,10 @@ export const CONCURRENCY_MAX = 8;
 export const platformSettings = pgTable("platform_settings", {
   id: integer("id").primaryKey().default(1),
   concurrency: integer("concurrency").notNull().default(1),
+  runTimeoutEnabled: boolean("run_timeout_enabled").notNull().default(false),
+  runTimeoutSec: integer("run_timeout_sec").notNull().default(900),
+  runMaxTokensEnabled: boolean("run_max_tokens_enabled").notNull().default(false),
+  runMaxTokens: integer("run_max_tokens").notNull().default(3_000_000),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });

@@ -72,7 +72,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `platform_settings` | 单行（`id = 1`，CHECK 保证）、`concurrency`（1~8，CHECK）、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整的生成并发数；worker 每次调度前最多每 2s 读一次，读失败沿用上次值。**行不存在 = 从未改过**，api / worker 都回退到 `.env` 的 `WORKER_CONCURRENCY`；只有写入时才建行。范围常量 `CONCURRENCY_MIN` / `CONCURRENCY_MAX` 在 `schema.ts`，API 校验与迁移里的 CHECK 必须一致。 |
+| `platform_settings` | 单行（`id = 1`）、`concurrency`（1~8）、`run_timeout_enabled` / `run_timeout_sec`、`run_max_tokens_enabled` / `run_max_tokens`、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整。**超时和 Token 开关默认 false**，数值仅作为开启时的配置；worker 调度前读取，新 run 启动时快照，已有 run 不中途改变。行不存在时并发/数值回退 `.env`，开关仍为 false。 |
 
 ### 模型凭据（BYOK）
 
@@ -145,7 +145,7 @@ stateDiagram-v2
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **两种运行**（`runs.kind`）：`generate` 调模型生成；`restore` 把历史版本的 `source.zip` 重放回工作区并重新发布，不调模型。两者共用同一套状态机与队列，由 `runs_one_active_per_project` 保证一个项目同一时刻只有一条——所以 restore 与生成天然互斥。restore 的 `provider / model / credential_id` 为空，`cost_usd` 与 token 恒为 0。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
-- **超时**：worker 本地定时器到点发 `abort`；预算超限同样 `abort` 后落 `failed/budget_exceeded`。三道闸任一触发即停：费用 `costUsd > RUN_MAX_COST_USD`、总 token（输入+输出+缓存读+缓存写）`> RUN_MAX_TOKENS`、轮次 `> RUN_MAX_TURNS`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token 与轮次闸是必需的。错误信息会写明是哪一道闸。
+- **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有 DB 行的 `previews/<pid>/<vid>/`、`storage/versions/<pid>/<vid>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
 抢任务 SQL（`apps/worker/src/claim.ts`）：
@@ -271,8 +271,8 @@ data/
 | `GET /api/projects/:id/versions/:versionId/source.zip` | 已实现 | 校验项目可见与版本归属后，流式返回 `storage/versions/<pid>/<vid>/source.zip`；`Content-Disposition` 带项目名+版本号（ASCII 回退），`Cache-Control: private, no-store`；文件缺失返回 404 `source_not_found` |
 | `GET/POST /api/admin/invites`、`POST /api/admin/invites/:id/revoke`、`GET /api/admin/users` | 已实现 | 仅管理员 |
 | `PATCH /api/admin/users/:id` | 已实现 | 仅管理员。body `{ role?, status? }`（至少一项）：禁用/启用用户（不能禁用自己）、改角色（不能把自己降为成员）；不存在返回 404 `user_not_found`；禁用时在同一事务里删除该用户全部 `sessions`，返回脱敏后的用户行 |
-| `GET /api/settings/platform` | 已实现 | 任意登录用户可读 `{ concurrency, min, max }`（排队提示要显示并发数）。行不存在时返回 `.env` 的 `WORKER_CONCURRENCY` |
-| `PATCH /api/admin/settings` | 已实现 | 仅管理员。body `{ concurrency }`（1~8，越界 400）；单行 upsert 进 `platform_settings`，**worker 下一个调度 tick 生效，无需重启**；调低不中断在跑的任务，只是不再接新任务 |
+| `GET /api/settings/platform` | 已实现 | 任意登录用户可读并发、超时 / Token 开关与阈值及并发范围；限制默认关闭 |
+| `PATCH /api/admin/settings` | 已实现 | 仅管理员；支持部分更新 `concurrency`、`runTimeoutEnabled` / `runTimeoutSec`、`runMaxTokensEnabled` / `runMaxTokens`，未提供字段保留。开关默认 false，只影响新任务 |
 | `GET /api/admin/usage` | 已实现 | 仅管理员。`?days=1..365`（默认 30），按北京时间自然日统计。返回 `range`、`summary`（运行总数与各终态计数、活跃数、成功率、Token、费用、平均耗时）、`byUser`、`byDay`。**手动 compact 的 token / 费用合并进总量、成员与日期统计，但不计生成次数 / 成功率** |
 | `GET /api/admin/resources` | 已实现 | 仅管理员。实时返回服务器资源：CPU 使用率（两次采样差值，含核数与 1 / 5 / 15 分钟负载）、内存（已用 / 可用 / 交换）、`DATA_DIR` 所在磁盘分区（已用 / 可用）与运行时间。指标取自 api 容器内看到的宿主机内核视图（`/proc/meminfo`、`os.cpus()`、`os.loadavg()`、`os.uptime()`、`statfs`；macOS 本地开发回退 `os.totalmem/freemem`），容器共享内核、不受 api 自身内存限额影响；`Cache-Control: private, no-store`，不落库。管理页「服务器资源」Tab 每 5 秒轮询 |
 

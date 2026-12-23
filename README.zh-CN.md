@@ -75,7 +75,7 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 超时与预算 | 超时、取消、费用、总 token、轮次五道闸，任一触发即 RPC `abort`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token / 轮次闸是必需的 |
 | 启动顺序 | compose：postgres `pg_isready` 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 等 api 健康后才启动，且启动清理带重试 |
 | worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器；并盘点没有 DB 行的孤儿产物（previews / versions / 材料 md / 幽灵项目的 workspace）——产物都是先写盘后写库，崩溃会留孤儿；api 写的 uploads 可能正在落盘，留 10 分钟宽限 |
-| 并发可调 | 同时执行的生成任务数存在 `platform_settings` 单行表，管理员在独立「平台设置」页调整，**worker 每次调度前最多每 2s 读一次 DB，无需重启**；`.env` 的 `WORKER_CONCURRENCY` 只是初始默认。调低不中断在跑的任务，只是不再接新任务。排队中的任务在前端显示「前面还有 N 个、预计约 X 分钟」（ETA 取最近 50 次成功运行的中位耗时，没有历史就不给） |
+| 并发与可选生成限制 | 并发、超时和 Token 设置存在 `platform_settings`。**生成超时与总 Token 上限默认都关闭**，管理员可在平台设置里分别开启。worker 调度前读取，新任务启动时快照规则，修改不影响在途任务；费用与轮次安全闸仍保留。 |
 | 后台执行与通知 | 任务由 worker 在服务端执行，**离开页面不会中断**。顶栏常驻「进行中 N」指示器（`GET /api/runs/active`），自己的任务结束时发浏览器通知 + 站内 toast，失败带下一步建议 |
 | 从历史版本继续 | 迭代到 v6 觉得 v4 更好时，可把 v4 的 `source.zip` 重放回工作区并发布为**新版本**（`runs.kind = 'restore'`）。不调模型、不花 token；仍走 worker 队列与生成互斥；复用同一条发布链路（独立构建 + 门禁）；现有 `site/` 先原子 rename 到备份，失败回滚；发布后换新的 pi 会话（旧记忆与新代码不一致） |
 | 迭代体验 | 提示词与材料勾选在提交后**保留**（迭代就是在上一版上改）；运行记录一键「重试 / 以此为基础再改」把 prompt 与材料回填创作区 |
@@ -238,7 +238,7 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词与 design-language（无内置技能）、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 6 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 23/23（冒烟 15 条 + 资源采集单测 6 条）、worker 单测 44 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 7 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；个人资料、头像与近一年活跃用量统计已通过 typecheck、web 构建、API 冒烟（含格式 / 大小限制与统计隔离）与本地浏览器 UI 验证；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 23/23（冒烟 15 条 + 资源采集单测 6 条）、worker 单测 47 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 7 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；个人资料、头像与近一年活跃用量统计已通过 typecheck、web 构建、API 冒烟（含格式 / 大小限制与统计隔离）与本地浏览器 UI 验证；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 

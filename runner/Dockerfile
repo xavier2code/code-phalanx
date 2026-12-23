@@ -27,9 +27,10 @@ RUN npm install -g @earendil-works/pi-coding-agent@1.10.0 \
 
 # 技能仓库导入：固定 CLI 版本，运行时不执行 npx 下载，避免上游变化影响可复现性
 COPY resources/skill-import.mjs /opt/skills-cli/import.mjs
+# 这两个包版本在国内镜像可能尚未同步；固定版本只从官方 npm 源安装，其余依赖仍走镜像源
 RUN cd /opt/skills-cli \
 	&& npm init -y >/dev/null \
-	&& npm install --omit=dev --ignore-scripts --no-audit --no-fund skills@1.12.2 \
+	&& npm install --omit=dev --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org skills@1.12.2 \
 	&& npm cache clean --force
 
 # 站点模板：镜像构建时就把 node_modules 装好，运行时容器无外网也能构建
