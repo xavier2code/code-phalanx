@@ -169,7 +169,10 @@ function Layout() {
             void qc.resetQueries();
           }}
         >
-          <div key={location.pathname} className="page-enter">
+          <div
+            key={location.pathname}
+            className={`page-enter${location.pathname.startsWith("/projects/") ? " h-full min-h-0 overflow-hidden" : ""}`}
+          >
             <Outlet />
           </div>
         </ErrorBoundary>
