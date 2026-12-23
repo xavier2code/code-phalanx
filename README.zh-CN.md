@@ -34,6 +34,7 @@
 | `AGENTS.md` | 编码代理、维护者 | 仓库约束：必须遵守的规则（联调踩坑）、常用命令、代码与提交约定 |
 | `DESIGN.md` | 前端开发者 | `apps/web` 设计契约：token、组件、页面规则与动效 |
 | [docs/backend.md](docs/backend.md) | 后端开发者、排障 | 后端单一事实来源：数据模型与状态机、存储布局、运行生命周期、预览鉴权、API 一览 |
+| [docs/architecture.html](docs/architecture.html) | 维护者、新成员 | 可交互的系统架构图（离线单文件 HTML）：分层结构、运行链路、发布与预览、安全边界 |
 | [docs/evolution.md](docs/evolution.md) | 维护者、架构设计者 | 从静态交付到通用代码工作区、单机全栈预览和外部分布式运行环境的演进路线 |
 | [docs/pi-agent/](docs/pi-agent/README.md) | 需要了解 Pi 的开发者 | 第三方依赖 Pi 1.10.0 的中文参考（非本项目代码文档） |
 | `runner/resources/*.md` | 生成站点时的运行时注入 | 不属于项目文档：系统提示与默认设计语言；通用交付规则集中在这里，不再使用内置技能 |
