@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 export function DiffView({ before, after }: { before: string; after: string }) {
   const parts = useMemo(() => diffLines(before, after), [before, after]);
   return (
-    <pre className="max-h-full min-h-0 overflow-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">
+    <pre className="overflow-x-auto rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed">
       {parts.flatMap((part, index) => {
         const lines = part.value.split("\n");
         if (lines.at(-1) === "") lines.pop();

@@ -43,7 +43,7 @@ function FileGroup({ category, files, onSelect, defaultOpen = false }: { categor
         <FolderOutput className="size-3.5 text-muted-foreground" />{categoryLabels[category]}
         <span className="ml-auto text-[10px] text-muted-foreground">{files.length} 个文件</span>
       </summary>
-      <div className="max-h-64 overflow-y-auto border-t border-border/60 p-1">
+      <div className="border-t border-border/60 p-1">
         {files.map((file) => <FileLink key={file.id} file={file} onSelect={onSelect} />)}
       </div>
     </details>
@@ -62,7 +62,7 @@ export function RunFilesPanel({ files, onSelectFile }: { files: RunFile[]; onSel
       {changed.length > 0 && (
         <details open className="rounded-lg border border-border/60">
           <summary className="cursor-pointer px-3 py-2 text-xs font-medium">本次改动（{changed.length}）</summary>
-          <div className="max-h-72 overflow-y-auto border-t border-border/60 p-1">
+          <div className="border-t border-border/60 p-1">
             {changed.map((file) => <FileLink key={file.id} file={file} onSelect={onSelectFile} />)}
           </div>
         </details>

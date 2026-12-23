@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ProjectTree, type ProviderPreset, type RunFile, type RunTreeNode, type VersionTreeNode } from "@phalanx/shared";
 import { Activity, Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Square, Users } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
@@ -79,6 +79,7 @@ export default function ProjectDetail() {
   const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
   const [promptPreset, setPromptPreset] = useState<ComposerPreset | null>(null);
   const [currentPrompt, setCurrentPrompt] = useState("");
+  const runScrollRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const updateUrl = useCallback((patch: Partial<Record<"run" | "version" | "file" | "base" | "panel", string>>) => {
     // 一次交互只 navigate 一次，避免多个独立 setter 从同一 render 闭包互相覆盖。
@@ -296,9 +297,9 @@ export default function ProjectDetail() {
             </div>
             <p className="mt-1 line-clamp-2 text-xs break-words text-muted-foreground">{selectedRun.prompt}</p>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
+          <div ref={runScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
             <div className="p-4">
-              <RunStream key={currentRun.id} run={currentRun} onDone={invalidateWorkbench} />
+              <RunStream key={currentRun.id} run={currentRun} onDone={invalidateWorkbench} scrollRef={runScrollRef} />
             </div>
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}

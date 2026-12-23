@@ -1,5 +1,5 @@
 import { Check, ChevronDown, CircleAlert, FilePenLine, FilePlus2, FolderSearch, Loader2, BookOpen, Search, TerminalSquare } from "lucide-react";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { DiffView } from "./diff-view";
@@ -52,7 +52,6 @@ function ToolIcon({ tool }: { tool: string }) {
 export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; streaming?: boolean }) {
   const [open, setOpen] = useState(false);
   const manuallyClosed = useRef(false);
-  const outputRef = useRef<HTMLPreElement>(null);
   const contentId = useId();
   const running = item.state !== "end";
   const output = toolOutputText(item.output);
@@ -66,9 +65,6 @@ export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; 
   useEffect(() => {
     if (streaming && running && !manuallyClosed.current) setOpen(true);
   }, [streaming, running, item.state]);
-  useLayoutEffect(() => {
-    if (streaming && running && open && outputRef.current) outputRef.current.scrollTop = outputRef.current.scrollHeight;
-  }, [output, open, running, streaming]);
 
   return (
     <article className={cn("overflow-hidden rounded-lg border border-border/70 bg-muted/20", item.isError && "border-destructive/40")}>
@@ -97,15 +93,15 @@ export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; 
           {item.tool === "edit" && (oldText || newText) ? (
             <div><p className="mb-1 font-medium">编辑差异</p><DiffView before={oldText} after={newText} /></div>
           ) : item.tool === "write" && writeContent ? (
-            <div><p className="mb-1 font-medium">写入内容</p><pre className="max-h-64 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words">{writeContent}</pre></div>
+            <div><p className="mb-1 font-medium">写入内容</p><pre className="rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words">{writeContent}</pre></div>
           ) : item.tool !== "bash" && Object.keys(input).length > 0 ? (
-            <div><p className="mb-1 font-medium">调用参数</p><pre className="max-h-48 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words">{JSON.stringify(input, null, 2)}</pre></div>
+            <div><p className="mb-1 font-medium">调用参数</p><pre className="rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words">{JSON.stringify(input, null, 2)}</pre></div>
           ) : null}
           {item.inputTruncated && <p className="text-[10px] text-muted-foreground">参数过长，已安全截断。</p>}
           {output && (
             <div>
               <p className="mb-1 font-medium">{item.isError ? "错误结果" : "工具结果"}</p>
-              <pre ref={outputRef} className={cn("max-h-72 overflow-auto rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words", item.isError && "bg-destructive/5 text-destructive")}>{output}</pre>
+              <pre className={cn("rounded-lg bg-muted p-2 font-mono text-[11px] whitespace-pre-wrap break-words", item.isError && "bg-destructive/5 text-destructive")}>{output}</pre>
             </div>
           )}
           {item.outputTruncated && <p className="text-[10px] text-muted-foreground">结果过长，已脱敏并截断；完整文件请查看运行产物。</p>}
