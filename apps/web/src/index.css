@@ -287,9 +287,10 @@
    base 样式即最终可见态，入场用 both 停在终态；reduced-motion 下全局规则把时长压为 0.01ms 后也可见。 */
 .auth-parallax {
   position: absolute;
-  inset: -5%;
-  transform: translate3d(calc(var(--auth-px, 0) * -14px), calc(var(--auth-py, 0) * -10px), 0);
-  transition: transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+  inset: -32px;
+  transform: translate3d(calc(var(--auth-px, 0) * -26px), calc(var(--auth-py, 0) * -18px), 0);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
 .auth-backdrop-drift {
@@ -298,8 +299,13 @@
   will-change: transform;
 }
 
-/* 品牌背景遮罩：压暗左上品牌角、顶部、中段与底部，让光纹与系统深靛蓝暗场同一档亮度 */
+/* 品牌背景遮罩：压暗左上品牌角、顶部、中段与底部，让光纹与系统深靛蓝暗场同一档亮度；
+   略微外扩并随指针同向位移，与反向移动的背景形成层次且不露边 */
 .auth-overlay {
+  inset: -8px;
+  transform: translate3d(calc(var(--auth-px, 0) * 6px), calc(var(--auth-py, 0) * 4px), 0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
   background:
     radial-gradient(42rem 24rem at 0% 0%, color-mix(in oklab, var(--brand-ink) 92%, transparent), transparent 74%),
     linear-gradient(
@@ -309,6 +315,12 @@
       color-mix(in oklab, var(--brand-ink) 16%, transparent) 58%,
       color-mix(in oklab, var(--brand-ink) 84%, transparent) 100%
     );
+}
+
+/* 前景层（左栏文案与表单卡片）：沿指针方向轻微同向位移，与背景视差拉开前后层次 */
+.auth-depth {
+  transform: translate3d(calc(var(--auth-px, 0) * 4px), calc(var(--auth-py, 0) * 3px), 0);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .auth-appear {

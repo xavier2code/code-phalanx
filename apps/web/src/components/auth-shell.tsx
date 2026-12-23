@@ -81,25 +81,27 @@ export function AuthShell({
 
       <div className="relative grid min-h-svh lg:grid-cols-[1.08fr_1fr]">
         <aside className="relative hidden flex-col p-12 lg:flex">
-          <div className="auth-appear" style={{ "--auth-delay": "40ms" } as CSSProperties}>
-            <BrandLockup />
-          </div>
-          <div
-            className="auth-appear my-auto max-w-md pr-6"
-            style={{ "--auth-delay": "140ms" } as CSSProperties}
-          >
-            <p className="text-5xl leading-[1.14] font-semibold tracking-tight text-white xl:text-6xl">
-              把 <span className="text-primary">Agent</span>
-              <br />
-              编入团队
-            </p>
-          </div>
-          <div
-            className="auth-appear flex items-center gap-3 text-xs text-white/70"
-            style={{ "--auth-delay": "220ms" } as CSSProperties}
-          >
-            <MarchDecor className="opacity-80" />
-            <span>仅限受邀成员</span>
+          <div className="auth-depth flex flex-1 flex-col">
+            <div className="auth-appear" style={{ "--auth-delay": "40ms" } as CSSProperties}>
+              <BrandLockup />
+            </div>
+            <div
+              className="auth-appear my-auto max-w-md pr-6"
+              style={{ "--auth-delay": "140ms" } as CSSProperties}
+            >
+              <p className="text-5xl leading-[1.14] font-semibold tracking-tight text-white xl:text-6xl">
+                把 <span className="text-primary">Agent</span>
+                <br />
+                编入团队
+              </p>
+            </div>
+            <div
+              className="auth-appear flex items-center gap-3 text-xs text-white/70"
+              style={{ "--auth-delay": "220ms" } as CSSProperties}
+            >
+              <MarchDecor className="opacity-80" />
+              <span>仅限受邀成员</span>
+            </div>
           </div>
         </aside>
 
@@ -112,16 +114,18 @@ export function AuthShell({
             <p className="text-sm text-white/70">把 Agent 编入团队</p>
           </div>
 
-          <div
-            className="auth-rise-in relative w-full max-w-sm"
-            style={{ "--auth-delay": "140ms" } as CSSProperties}
-          >
-            <Card className="relative gap-5 rounded-xl border border-white/10 bg-card/85 py-6 shadow-(--shadow-lift) backdrop-blur-xl before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent">
-              <CardHeader>
-                <CardTitle className="text-xl font-semibold">{title}</CardTitle>
-              </CardHeader>
-              <CardContent>{children}</CardContent>
-            </Card>
+          <div className="auth-depth w-full max-w-sm">
+            <div
+              className="auth-rise-in relative w-full"
+              style={{ "--auth-delay": "140ms" } as CSSProperties}
+            >
+              <Card className="relative gap-5 rounded-xl border border-white/10 bg-card/85 py-6 shadow-(--shadow-lift) backdrop-blur-xl before:pointer-events-none before:absolute before:inset-x-6 before:top-0 before:h-px before:bg-gradient-to-r before:from-transparent before:via-white/20 before:to-transparent">
+                <CardHeader>
+                  <CardTitle className="text-xl font-semibold">{title}</CardTitle>
+                </CardHeader>
+                <CardContent>{children}</CardContent>
+              </Card>
+            </div>
           </div>
 
           <footer className="auth-footer flex flex-col items-center gap-2 text-center text-xs text-white/70 lg:hidden">
