@@ -68,7 +68,8 @@ worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
 | 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下。平台登录 cookie **不共享到预览域**：平台入口签发 5 分钟一次性 grant，预览域 `/access` 换发自己的 2 小时 HttpOnly cookie；静态请求由 Caddy `forward_auth` 校验，文件仍由 Caddy 直出 |
 | 对外分享 | `/s/<随机 token>` 链接支持 4~8 位数字密码、1~365 天有效期与撤销。token 存 SHA-256 索引 + AES-GCM 密文（不明文），密码 scrypt 哈希；连续错 5 次锁 10 分钟。撤销/过期在每次 forward_auth 查库，立即生效；只把版本根文档计为一次访问，按北京时间日期聚合，不记 IP / UA。前端可生成二维码、复制链接与查看按天统计 |
 | 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续；上下文过长时 pi 自动压缩历史，`compaction` 事件在运行过程展示（摘要原文不写入事件） |
-| 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站白名单仍是 TODO |
+| 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层；开启下方的出站白名单后才是网络层边界。 |
+| 出站白名单（默认关闭） | **默认不限制，Agent 容器可访问任意外网。** 管理员在平台设置开启后，worker 每分钟把白名单解析成 IP，并在 iptables 的 `DOCKER-USER` 链里只放行固定容器网段（Pi `172.18.250.0/24`、技能导入 `172.18.251.0/24`）的 DNS 与目标 IP 的 TCP 443，其余全部拒绝。内置域名覆盖全部模型供应商、GitHub、npm 与 pypi；自定义模型的 `baseUrl` 主机名自动加入。管理员可添加内网主机或网段，但回环、云元数据（169.254.169.254）与链路本地永远拒绝。DNS 解析失败时保留上一次的规则而不是清空。开启期间全部 IPv6 转发被拒绝，避免将来打开 `enable_ipv6` 后静默绕过。平台容器（api / worker / postgres / caddy）不在固定网段内，不受影响。 |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
 | 发布前三道检查 | `agent_settled{aborted:false}` ≠ 成功：最后一条 assistant `stopReason=error` → `failed/agent_error`；没有任何响应 → `no_response`；`site/` 内容指纹（排除 node_modules/dist）未变 → `no_changes`。防止把未改动的模板占位页当成成功版本发布 |
 | 构建门禁与失败回灌 | 独立 `npm run build` 后执行 `site-gate.ts`：无外部 URL / 网络请求、无路径路由、中文 lang 与文案、至少一个交互、`base:"./"` 与 build 脚本未被改。构建或门禁失败时把结构化诊断用 `prompt` 回灌同一 pi 会话（`agent_settled` 后 `follow_up` 只排队不开新 run），最多两轮修复（共 3 次尝试），仍失败才落 `build_failed` / `gate_failed`；修复期间状态回到 `running`，超时/预算/取消全程有效 |
@@ -239,11 +240,11 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、系统提示词与 design-language（无内置技能）、守卫扩展与 DLP 规则。
 - 工程：CI 四个 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 6 场景冒烟），零 secrets，`PI_OFFLINE=1` 禁止任何自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 24/24（冒烟 15 条 + 资源采集单测 6 条）、worker 单测 50 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 7 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；个人资料、头像与近一年活跃用量统计已通过 typecheck、web 构建、API 冒烟（含格式 / 大小限制与统计隔离）与本地浏览器 UI 验证；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-22）**：`pnpm typecheck` 全绿；API 测试 25/25（冒烟 15 条 + 资源采集单测 6 条）、worker 单测 54 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 8 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（有技能自动展开、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代 → 从历史版本继续链路已通过 UI 验收；个人资料、头像与近一年活跃用量统计已通过 typecheck、web 构建、API 冒烟（含格式 / 大小限制与统计隔离）与本地浏览器 UI 验证；线上 `https://app.xavier2book.site/api/health` 返回 200。
 
 **待办（按优先级）**：
 
-1. 出站网络白名单（Pi 容器现在可访问任意外网，守卫只是纵深防御）。
+1. 按用户配额：目前只有全局费用与轮次安全闸；超时与 Token 上限为管理员按需开启，默认关闭。
 2. 材料类型扩到 pptx / xlsx / 图片（白名单硬编码在 `packages/shared/src/runs.ts`，markitdown 本身支持）；材料解析结果（DLP 脱敏后的 Markdown）预览。
 3. 按用户配额（只有全局 `RUN_MAX_*`）；api / worker 镜像约 1.2GB 可拆 multi-stage；自定义模型 `models.json` 未写 `contextWindow`（pi 默认 128000）。
 4. 多 worker 租约心跳、SSE 换 `LISTEN/NOTIFY`、用量统计加索引——数据量大了再说。

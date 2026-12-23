@@ -276,7 +276,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
       PROJECT_SKILLS_DIR,
       "--no-approve",
     ];
-    const proc = startPiContainer({
+    const proc = await startPiContainer({
       containerName,
       projectId: run.projectId,
       piArgs,

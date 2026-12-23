@@ -347,6 +347,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - `RunStream` 的工具动作列表每行是「`·` 动作名 + 关键参数 `detail`」：动作名 `shrink-0`，参数用 `font-mono text-[11px] text-muted-foreground/80 truncate` 单行截断（`title` 悬浮显示完整摘要），窄屏不撑破布局。
 - 正在查看的运行写进 URL 的 `run` 参数（`?run=<runId>`）；运行记录列表的「查看过程 / 查看进度 / 收起过程」按钮切换它，当前查看的行用 `bg-accent/60` 高亮。
 - 提示词与勾选材料按项目防抖 500ms 存 `localStorage`（key `phalanx:project-draft:<projectId>`）：进入项目恢复一次并弹 toast「已恢复上次未提交的内容」附「丢弃」操作；提交成功清空草稿与表单；勾选集合与已解析材料取交集，删除 / 失效项自动剔除。
+- 平台设置页新增 `EgressAllowlistCard`：启用 Checkbox 显示「仅白名单可访问 / 不限制」；额外域名为每行一个的等宽 `Textarea`，格式无效逐项提示。底部状态区显示「等待应用 / 已生效 N 个 IP / 未启用」、最近同步时间与解析失败原因，生效域名列表可折叠查看。保存后轮询到 `syncedAt` 非空才显示已生效。
 - 项目记忆用 `ProjectMemoryPanel` 放在项目工作台内，不设一级菜单：折叠头显示正式记忆数、关闭 Badge 与待确认建议数。启用 Checkbox 控制 `projects.memory_enabled`；关闭后所有编辑与建议操作禁用，只保留重新开启。正式记忆卡区分「手动添加 / Agent 建议」；建议卡使用可编辑 Textarea，成员可修改后「采纳」或「拒绝」，pending 建议绝不显示成已生效记忆。
 - 工作台中间栏使用 `grid-rows-[minmax(0,1fr)_auto]`：上方运行 / 技能内容在 minmax(0,1fr) 内滚动，下方 Composer 永远占第二行；Composer 展开材料时最多占中间栏 70% 并内部滚动，不得被上方内容顶出视口。三个 Resizable Panel 都必须 `min-h-0 overflow-hidden`。
 - 创作区的「项目技能」折叠块（在参考材料之后，样式同材料折叠块：`rounded-lg border border-border/70` + 旋转 `ChevronDown` + `.collapse-grid` 平滑展开）：标题显示数量「项目技能（N 个）」（editor+ 无技能时「可选」，viewer 无技能时「暂无」）；有技能时默认自动展开、无技能时默认收起（用户手动切换后以手动为准）；列表项显示 `font-mono` 名称（`fileCount > 1` 时紧跟「N 个文件」，1 个文件不显示）、最多两行描述，右侧为「编辑」（editor+ 且未归档）或「查看」按钮，点击打开 `SkillDialog` 查看 / 编辑完整 SKILL.md；删除按钮仅 editor+ 可见，走 `AlertDialog`（说明附带文件一并删除、之后的生成不再加载它），归档时禁用并配 `ReasonTip`。底部 `SkillUploader` 仅 editor+ 渲染，说明「下一次生成生效」；viewer 只看到只读技能列表与「查看」入口（无删除与上传区），空态文案为「项目还没有上传自定义技能」。

@@ -5,6 +5,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { isValidSkillName, LIMITS, type RawSkillEntry } from "@phalanx/shared";
 import { pool } from "./db";
+import { allocateEgressIp, egressNetworkArgs } from "./egress-ip";
 import { env } from "./env";
 import { hardenedArgs, RUNNER_GID, RUNNER_UID } from "./hardening";
 import { skillImportJobDir } from "./paths";
@@ -38,8 +39,11 @@ export async function claimNextSkillImport(): Promise<SkillImportJob | null> {
 }
 
 async function runContainer(job: SkillImportJob, dir: string): Promise<void> {
+  // 固定 IP（172.18.251.x）：出站白名单开启时只放行 GitHub / npm 等白名单域名
+  const ip = await allocateEgressIp("skillImport");
   const args = [
     "run", "--rm", "--name", `phalanx-skill-import-${job.id}`,
+    ...egressNetworkArgs(ip),
     "--memory", "768m", "--cpus", "1",
     ...hardenedArgs("skillImport"),
     "--user", `${RUNNER_UID}:${RUNNER_GID}`,

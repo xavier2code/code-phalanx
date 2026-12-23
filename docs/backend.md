@@ -99,6 +99,7 @@ erDiagram
 | `platform_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 平台技能的附带文件，结构与 `project_skill_files` 相同；删除平台技能时级联删除。 |
 | `project_memories` | `project_id`、`content`、`source` (`manual`/`agent`)、`created_by` / `updated_by`、时间列 | 团队确认的长期记忆，最多 50 条。只有这里的内容会进入下一次系统提示；手动与 Agent 来源都可编辑 / 删除。 |
 | `project_memory_suggestions` | `project_id`、`run_id`、`tool_call_id`、`content`、`reason`、`status` (`pending`/`accepted`/`rejected`)、`memory_id`、`resolved_by` / `resolved_at` | Agent 工具产生的待确认建议，`(run_id, tool_call_id)` 唯一防重放。采纳时可修改正文并写正式记忆；拒绝只改变建议状态。关闭 `projects.memory_enabled` 时 worker 不记录新建议。 |
+| `egress_allowlist_state` | 单行（`id = 1`）、`hosts`（当前生效域名）、`ips`（解析后的 IP / 网段）、`synced_at`、`last_error` | worker 每次同步后写入。API 保存设置时把 `synced_at` 置空作为「待同步」信号，worker 空闲 tick 看到后立即应用。解析失败时 `ips` 保持上一次的值，`last_error` 记录原因。 |
 | `skill_imports` | `kind` (`discover`/`install`)、`scope` (`platform`/`project`)、`project_id`（scope 决定可空，CHECK）、`requested_by`、`source_url`、`skill_name`、`status`（queued/running/succeeded/failed）、`result`、`error`、时间列 | 公开 GitHub 仓库导入队列。发现结果只含候选名称 / 描述 / 路径；安装成功后现有技能表记录 `source_url/source_commit/source_path/source_cli_version`。临时仓库目录在 job 结束后删除，worker 重启把 running 标失败并清理。 |
 | `session_operations` | `project_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
 
@@ -214,6 +215,8 @@ data/
 
 **项目长期记忆**（`memory.ts` / `memory-prompt.ts`）：worker 每轮读取 `projects.memory_enabled` 与正式 `project_memories`，把确认内容追加到本次 APPEND_SYSTEM；待确认建议不注入。关闭时系统提示明确禁止读取 / 更新。runner 守卫注册 `suggest_project_memory` JSON-schema 工具，校验长度、开关与 DLP；worker 配对工具 start/end，仅成功事件写入 pending 建议并防重。成员在 API 采纳 / 拒绝后，下一次任务才使用新记忆。 |
 
+**出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
+
 **仓库技能导入**（`skill-import.ts` + runner `resources/skill-import.mjs`）：API 只接受公开 GitHub URL 或 `owner/repo`，拒绝本地路径、SSH、userinfo 与查询参数。worker 在 `skillImport` 用途的一次性加固容器里运行固定 `skills@1.12.2` 的 `resolveSource` / `installSkills`（universal copy、拒绝符号链接与重名目录、关闭遥测），运行时不 npx。发现返回候选；安装后读取临时目录并调用与上传完全相同的 `apps/api/src/lib/skill-validation.ts`（Fastify 无关的纯校验）→ 事务写现有技能与附带文件表 → 记录来源 → 删除容器与临时目录。CLI 只下载，不执行仓库脚本。 |
 
 ## 预览鉴权与分享访问
@@ -258,6 +261,8 @@ data/
 | `POST /api/projects/:id/memory`、`PATCH/DELETE .../memory/:memoryId` | 已实现 | 手动添加、编辑、删除长期记忆；正文 ≤ 2000 字、高危 DLP、每项目 50 条；关闭时 409 `memory_disabled` |
 | `POST /api/projects/:id/memory/suggestions/:id/accept` | 已实现 | editor+；可附 `{ content }` 修改后采纳，事务写正式记忆并标记 accepted |
 | `POST /api/projects/:id/memory/suggestions/:id/reject` | 已实现 | editor+；pending → rejected，不进入正式记忆 |
+| `GET /api/settings/egress` | 已实现 | 任意登录用户可读：开关、管理员域名、内置域名、当前生效域名、IP 数、最近同步时间与错误。`syncedAt === null` 表示已保存但尚未应用 |
+| `PATCH /api/admin/settings/egress` | 已实现 | 仅管理员。body `{ enabled?, hosts? }`（整体替换域名列表，每行一个主机名或 IPv4 / 网段）；格式无效 400 `invalid_egress_host`。落库前规范化，只改开关不丢域名；保存后置 `synced_at = NULL` 让 worker 立即同步 |
 | `POST /api/skills/imports/discover` | 已实现 | 异步解析公开仓库。body `{ scope, projectId?, sourceUrl }`；平台仅 admin，项目 editor+ 且未归档。返回 202 与 queued 任务，同一用户最多 3 个活跃导入 |
 | `POST /api/skills/imports` | 已实现 | 异步安装选中技能，额外 body `{ skillName }`；下载后经统一校验写库并返回来源元数据 |
 | `GET /api/skills/imports/:id` | 已实现 | 轮询任务状态 / 候选 / 结果。平台任务登录可读，项目任务按项目可见权限；前端每 1.5s 轮询活跃任务 |

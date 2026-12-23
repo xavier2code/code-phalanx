@@ -125,7 +125,7 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
     await writeAgentDir(syntheticRun, credential, projectMemoryPrompt(projectMemory));
     await fixOwnership(operation.projectId);
 
-    const proc = startPiContainer({
+    const proc = await startPiContainer({
       containerName,
       projectId: operation.projectId,
       piArgs: [
