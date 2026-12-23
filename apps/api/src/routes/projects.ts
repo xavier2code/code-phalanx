@@ -1,4 +1,4 @@
-import { desc, eq, getTableColumns } from "drizzle-orm";
+import { desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { LIMITS } from "@phalanx/shared";
@@ -28,7 +28,11 @@ export async function projectRoutes(app: FastifyInstance) {
   app.get("/projects", async (req) => {
     const user = await requireUser(req);
     const rows = await db
-      .select({ ...getTableColumns(projects), role: projectMembers.role })
+      .select({
+        ...getTableColumns(projects),
+        role: projectMembers.role,
+        memberCount: sql<number>`(select count(*)::int from project_members pm where pm.project_id = ${projects.id})`,
+      })
       .from(projects)
       .innerJoin(projectMembers, eq(projectMembers.projectId, projects.id))
       .where(eq(projectMembers.userId, user.id))
