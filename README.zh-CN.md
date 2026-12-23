@@ -34,7 +34,7 @@
 | `AGENTS.md` | 编码代理、维护者 | 仓库约束：必须遵守的规则（联调踩坑）、常用命令、代码与提交约定 |
 | `DESIGN.md` | 前端开发者 | `apps/web` 设计契约：token、组件、页面规则与动效 |
 | [docs/backend.md](docs/backend.md) | 后端开发者、排障 | 后端单一事实来源：数据模型与状态机、存储布局、运行生命周期、预览鉴权、API 一览 |
-| [docs/architecture.html](docs/architecture.html) | 维护者、新成员 | 可交互的系统架构图（离线单文件 HTML）：分层结构、运行链路、发布与预览、安全边界 |
+| [docs/architecture.svg](docs/architecture.svg) | 维护者、新成员 | 系统架构图（SVG）：四层结构、运行与发布链路、预览隔离、出站边界 |
 | [docs/evolution.md](docs/evolution.md) | 维护者、架构设计者 | 从静态交付到通用代码工作区、单机全栈预览和外部分布式运行环境的演进路线 |
 | [docs/pi-agent/](docs/pi-agent/README.md) | 需要了解 Pi 的开发者 | 第三方依赖 Pi 1.10.0 的中文参考（非本项目代码文档） |
 | `runner/resources/*.md` | 生成站点时的运行时注入 | 不属于项目文档：系统提示与默认设计语言；通用交付规则集中在这里，不再使用内置技能 |
@@ -43,20 +43,7 @@
 
 ## 架构
 
-```text
-                ┌────────────────── 部署服务器 · Docker Compose ──────────────────┐
-app.xavier2book.site ──► Caddy :80/:443
-                          ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
-                          └─ 其他      ──► /srv/web (React SPA 构建产物)
-preview.xavier2book.site ► Caddy（独立 CSP，平台 cookie 不共享）
-                          ├─ /s/<token> /access/<grant> ─► api（换发预览域 HttpOnly cookie）
-                          └─ /p/<pid>/<vid>/ ──► forward_auth(api) ──► /srv/previews（Caddy 只读静态文件）
-
-worker (与 docker.sock 同容器，通过 docker CLI 拉起一次性容器)
-  ├─ 轮询 materials(pending) → markitdown 容器（断网）→ storage/materials/*.md
-  └─ 抢占 runs(queued) → 工作区/agent 目录 → Pi RPC 容器（-e 守卫扩展）→ 归一化事件写 run_events
-                        → 发布前三道检查 → 校验构建（断网一次性容器）→ 发布版本（previews + source.zip）
-```
+![Code Phalanx 系统架构图](docs/architecture.svg)
 
 关键设计（摘要；表结构、状态机、运行生命周期与接口细节以 [docs/backend.md](docs/backend.md) 为准）：
 

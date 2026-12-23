@@ -34,7 +34,7 @@ A self-hosted collaborative Agent development platform: teams work together in s
 | `AGENTS.md` | Coding agents, maintainers | Repository constraints: must-follow rules (learned in integration), common commands, code and commit conventions |
 | `DESIGN.md` | Frontend developers | Design contract for `apps/web`: tokens, components, page rules, motion |
 | [docs/backend.md](docs/backend.md) | Backend developers, troubleshooting | Single source of truth for the backend: data model and state machine, storage layout, run lifecycle, preview auth, API overview |
-| [docs/architecture.html](docs/architecture.html) | Maintainers, new contributors | Interactive system architecture diagram (offline single HTML): layers, run flow, publish & preview flow, security boundaries |
+| [docs/architecture.svg](docs/architecture.svg) | Maintainers, new contributors | System architecture diagram (SVG): four layers, run & publish flows, preview isolation, egress boundaries |
 | [docs/evolution.md](docs/evolution.md) | Maintainers, architects | Evolution from static delivery to general code workspaces, single-host fullstack previews, and external distributed runtime environments |
 | [docs/pi-agent/](docs/pi-agent/README.md) | Developers who need to understand Pi | Chinese reference for the third-party dependency Pi 1.10.0 (not a code doc for this project) |
 | `runner/resources/*.md` | Runtime injection for generated sites | Not project docs: system prompt and default design language; general delivery rules live here rather than in a built-in skill |
@@ -43,20 +43,7 @@ Real server addresses, SSH aliases, and DNS records are never written into this 
 
 ## Architecture
 
-```text
-                ┌────────────────── Deployment server · Docker Compose ──────────────────┐
-app.xavier2book.site ──► Caddy :80/:443
-                          ├─ /api/*  ──► api (Fastify + better-auth + Drizzle) ──► Postgres:5432
-                          └─ other    ──► /srv/web (React SPA build output)
-preview.xavier2book.site ► Caddy (separate CSP, platform cookies not shared)
-                          ├─ /s/<token> /access/<grant> ─► api (mints preview-domain HttpOnly cookie)
-                          └─ /p/<pid>/<vid>/ ──► forward_auth(api) ──► /srv/previews (Caddy read-only static files)
-
-worker (same container as docker.sock, launches one-shot containers via docker CLI)
-  ├─ poll materials(pending) → markitdown container (offline) → storage/materials/*.md
-  └─ claim runs(queued) → workspace / agent dir → Pi RPC container (-e guard extension) → normalized events into run_events
-                        → three pre-publish checks → verified build (offline one-shot container) → publish version (previews + source.zip)
-```
+![Code Phalanx architecture diagram](docs/architecture.svg)
 
 Key design (summary; tables, state machine, run lifecycle, and API details are defined in [docs/backend.md](docs/backend.md)):
 
