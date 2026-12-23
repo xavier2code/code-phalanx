@@ -101,6 +101,9 @@
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
     0 28px 64px -28px rgb(0 0 0 / 0.85);
+  /* 暗色不做凹陷胶囊：选中态靠 accent 底色与深底的对比；用 Tailwind 的空阴影占位而非 none，
+     否则会污染 box-shadow 合成列表，让 focus-visible 环失效 */
+  --shadow-inset: 0 0 #0000;
   --ring: oklch(0.72 0.16 262);
   --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
@@ -185,19 +188,25 @@
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* 编辑感 expo-out 缓动：滚动换字、进度光带等「展示型」动效 */
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；定向双色阴影形成「光从左上来」的静态凸起感：
-     右下深影（从 --foreground 派生，不硬编码调色板）+ 左上白色高光，卡片像从同一块材料里凸出来
-     （新拟态）。高光能看见靠的是 --background 比 --card 低一档，两者要一起调。
+  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；定向双色阴影形成「光从左上来」的静态凸起感。
+     卡片比背景白，所以左上高光必须是「倒角」而不是「受光面」：低不透明度、小偏移、小模糊
+     （太亮会像从卡片里渗出来的光，把左上边缘吃掉）。深影从 --foreground 派生，不硬编码调色板。
+     高光能看见靠的是 --background 比 --card 低一档，两者要一起调。
      lift = soft 的加深版：深影更大更扩散、高光不变，只用于可点击卡片 hover（项目卡 / 登录卡）。
      overlay = 弹窗 / 下拉 / Tooltip 等浮层专用：只有定向深影 + 近距接触影，**不带左上高光**——
-     浮层常压在黑色遮罩上，白色高光会读成发光。暗色值在 .dark 覆盖为顶部高光 + 深投影（深底上不做双色）。 */
+     浮层常压在黑色遮罩上，白色高光会读成发光。
+     inset = 「凹陷 = 控件」：顶栏导航选中胶囊等选中态，方向与 soft 相反（左上内阴影深、右下内阴影亮），
+     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 归零（暗色胶囊靠底色对比）。 */
   --shadow-soft: 8px 8px 18px color-mix(in oklab, var(--foreground) 12%, transparent),
-    -8px -8px 18px rgb(255 255 255 / 0.95);
+    -6px -6px 14px rgb(255 255 255 / 0.6);
   --shadow-lift: 12px 12px 28px color-mix(in oklab, var(--foreground) 16%, transparent),
-    -8px -8px 18px rgb(255 255 255 / 0.95);
+    -6px -6px 14px rgb(255 255 255 / 0.6);
   --shadow-overlay:
     0 1px 2px rgb(0 0 0 / 0.06),
     8px 8px 24px color-mix(in oklab, var(--foreground) 12%, transparent);
+  --shadow-inset:
+    inset 3px 3px 6px color-mix(in oklab, var(--foreground) 10%, transparent),
+    inset -3px -3px 6px rgb(255 255 255 / 0.8);
 }
 
 /* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */

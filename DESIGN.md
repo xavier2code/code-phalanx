@@ -77,6 +77,7 @@ shadows:
   soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色为定向双色（右下深影 + 左上高光，新拟态）；暗色为顶部 1px 高光 + 极细内缘 + 深投影
   lift: var(--shadow-lift)                   # 仅可点击卡片 hover（项目卡 / 登录卡）；浅色为 soft 的加深版（深影更大，高光不变）
   overlay: var(--shadow-overlay)             # 弹窗与浮层专用：浅色为定向深影 + 近距接触影、无左上高光（遮罩上会发光）；暗色同 lift
+  inset: var(--shadow-inset)                 # 「凹陷 = 控件」：顶栏导航选中胶囊；浅色为反向内阴影，暗色归零（靠底色对比）
 
 motion:
   fast: 120ms
@@ -263,7 +264,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - 页面外壳（顶栏 + `max-w-7xl` + 页边距 + 顶部氛围光）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽或铺背景。
 - **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key / 个人记忆」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
-- **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角胶囊（选中态 `bg-accent text-foreground`，非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口 / 主题切换 / 退出。
+- **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角胶囊（选中态 `bg-accent text-foreground shadow-(--shadow-inset)`：凹陷，与凸起卡片形成反差；非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口 / 主题切换 / 退出。
 - **内容区**：`max-w-7xl`，`px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12`；页面纵向节奏大区块 `space-y-6`，卡片内部子块 `space-y-3`。
 - **页面背景**：`Layout` 根节点 `.app-shell` 在 `--background` 上叠两团极淡的顶部径向氛围光（靛蓝 + 靛紫，`background-repeat: no-repeat`），不使用图片；暗色下才明显，浅色下几乎不可见。
 - 双栏内容用 `grid items-start gap-4 lg:grid-cols-2`（如 ProjectDetail 的材料 / 当前版本、版本历史 / 运行记录）。
@@ -271,7 +272,8 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ## Elevation & Depth
 
-- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
+- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上低不透明度、小偏移的白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；高光只能是「倒角」不能是「受光面」——卡片比背景白，高光太亮会像从卡片里渗出来的光、把左上边缘吃掉。暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
+- **凸起 = 内容，凹陷 = 控件**：顶栏导航选中胶囊挂 `--shadow-inset`（左上内阴影深、右下内阴影亮，方向与卡片相反），和卡片形成「按下去」的反差；暗色下 inset 归零，靠底色对比。不要给 `Card` 或其他内容块用 inset。
 - `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边。
 - 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-overlay)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
 - 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-overlay)`）只用于：Dialog、AlertDialog、Select / Tooltip 内容、`ActiveRunsIndicator` 下拉与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。
