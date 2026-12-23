@@ -61,6 +61,7 @@ export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; 
   const writeContent = typeof input.content === "string" ? input.content : "";
   const oldText = typeof input.oldText === "string" ? input.oldText : "";
   const newText = typeof input.newText === "string" ? input.newText : "";
+  const hasSpecificContent = Boolean(command || writeContent || oldText || newText || Object.keys(input).length > 0);
 
   useEffect(() => {
     if (streaming && running && !manuallyClosed.current) setOpen(true);
@@ -109,6 +110,12 @@ export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; 
           )}
           {item.outputTruncated && <p className="text-[10px] text-muted-foreground">结果过长，已脱敏并截断；完整文件请查看运行产物。</p>}
           {!output && running && <p className="text-muted-foreground">正在等待工具结果…</p>}
+          {!output && !running && !hasSpecificContent && (
+            <div className="rounded-md bg-muted/50 px-2.5 py-2 text-muted-foreground">
+              <p className="font-medium">{item.detail ? `执行摘要：${item.detail}` : "该工具已结束，但未返回详细参数或结果。"}</p>
+              <p className="mt-1 text-[10px]">状态：{item.isError ? "执行失败" : "执行完成"}{item.durationMs !== undefined ? ` · 耗时 ${item.durationMs}ms` : ""}</p>
+            </div>
+          )}
         </div>
       )}
     </article>
