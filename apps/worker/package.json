@@ -7,7 +7,7 @@
     "dev": "tsx watch src/index.ts",
     "start": "tsx src/index.ts",
     "test:it": "tsx test/pi-rpc.it.ts",
-    "test:unit": "tsx test/hardening.test.ts && tsx test/dlp.test.ts && tsx test/housekeeping.test.ts && tsx test/recorder.test.ts && tsx test/site-gate.test.ts && tsx test/events.test.ts && tsx test/session-stats.test.ts && tsx test/prompt-wizard.test.ts && tsx test/run-limits.test.ts && tsx test/egress.test.ts && tsx test/memory.test.ts && tsx test/skills.test.ts && tsx test/workbench.test.ts",
+    "test:unit": "tsx test/hardening.test.ts && tsx test/dlp.test.ts && tsx test/housekeeping.test.ts && tsx test/recorder.test.ts && tsx test/site-gate.test.ts && tsx test/events.test.ts && tsx test/session-stats.test.ts && tsx test/prompt-wizard.test.ts && tsx test/run-limits.test.ts && tsx test/egress.test.ts && tsx test/memory.test.ts && tsx test/personal-memory.test.ts && tsx test/skills.test.ts && tsx test/workbench.test.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

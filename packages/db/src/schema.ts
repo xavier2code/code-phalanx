@@ -38,6 +38,8 @@ export const users = pgTable("users", {
   emailVerified: boolean("email_verified").notNull().default(false),
   image: text("image"),
   bio: text("bio").notNull().default(""),
+  /** 全局个人记忆默认关闭；由用户在个人中心显式开启 */
+  personalMemoryEnabled: boolean("personal_memory_enabled").notNull().default(false),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
   createdAt: createdAt(),
@@ -554,6 +556,24 @@ export const platformSkillFiles = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("platform_skill_files_skill_path").on(t.skillId, t.path)],
+);
+
+/**
+ * 全局个人记忆：跨项目的个人偏好与习惯，只属于本人。
+ * scope 决定能否进入共享项目：private 只在自己是 owner 的项目使用；
+ * shared 是用户明确选择「可用于所有项目」，会进入其他成员可见的运行记录。
+ */
+export const personalMemories = pgTable(
+  "personal_memories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    content: text("content").notNull(),
+    scope: text("scope").notNull().default("private"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("personal_memories_user_idx").on(t.userId, t.createdAt)],
 );
 
 export const projectMemories = pgTable(

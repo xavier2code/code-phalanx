@@ -7,8 +7,8 @@ import { agentDir } from "./paths";
 import { PiRpc } from "./rpc";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
-import { loadProjectMemoryState } from "./memory";
-import { projectMemoryPrompt } from "./memory-prompt";
+import { loadPersonalMemoryState, loadProjectMemoryState } from "./memory";
+import { combinedMemoryPrompt } from "./memory-prompt";
 import {
   parseCompactionResult,
   parseSessionStats,
@@ -122,7 +122,8 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
     await syncSkills(operation.projectId, await loadProjectSkills(operation.projectId));
     await syncPlatformSkills(operation.projectId, await loadPlatformSkills());
     const projectMemory = await loadProjectMemoryState(operation.projectId);
-    await writeAgentDir(syntheticRun, credential, projectMemoryPrompt(projectMemory));
+    const personalMemory = await loadPersonalMemoryState(operation.userId, operation.projectId);
+    await writeAgentDir(syntheticRun, credential, combinedMemoryPrompt(projectMemory, personalMemory));
     await fixOwnership(operation.projectId);
 
     const proc = await startPiContainer({

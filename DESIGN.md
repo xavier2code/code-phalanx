@@ -251,7 +251,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ```
 
 - 页面外壳（顶栏 + `max-w-7xl` + 页边距 + 顶部氛围光）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽或铺背景。
-- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
+- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key / 个人记忆」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
 - **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角胶囊（选中态 `bg-accent text-foreground`，非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口 / 主题切换 / 退出。
 - **内容区**：`max-w-7xl`，`px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12`；页面纵向节奏大区块 `space-y-6`，卡片内部子块 `space-y-3`。
 - **页面背景**：`Layout` 根节点 `.app-shell` 在 `--background` 上叠两团极淡的顶部径向氛围光（靛蓝 + 靛紫，`background-repeat: no-repeat`），不使用图片；暗色下才明显，浅色下几乎不可见。
@@ -299,6 +299,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
   - 状态与警示：`ErrorState` / `ErrorBoundary` 的错误图标、上传队列与 Settings 测试结果的 `CircleCheck` / `CircleX`、`RunStream` 的错误警示；
   - 进行中：提交类按钮 pending 时用 `Loader2` + `animate-spin`（文案同步改「…中」）；顶栏活跃任务、`RunStream` 状态行与登录页底部改用 `MarchDecor` 像素 GIF 指示；
   - 展开 / 收起方向：单个 `ChevronDown` 旋转（折叠面板、`RunStream` 思考过程、Radix `Select` 默认箭头）；
+  - 项目卡片标识：卡片左侧默认项目图标 `FolderKanban`（`size-9` 圆角 `bg-primary/10 text-primary`，暂不支持自定义）与右上角参与人数 `Users` 图标（仅用于项目卡片，均 `aria-hidden="true"`，不用于其他卡片标题或装饰）；
   - 品牌标识 `BrandMark` / `BrandBadge`（登录 / 注册页品牌锁存复用顶栏 `BrandBadge`，深浅色统一走 `--primary` 底色）。
 - 图标库统一用 `lucide-react`，不引入第二套图标库，不用 emoji 或字符（`→`、`✓`）冒充图标。
 - 图标尺寸：按钮内图标由 `Button` 的 `[&_svg]` 规则自动取 16px（`xs` / `icon-xs` 取 12px），按钮外的状态图标用 `size-3.5` / `size-4`，不手写任意值。
@@ -327,7 +328,8 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 文件上传区用虚线 `border-dashed` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」；admin 显示平台技能上传 / 编辑 / 删除，member 只读，项目技能在项目详情内管理。
-- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 个人中心新增 `PersonalMemoryPanel`：默认关闭，启用后可添加 / 编辑 / 删除；每条作用域为「仅自己 / 所有项目」，前者 secondary Badge、后者 warning Badge。新建 private 可直接保存；新建 shared 或 private → shared 必须先弹 `AlertDialog` 说明「其他成员可能在运行记录、摘要或成果里看到」，确认后才带 `confirmShared: true` 提交。已是 shared 的正文编辑不重复确认。关闭后编辑 / 新增禁用，但删除旧数据保留。
+- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
@@ -357,7 +359,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 会话弹窗用 `SessionDialog`：上下文占用用 2px 进度条与百分比，85% 以上 `bg-destructive`；消息 / 累计 token / 费用三列统计卡。整理与重置不改动站点文件，重置必须 `AlertDialog` 说明旧对话不再带入；整理后 token 若是估算值必须显示「估算」Badge，不冒充精确值。
 - 服务器资源面板用 `ServerResourcesPanel`（管理「监控 → 服务器资源」分区）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
 - 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，头部仍可打开「项目技能」「项目记忆」弹窗做只读查看（无上传 / 删除 / 编辑 / 启停入口）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
-- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
+- 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）。项目卡片标题行左侧为 `size-9` 圆角 `bg-primary/10 text-primary` 默认项目图标（`FolderKanban`，`aria-hidden`），右侧为参与人数（`Users` `size-3.5` + `tabular-nums` 数量，含所有者，`title="参与人数"`，读屏文案含「人参与」），已归档 Badge 与参与人数并排；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。

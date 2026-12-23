@@ -60,6 +60,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 27. **仓库技能导入只能经 `skill_imports` 队列在 worker 的一次性容器中执行**，不得在 API / 宿主机直接 npx。CLI 固定 `skills@1.12.2` 并用 programmatic API；第一版只接受公开 GitHub，禁止 SSH / 本地路径 / 凭据 URL。CLI 输出只是候选与临时文件，写库前必须调用 Fastify 无关的 `skill-validation.ts` 完整校验，保存 commit / source path / CLI 版本并清理临时目录。新增出网用途只能加 `skillImport`，不要给其他断网容器开口。
 28. **正式项目记忆与 Agent 建议必须分离**。只有 `project_memories` 能经 `memory-prompt.ts` 注入后续系统提示；`project_memory_suggestions` 永远 pending 到成员采纳。Agent 只能用 `suggest_project_memory` 工具提交建议，worker 必须防重放、DLP 与开关检查；关闭 `memory_enabled` 时既不读取也不更新。纯提示函数不得顶层 import DB / env。
 29. **出站白名单默认关闭，开启后靠固定容器 IP 隔离**。规则只匹配 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入），所以这两个容器必须经 `egress-ip.ts` 拿固定 IP；不要改回默认 IP 分配，否则白名单对它们无效。纯逻辑只在 `@phalanx/shared/egress`（无 Node API，浏览器也用）；`egress-rules.ts` 只做 DNS 解析。解析失败保持现有规则，不要改成清空。回环 / 云元数据 / 链路本地永远拒绝，即使管理员显式填写。识别不到宿主 DNS 时拒绝启用。IPv6 转发在开启期间全拒，扩展 v6 支持前不要放宽。
+30. **个人记忆默认关闭、仅本人手动维护，shared 暴露必须显式确认**。`loadPersonalMemoryState` 的 SQL 必须保留「owner 项目可读 private + shared，协作项目只读 shared」；不要按项目成员身份放开 private。`personalMemoryPrompt` 要禁止把偏好外泄到产物 / 项目建议。API 先 `ownMemory` 再查开关，不能通过错误码泄露他人 ID；管理员也没有代管入口。
 
 ## 代码约定
 
