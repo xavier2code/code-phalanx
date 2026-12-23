@@ -34,6 +34,7 @@ A self-hosted collaborative Agent development platform: teams work together in s
 | `AGENTS.md` | Coding agents, maintainers | Repository constraints: must-follow rules (learned in integration), common commands, code and commit conventions |
 | `DESIGN.md` | Frontend developers | Design contract for `apps/web`: tokens, components, page rules, motion |
 | [docs/backend.md](docs/backend.md) | Backend developers, troubleshooting | Single source of truth for the backend: data model and state machine, storage layout, run lifecycle, preview auth, API overview |
+| [docs/evolution.md](docs/evolution.md) | Maintainers, architects | Evolution from static delivery to general code workspaces, single-host fullstack previews, and external distributed runtime environments |
 | [docs/pi-agent/](docs/pi-agent/README.md) | Developers who need to understand Pi | Chinese reference for the third-party dependency Pi 1.10.0 (not a code doc for this project) |
 | `runner/resources/*.md` | Runtime injection for generated sites | Not project docs: system prompt and default design language; general delivery rules live here rather than in a built-in skill |
 
