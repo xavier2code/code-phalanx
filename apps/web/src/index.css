@@ -8,7 +8,9 @@
 
 :root {
   --radius: 0.875rem;
-  --background: oklch(0.985 0.004 275);
+  /* 浅色页面底压到 L .955（而非接近纯白）：白卡片的左上高光要有余量才可见，
+     这是新拟态浮雕（见下方 --shadow-soft）成立的前提；--card 保持纯白 */
+  --background: oklch(0.955 0.006 275);
   --foreground: oklch(0.18 0.018 275);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.018 275);
@@ -23,7 +25,9 @@
   --muted: oklch(0.965 0.007 275);
   /* 对比度：0.5（约 5.8:1）在 text-xs 下满足 AA 并保留层级感 */
   --muted-foreground: oklch(0.5 0.014 275);
-  --accent: oklch(0.945 0.028 272);
+  /* 浅色 accent 比页面底（L .955）低 ~0.04 并带靛蓝色相：顶栏选中胶囊 / 选中行全强度可辨，
+     /60 透明度下仍是轻 hover；页面底变动时这里要跟着调 */
+  --accent: oklch(0.915 0.03 272);
   --accent-foreground: oklch(0.41 0.13 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
@@ -89,6 +93,11 @@
     inset 0 0 0 1px rgb(255 255 255 / 0.025),
     0 20px 48px -28px rgb(0 0 0 / 0.78);
   --shadow-lift:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.09),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 28px 64px -28px rgb(0 0 0 / 0.85);
+  /* 暗色浮层：与暗色 lift 同值（顶部高光是贴边的 1px 线，在遮罩上不会发光） */
+  --shadow-overlay:
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
     0 28px 64px -28px rgb(0 0 0 / 0.85);
@@ -176,10 +185,19 @@
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* 编辑感 expo-out 缓动：滚动换字、进度光带等「展示型」动效 */
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；零偏移全向阴影（四边均匀）形成静态凸起感：
-     近距细影收边 + 远距柔影扩散，边缘清晰不发虚。暗色值在 .dark 覆盖为顶部高光 + 深投影。 */
-  --shadow-soft: 0 0 12px -2px rgb(0 0 0 / 0.06), 0 0 28px -4px rgb(0 0 0 / 0.08);
-  --shadow-lift: 0 0 16px -2px rgb(0 0 0 / 0.08), 0 0 36px -4px rgb(0 0 0 / 0.12);
+  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；定向双色阴影形成「光从左上来」的静态凸起感：
+     右下深影（从 --foreground 派生，不硬编码调色板）+ 左上白色高光，卡片像从同一块材料里凸出来
+     （新拟态）。高光能看见靠的是 --background 比 --card 低一档，两者要一起调。
+     lift = soft 的加深版：深影更大更扩散、高光不变，只用于可点击卡片 hover（项目卡 / 登录卡）。
+     overlay = 弹窗 / 下拉 / Tooltip 等浮层专用：只有定向深影 + 近距接触影，**不带左上高光**——
+     浮层常压在黑色遮罩上，白色高光会读成发光。暗色值在 .dark 覆盖为顶部高光 + 深投影（深底上不做双色）。 */
+  --shadow-soft: 8px 8px 18px color-mix(in oklab, var(--foreground) 12%, transparent),
+    -8px -8px 18px rgb(255 255 255 / 0.95);
+  --shadow-lift: 12px 12px 28px color-mix(in oklab, var(--foreground) 16%, transparent),
+    -8px -8px 18px rgb(255 255 255 / 0.95);
+  --shadow-overlay:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    8px 8px 24px color-mix(in oklab, var(--foreground) 12%, transparent);
 }
 
 /* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */

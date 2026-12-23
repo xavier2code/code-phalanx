@@ -74,8 +74,9 @@ spacing:
   width-page: max-w-7xl                      # 全站页面统一宽度（App shell）
 
 shadows:
-  soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色零偏移全向柔影；暗色为顶部 1px 高光 + 极细内缘 + 深投影
-  lift: var(--shadow-lift)                   # 仅可点击卡片 hover、弹窗与浮层使用
+  soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色为定向双色（右下深影 + 左上高光，新拟态）；暗色为顶部 1px 高光 + 极细内缘 + 深投影
+  lift: var(--shadow-lift)                   # 仅可点击卡片 hover（项目卡 / 登录卡）；浅色为 soft 的加深版（深影更大，高光不变）
+  overlay: var(--shadow-overlay)             # 弹窗与浮层专用：浅色为定向深影 + 近距接触影、无左上高光（遮罩上会发光）；暗色同 lift
 
 motion:
   fast: 120ms
@@ -185,13 +186,13 @@ components:
 
 Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材料、提示词、技能与连续会话，共同构建和迭代应用、内部工具与交互原型。界面需要让每位协作者都能看懂项目进展、Agent 正在做什么、失败原因与下一步操作。
 
-设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻：靛蓝方阵背景、左品牌与单句主标语、右表单的分栏与右侧暗色卡片（沿用系统暗色 token）；系统内不把背景图或大面积光纹搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、暖白底、柔和浮雕，通过顶栏 `ThemeToggle` 切换。
+设计气质：暗夜里的安静工作台。默认进入即暗色：背景是接近 `--brand-ink` 的深靛蓝暗场，页面顶部只有一层极淡的品牌色氛围光；顶栏是半透明轻玻璃，内容区靠更大的留白与克制的浮雕卡片拉开层次。登录页是品牌时刻：靛蓝方阵背景、左品牌与单句主标语、右表单的分栏与右侧暗色卡片（沿用系统暗色 token）；系统内不把背景图或大面积光纹搬进工作区。浅色主题作为同源备选保留：同一靛蓝色相、浅灰底、白卡片定向双色浮雕，通过顶栏 `ThemeToggle` 切换。
 
 **Key Characteristics:**
 
 - **暗色默认、暗色优先**：新页面与组件先在暗色下成立，再检查浅色；禁止只适配其中一种主题或依赖白底假设。
 - 主操作每页至多一个：`Button` 默认 variant；次操作 `outline`，行内操作 `ghost`。
-- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 浮起（暗色下为顶部极细高光 + 深投影）。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
+- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 浮起（浅色下是定向双色阴影：右下深影 + 左上高光，像从同一块材料里凸出来；暗色下为顶部极细高光 + 深投影）。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
 - 材质克制：**玻璃只用于顶栏、登录卡片与浮层**（Dialog / AlertDialog / Select / Tooltip / 下拉菜单 / toast）；普通卡片保持实色浮雕，不做整体模糊。
 - 状态色是**唯一权威映射**：同一状态全站同一 Badge variant，映射集中在 `apps/web/src/lib/status.ts`。
 - 文案全部简体中文，面向非技术用户：说「正在生成页面」而不是内部事件名；错误给出可读原因与建议。
@@ -203,14 +204,14 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - `--primary` 靛蓝（hue 262）：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图；暗色下提亮，浅色下沉稳。
 - 用量热力图色阶 `--heat-0` … `--heat-4`：`--heat-0` 为无消耗格的中性底，1–4 档沿 `--primary` 靛蓝色相由浅到深；只表达相对强度，不映射固定数值阈值。`UsageHeatmap` 按当前范围本人单日最高值开方分 4 档，切换范围即重算。
-- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（暗色下为略亮的靛紫灰）。
+- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（浅色下比 `--background` 低约 0.04 明度并带靛蓝色相，页面底变动时要跟着调；暗色下为略亮的靛紫灰）。
 - 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏品牌背景（恒定 `--brand-ink` 叠 `assets/auth-bg.jpg` 靛蓝方阵光纹，已压暗一档避免比工作区更艳）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
 
 ### Surface
 
 | Token | 用途 |
 | --- | --- |
-| `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`） |
+| `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`；浅色为 L .955 的浅灰，比白卡片低一档，让卡片的左上高光可见——不要再调回接近纯白，否则浅色浮雕失效） |
 | `--card` | 卡片底（浮雕主体，比背景抬升一档） |
 | `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，可叠玻璃） |
 | `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；暗色下比卡片更沉） |
@@ -270,10 +271,10 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ## Elevation & Depth
 
-- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是四边均匀零偏移柔影；暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。
-- `--shadow-lift` 用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）以及 Dialog / AlertDialog / 下拉 / Tooltip 等浮层。
-- 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-lift)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
-- 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-lift)`）只用于：Dialog、AlertDialog、Select / Tooltip 内容、`ActiveRunsIndicator` 下拉与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。
+- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
+- `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边。
+- 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-overlay)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
+- 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-overlay)`）只用于：Dialog、AlertDialog、Select / Tooltip 内容、`ActiveRunsIndicator` 下拉与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。
 - 遮罩：Dialog / AlertDialog 使用 `bg-black/50 dark:bg-black/65` + `backdrop-blur-xs`，暗色下比浅色略深以压住背景氛围光。
 
 ## Shapes
@@ -291,7 +292,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
 - 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
 - 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-lift) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用同一玻璃浮层 + `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉用同一玻璃浮层 + `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差与前后层次、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
