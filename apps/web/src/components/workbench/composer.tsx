@@ -165,7 +165,7 @@ export function Composer({ project, materials, credentials, providers, active, p
           onChange={(event) => setPrompt(event.target.value)}
           placeholder="描述要构建的应用或工具…"
           aria-label="生成提示词"
-          className="min-h-20 resize-none rounded-none border-0 px-3 py-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
+          className="no-scrollbar max-h-40 min-h-20 resize-none rounded-none border-0 px-3 py-3 text-sm shadow-none focus-visible:border-0 focus-visible:ring-0 dark:bg-transparent"
         />
 
         {credentials.length === 0 && (
@@ -230,7 +230,7 @@ export function Composer({ project, materials, credentials, providers, active, p
           <div id="composer-materials" className="border-t border-border/70 bg-muted/20 px-3 pb-3">
             <p className="pt-3 text-[11px] text-muted-foreground">未勾选时使用全部已解析材料；支持 .docx / .md / .pdf。</p>
             {materials.length > 0 && (
-              <ul className="max-h-48 space-y-1 overflow-y-auto py-2">
+              <ul className="no-scrollbar max-h-48 space-y-1 overflow-y-auto py-2">
                 {materials.map((material) => {
                   const status = materialStatusMeta(material.status);
                   const dlpCount = material.dlpHits?.reduce((sum, hit) => sum + hit.count, 0) ?? 0;

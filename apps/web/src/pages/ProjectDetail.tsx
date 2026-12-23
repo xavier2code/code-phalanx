@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ProjectTree, type ProviderPreset, type RunFile, type RunTreeNode, type VersionTreeNode } from "@phalanx/shared";
-import { Activity, Archive, ArchiveRestore, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Square, Users } from "lucide-react";
+import { Activity, Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Square, Users } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { DropdownMenu } from "radix-ui";
@@ -8,7 +8,9 @@ import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
+import { ProjectMemoryDialog } from "@/components/project-memory-dialog";
 import { ProjectMembersDialog } from "@/components/project-members-dialog";
+import { ProjectSkillsDialog } from "@/components/project-skills-dialog";
 import { PromptLibraryDialog } from "@/components/prompt-library-dialog";
 import { SessionDialog } from "@/components/session-dialog";
 import { ShareDialog } from "@/components/share-dialog";
@@ -24,8 +26,6 @@ import {
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Composer, type CreateRunInput, type ComposerPreset } from "@/components/workbench/composer";
-import { ProjectSkillsPanel } from "@/components/workbench/project-skills-panel";
-import { ProjectMemoryPanel } from "@/components/workbench/project-memory-panel";
 import { PreviewPanel } from "@/components/workbench/preview-panel";
 import { ResizableWorkbench, type WorkbenchPanel } from "@/components/workbench/resizable-workbench";
 import { VersionRunTree } from "@/components/workbench/version-run-tree";
@@ -72,6 +72,8 @@ export default function ProjectDetail() {
   const [editOpen, setEditOpen] = useState(false);
   const [membersOpen, setMembersOpen] = useState(false);
   const [sessionOpen, setSessionOpen] = useState(false);
+  const [skillsOpen, setSkillsOpen] = useState(false);
+  const [memoryOpen, setMemoryOpen] = useState(false);
   const [shareTarget, setShareTarget] = useState<{ versionId: string | null } | null>(null);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
@@ -270,9 +272,9 @@ export default function ProjectDetail() {
   ) : null;
 
   const center = (
-    <div className="grid h-full min-h-0 grid-rows-[minmax(0,1fr)_auto] gap-3 overflow-hidden p-3">
+    <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3">
       {currentRun && selectedRun ? (
-        <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border/70 bg-card" aria-label="运行过程">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card" aria-label="运行过程">
           <header className="shrink-0 border-b border-border/70 px-4 py-3">
             <div className="flex items-center gap-2">
               <Activity className="size-4 text-muted-foreground" />
@@ -301,13 +303,12 @@ export default function ProjectDetail() {
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
             {details.isError && <p className="px-4 pb-4 text-xs text-muted-foreground">详细文件清单暂不可用：{errorMessage(details.error)}</p>}
-            <div className="space-y-3 p-4 pt-0"><ProjectMemoryPanel projectId={id} canEdit={canEdit} archived={archived} /><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
           </div>
         </section>
       ) : (
-        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto"><ProjectMemoryPanel projectId={id} canEdit={canEdit} archived={archived} /><ProjectSkillsPanel projectId={id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} /></div>
+        <div className="min-h-0 flex-1" aria-hidden="true" />
       )}
-      <div className="max-h-full min-h-0 shrink-0 overflow-y-auto overscroll-contain">
+      <div className="no-scrollbar max-h-full min-h-0 shrink-0 overflow-y-auto overscroll-contain">
         <Composer
           project={p}
           materials={materials.data?.materials ?? []}
@@ -393,6 +394,22 @@ export default function ProjectDetail() {
                 </TooltipTrigger>
                 <TooltipContent>成员</TooltipContent>
               </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="项目技能" onClick={() => setSkillsOpen(true)}>
+                    <LibraryBig />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>项目技能</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="项目记忆" onClick={() => setMemoryOpen(true)}>
+                    <Brain />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>项目记忆</TooltipContent>
+              </Tooltip>
             </div>
             <DropdownMenu.Root>
               <Tooltip>
@@ -410,6 +427,8 @@ export default function ProjectDetail() {
                   <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSessionOpen(true)}>会话</DropdownMenu.Item>
                   <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setShareTarget({ versionId: selectedVersionId })}>分享</DropdownMenu.Item>
                   <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setMembersOpen(true)}>成员</DropdownMenu.Item>
+                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenu.Item>
+                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenu.Item>
                 </DropdownMenu.Content>
               </DropdownMenu.Portal>
             </DropdownMenu.Root>
@@ -456,6 +475,8 @@ export default function ProjectDetail() {
       {editOpen && canEdit && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
       {membersOpen && <ProjectMembersDialog projectId={p.id} canManage={canManage} currentUserId={user.id} onClose={() => setMembersOpen(false)} />}
       {sessionOpen && <SessionDialog projectId={p.id} canEdit={canEdit} archived={archived} hasActiveRun={Boolean(liveRun)} hasCredential={(credentials.data?.credentials.length ?? 0) > 0} onClose={() => setSessionOpen(false)} />}
+      {skillsOpen && <ProjectSkillsDialog projectId={p.id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} onClose={() => setSkillsOpen(false)} />}
+      {memoryOpen && <ProjectMemoryDialog projectId={p.id} canEdit={canEdit} archived={archived} onClose={() => setMemoryOpen(false)} />}
       {shareTarget && <ShareDialog projectId={p.id} versions={versions.data?.versions ?? []} initialVersionId={shareTarget.versionId} canEdit={canEdit} archived={archived} onClose={() => setShareTarget(null)} />}
       {promptLibraryOpen && <PromptLibraryDialog projectId={p.id} currentPrompt={currentPrompt} canEdit={canEdit} archived={archived} onApply={applyPrompt} onClose={() => setPromptLibraryOpen(false)} />}
       {skillDialogId && <SkillDialog projectId={p.id} skillId={skillDialogId} canEdit={canEdit} archived={archived} onClose={() => setSkillDialogId(null)} />}

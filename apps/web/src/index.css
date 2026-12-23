@@ -481,6 +481,19 @@
   }
 }
 
+/* 隐藏滚动条但保留滚动：创作区输入框、材料列表与极矮视口下的 Composer 外层不出现可见滚动条。 */
+.no-scrollbar,
+body:has(.workbench-scrollbar) .no-scrollbar {
+  scrollbar-width: none;
+  scrollbar-color: transparent transparent;
+}
+.no-scrollbar::-webkit-scrollbar,
+body:has(.workbench-scrollbar) .no-scrollbar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 @media (prefers-reduced-motion: no-preference) {
 /* 创作工作台滚动条：细线、透明轨道、低对比度滑块；仅当前工作台存在时作用于其内部及弹窗。 */
 body:has(.workbench-scrollbar) * {

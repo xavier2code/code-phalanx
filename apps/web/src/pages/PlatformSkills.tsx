@@ -56,7 +56,7 @@ export default function PlatformSkills() {
         )}
         {custom.isLoading && <Skeleton className="h-32 w-full" />}
         {custom.isError && <ErrorState message={errorMessage(custom.error)} onRetry={() => void custom.refetch()} />}
-        {custom.data && list.length === 0 && <EmptyState className="py-10" title="还没有平台自定义技能" description={isAdmin ? "上传 SKILL.md、技能文件夹或 zip，为所有项目补充通用能力" : "管理员上传后，这里会显示对所有项目生效的技能"} />}
+        {custom.data && list.length === 0 && <EmptyState className="py-10" decor="none" title="还没有平台自定义技能" description={isAdmin ? "上传 SKILL.md、技能文件夹或 zip，为所有项目补充通用能力" : "管理员上传后，这里会显示对所有项目生效的技能"} />}
         <div className="grid gap-3 md:grid-cols-2">
           {list.map((skill) => (
             <Card key={skill.id}>

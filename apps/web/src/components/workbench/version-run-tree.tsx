@@ -198,7 +198,7 @@ export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelec
       <div className="min-h-0 flex-1 overflow-y-auto p-2">
         {tab === "runs" ? (
           tree.runs.length === 0 ? (
-            <EmptyState className="py-12" title="暂无运行" description="开始第一次生成后会形成任务树" />
+            <EmptyState className="py-12" decor="none" title="暂无运行" description="开始第一次生成后会形成任务树" />
           ) : (
             <TreeRows
               nodes={runForest}
@@ -223,7 +223,7 @@ export function VersionRunTree({ tree, selectedRunId, selectedVersionId, onSelec
             />
           )
         ) : tree.versions.length === 0 ? (
-          <EmptyState className="py-12" title="暂无版本" description="成功发布后形成版本树" />
+          <EmptyState className="py-12" decor="none" title="暂无版本" description="成功发布后形成版本树" />
         ) : (
           <TreeRows
             nodes={versionForest}
