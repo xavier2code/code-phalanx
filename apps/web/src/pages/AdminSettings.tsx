@@ -68,7 +68,7 @@ export default function AdminSettings() {
   return (
     <div className="space-y-6">
       <PageHeader title="平台设置" description="管理全平台运行参数。生成超时与 Token 上限默认关闭，只有管理员显式开启后才限制新任务。" />
-      <Card className="max-w-2xl">
+      <Card>
         <CardHeader><CardTitle className="text-base">生成并发数</CardTitle><CardDescription>同时执行的生成或会话任务数，默认 1。调低不会中断正在执行的任务，只是不再接新任务。</CardDescription></CardHeader>
         <CardContent>
           {platform.isLoading && <Skeleton className="h-10 w-56" />}
@@ -83,7 +83,7 @@ export default function AdminSettings() {
       </Card>
 
       {settings && (
-        <Card className="max-w-2xl">
+        <Card>
           <CardHeader><CardTitle className="text-base">生成限制</CardTitle><CardDescription>两项默认都不启用。修改后不需要重启，但已经开始的任务继续使用启动时的规则；费用与轮次安全闸不受此设置影响。</CardDescription></CardHeader>
           <CardContent className="space-y-5">
             <section className="space-y-3 rounded-lg border border-border/70 p-3">
