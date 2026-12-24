@@ -16,7 +16,6 @@ import {
   runStorageDir,
   runTmpDir,
   siteDir,
-  versionSourceSnapshotDir,
 } from "./paths";
 import type { RunRow } from "./workspace";
 
@@ -34,7 +33,6 @@ interface FileInfo {
 
 export interface PendingRunFile {
   runId: string;
-  versionId: string | null;
   category: RunFileCategory;
   path: string;
   changeType: RunFileChange;
@@ -167,7 +165,6 @@ export async function cleanupRunBaseline(projectId: string): Promise<void> {
 
 function makeRow(
   run: RunRow,
-  versionId: string,
   category: RunFileCategory,
   file: FileInfo,
   changeType: RunFileChange,
@@ -177,7 +174,6 @@ function makeRow(
   const preview = previewForPath(file.path);
   return {
     runId: run.id,
-    versionId,
     category,
     path: file.path,
     changeType,
@@ -194,7 +190,6 @@ function makeRow(
 
 async function changedRows(
   run: RunRow,
-  versionId: string,
   category: RunFileCategory,
   baselineRoot: string,
   afterFiles: FileInfo[],
@@ -214,27 +209,26 @@ async function changedRows(
       await copyFile(before.absPath, target);
       beforeKey = dataKey(target);
     }
-    rows.push(makeRow(run, versionId, category, file, change, dataKey(file.absPath), beforeKey));
+    rows.push(makeRow(run, category, file, change, dataKey(file.absPath), beforeKey));
   }
   for (const before of beforeFiles) {
     if (afterPaths.has(before.path)) continue;
     const target = safeJoin(beforeRoot, before.path);
     await mkdir(path.dirname(target), { recursive: true });
     await copyFile(before.absPath, target);
-    rows.push(makeRow(run, versionId, category, before, "deleted", null, dataKey(target)));
+    rows.push(makeRow(run, category, before, "deleted", null, dataKey(target)));
   }
   return rows;
 }
 
-/** 发布前调用：先写不可变文件，再由 publishVersion 在同一 DB 事务里插版本和清单。 */
+/** 发布前调用：先写运行文件，再由当前预览发布事务写清单和状态。 */
 export async function persistRunFileSnapshots(
   run: RunRow,
-  versionId: string,
   previewTarget: string,
 ): Promise<PendingRunFile[]> {
   const baseline = baselineDir(run.projectId);
   const runRoot = runStorageDir(run.projectId, run.id);
-  const sourceTarget = versionSourceSnapshotDir(run.projectId, versionId);
+  const sourceTarget = path.join(runRoot, "source");
   const artifactTarget = path.join(runRoot, "artifacts");
   const beforeRoot = path.join(runRoot, "before");
   await rm(beforeRoot, { recursive: true, force: true });
@@ -243,7 +237,6 @@ export async function persistRunFileSnapshots(
   const artifactFiles = await copySnapshot(artifactsDir(run.projectId), artifactTarget);
   const sourceRows = await changedRows(
     run,
-    versionId,
     "source",
     path.join(baseline, "site"),
     sourceFiles,
@@ -251,7 +244,6 @@ export async function persistRunFileSnapshots(
   );
   const artifactRows = await changedRows(
     run,
-    versionId,
     "artifact",
     path.join(baseline, "artifacts"),
     artifactFiles,
@@ -259,7 +251,7 @@ export async function persistRunFileSnapshots(
   );
   const buildFiles = await walkFiles(previewTarget);
   const buildRows = buildFiles.map((file) =>
-    makeRow(run, versionId, "build", file, "unchanged", dataKey(file.absPath)),
+    makeRow(run, "build", file, "unchanged", dataKey(file.absPath)),
   );
 
   const materialRows = run.materialIds.length
@@ -281,7 +273,6 @@ export async function persistRunFileSnapshots(
     const preview = previewForPath(material.filename);
     return {
       runId: run.id,
-      versionId,
       category: "input",
       path: material.filename,
       changeType: "unchanged",

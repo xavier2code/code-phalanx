@@ -54,9 +54,9 @@
 | 凭据安全 | `api_key_enc` 用 AES-256-GCM 加密存库；只在 worker 内存与当次运行的临时 agent 目录出现，`finally` 中立即删除 |
 | 进度展示 | worker 把 Pi 原始事件归一化成面向非技术用户的事件流（阶段、工具动作及其脱敏后的关键参数、文字增量、思考过程、上下文压缩），API 用 SSE 回放，支持 `Last-Event-ID`；pi 自动压缩摘要调用的 usage 也计入本次运行用量与预算闸 |
 | 产物发布 | 不信任 agent 自报的构建结果：worker 用断网容器重跑 `npm run build`，通过后才拷 `dist/` 到 `previews/` 并生成源码 zip |
-| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<vid>/` 下。平台登录 cookie **不共享到预览域**：平台入口签发 5 分钟一次性 grant，预览域 `/access` 换发自己的 2 小时 HttpOnly cookie；静态请求由 Caddy `forward_auth` 校验，文件仍由 Caddy 直出 |
-| 对外分享 | `/s/<随机 token>` 链接支持 4~8 位数字密码、1~365 天有效期与撤销。token 存 SHA-256 索引 + AES-GCM 密文（不明文），密码 scrypt 哈希；连续错 5 次锁 10 分钟。撤销/过期在每次 forward_auth 查库，立即生效；只把版本根文档计为一次访问，按北京时间日期聚合，不记 IP / UA。前端可生成二维码、复制链接与查看按天统计 |
-| 持续迭代 | 每个项目固定一个 `agent_session_id`，Pi 会话存放在项目工作区 `.pi-sessions/`，每次运行接着上一次的会话继续；上下文过长时 pi 自动压缩历史，`compaction` 事件在运行过程展示（摘要原文不写入事件） |
+| 预览隔离 | 独立子域名 `preview.xavier2book.site` + 严格 CSP；站点模板 `base: "./"` 且不做路径路由，所以能挂在 `/p/<pid>/<runId>/` 下。平台登录 cookie **不共享到预览域**：平台入口签发 5 分钟一次性 grant，预览域 `/access` 换发自己的 2 小时 HttpOnly cookie；静态请求由 Caddy `forward_auth` 校验，文件仍由 Caddy 直出 |
+| 对外分享 | `/s/<随机 token>` 链接支持 4~8 位数字密码、1~365 天有效期与撤销。token 存 SHA-256 索引 + AES-GCM 密文（不明文），密码 scrypt 哈希；连续错 5 次锁 10 分钟。撤销/过期在每次 forward_auth 查库，立即生效；只把预览根文档计为一次访问，按北京时间日期聚合，不记 IP / UA。前端可生成二维码、复制链接与查看按天统计 |
+| 持续迭代 | 每个用户在项目内拥有独立会话。每个会话有自己的 Pi `agent_session_id`，存放在项目工作区 `.pi-sessions/`；每次提示词创建新 Run，但继续同一个会话。派生会话只 clone 来源 Run 的 Pi 上下文，不回滚源码。上下文过长时 pi 自动压缩历史，`compaction` 事件在运行过程展示（摘要原文不写入事件） |
 | 守卫扩展 | worker 用 `pi -e` 加载 `runner/resources/extensions/phalanx-guard.ts`：拦截对 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**` 的读写、`site/` 与 `/tmp` 之外的写入、`bash` 的联网/下载安装/`git push`；写入内容含密钥形态 → block，工具输出含密钥形态 → 脱敏后回灌；所有动作以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层；开启下方的出站白名单后才是网络层边界。 |
 | 出站白名单（默认关闭） | **默认不限制，Agent 容器可访问任意外网。** 管理员在平台设置开启后，worker 每分钟把白名单解析成 IP，并在 iptables 的 `DOCKER-USER` 链里只放行固定容器网段（Pi `172.18.250.0/24`、技能导入 `172.18.251.0/24`）的 DNS 与目标 IP 的 TCP 443，其余全部拒绝。内置域名覆盖全部模型供应商、GitHub、npm 与 pypi；自定义模型的 `baseUrl` 主机名自动加入。管理员可添加内网主机或网段，但回环、云元数据（169.254.169.254）与链路本地永远拒绝。DNS 解析失败时保留上一次的规则而不是清空。开启期间全部 IPv6 转发被拒绝，避免将来打开 `enable_ipv6` 后静默绕过。平台容器（api / worker / postgres / caddy）不在固定网段内，不受影响。 |
 | 入口 DLP | 同一份规则（`dlp-rules.ts`，8 类密钥形态）用在三处：材料经 markitdown 转换后**脱敏再给模型**（原件不动，命中明细存 `materials.dlp_hits`，UI 标注）；提示词含高危密钥 → 400；守卫的写入拦截与输出脱敏 |
@@ -64,7 +64,7 @@
 | 构建门禁与失败回灌 | 独立 `npm run build` 后执行 `site-gate.ts`：无外部 URL / 网络请求、无路径路由、中文 lang 与文案、至少一个交互、`base:"./"` 与 build 脚本未被改。构建或门禁失败时把结构化诊断用 `prompt` 回灌同一 pi 会话（`agent_settled` 后 `follow_up` 只排队不开新 run），最多两轮修复（共 3 次尝试），仍失败才落 `build_failed` / `gate_failed`；修复期间状态回到 `running`，超时/预算/取消全程有效 |
 | 超时与预算 | 超时、取消、费用、总 token、轮次五道闸，任一触发即 RPC `abort`。自定义端点的 `models.json` 里 cost 为 0，费用闸对它无效，所以 token / 轮次闸是必需的 |
 | 启动顺序 | compose：postgres `pg_isready` 健康 → api（CMD 先迁移再监听，`/api/health` 健康即迁移完成）→ worker。worker 等 api 健康后才启动，且启动清理带重试 |
-| worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器；并盘点没有 DB 行的孤儿产物（previews / versions / 材料 md / 幽灵项目的 workspace）——产物都是先写盘后写库，崩溃会留孤儿；api 写的 uploads 可能正在落盘，留 10 分钟宽限 |
+| worker 重启清理 | 启动时把非终态 run 标 `failed/worker_restarted`、卡在 `converting` 的材料标失败、删除所有残留的 `.pi-run/`（含解密 Key）、强删 `phalanx-run-*` 孤儿容器；并盘点没有 DB 行的孤儿产物（previews / run 文件 / 材料 md / 幽灵项目的 workspace）——产物都是先写盘后写库，崩溃会留孤儿；api 写的 uploads 可能正在落盘，留 10 分钟宽限 |
 | 个人长期记忆 | 跨项目的个人偏好，**默认关闭且仅支持手动维护**。每条独立作用域：`private` 只在发起者同时是项目 owner 时使用；`shared` 经明确警告和确认后才可用于协作项目。任何成员都不能读取或代管他人的个人记忆；关闭时系统提示明确禁止假设个人偏好。 |
 | 项目长期记忆 | 每个项目都有团队共享、可启停的长期记忆。只有手动添加或成员采纳的条目才注入下一次任务系统提示。Agent 通过 `suggest_project_memory` 提交待确认建议，成员可修改后采纳或拒绝；关闭记忆后既不读取，也不允许更新。会话是短期执行上下文，记忆沉淀团队长期规则、决策与经验。 |
 | 并发与可选生成限制 | 并发、超时和 Token 设置存在 `platform_settings`。**生成超时与总 Token 上限默认都关闭**，管理员可在平台设置里分别开启。worker 调度前读取，新任务启动时快照规则，修改不影响在途任务；费用与轮次安全闸仍保留。 |
@@ -95,7 +95,7 @@
 │       └── migrations/              # 0000~0015：截至个人记忆的全部迁移
 ├── apps/
 │   ├── api/                          # @phalanx/api：Fastify 5 + better-auth + zod 4
-│   │   ├── src/routes/               # register / projects / credentials / materials / runs / versions / shares / preview / admin / skills
+│   │   ├── src/routes/               # register / projects / credentials / materials / conversations / runs / shares / preview / admin / skills
 │   │   ├── src/lib/                  # access（项目角色）/ platform-settings（并发）/ preview-access（预览凭证与分享密码）/ provider-test / storage
 │   │   ├── test/smoke.test.ts        # 真实 Postgres 上的 API 冒烟（app.inject → 路由 → SQL）
 │   │   └── src/scripts/create-invite.ts

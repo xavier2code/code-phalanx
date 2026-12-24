@@ -566,6 +566,20 @@ async function scenarioSessionManagement(): Promise<void> {
       compactData,
     );
 
+    const beforeClone = await h.rpc.getEntries();
+    const cloned = await h.rpc.clone();
+    check(cloned.success === true, "clone 成功", cloned.error ?? cloned.data);
+    const clonedStatsResponse = await h.rpc.getSessionStats();
+    const clonedStats = clonedStatsResponse.data as Record<string, any>;
+    check(
+      typeof clonedStats.sessionId === "string" && clonedStats.sessionId !== originalSessionId,
+      "clone 生成独立的新会话 ID",
+      { before: originalSessionId, after: clonedStats.sessionId },
+    );
+    check(Number(clonedStats.totalMessages) > 0, "clone 保留来源会话消息", clonedStats.totalMessages);
+    const clonedEntries = await h.rpc.getEntries();
+    check(clonedEntries.leafId === beforeClone.leafId, "clone 保留来源活跃分支 leaf", { before: beforeClone.leafId, after: clonedEntries.leafId });
+
     const fresh = await h.rpc.newSession();
     check(fresh.success === true, "new_session 成功", fresh.error ?? fresh.data);
     const freshStatsResponse = await h.rpc.getSessionStats();

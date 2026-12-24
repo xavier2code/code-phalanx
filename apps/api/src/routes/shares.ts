@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { LIMITS } from "@phalanx/shared";
 import { decryptSecret } from "@phalanx/shared/crypto";
-import { previewShareVisits, previewShares, versions } from "@phalanx/db/schema";
+import { previewShareVisits, previewShares } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
 import { env } from "../env";
@@ -17,7 +17,6 @@ import {
 } from "../lib/preview-access";
 
 const createShareBody = z.object({
-  versionId: z.uuid(),
   expiresInDays: z.number().int().min(1).max(365).default(7),
   password: z.union([z.literal(""), z.string().regex(/^\d{4,8}$/)]).optional(),
 });
@@ -44,7 +43,7 @@ export async function shareRoutes(app: FastifyInstance) {
       shares: rows.map((s) => ({
         id: s.id,
         projectId: s.projectId,
-        versionId: s.versionId,
+        runId: s.runId,
         url: shareUrl(decryptSecret(s.tokenEnc, env.CREDENTIALS_ENC_KEY)),
         hasPassword: Boolean(s.passwordHash),
         expiresAt: s.expiresAt,
@@ -65,11 +64,8 @@ export async function shareRoutes(app: FastifyInstance) {
       throw new HttpError(409, "project_archived", "项目已归档，恢复后才能创建分享链接");
     }
     const body = createShareBody.parse(req.body);
-    const [version] = await db
-      .select({ id: versions.id, versionNo: versions.versionNo })
-      .from(versions)
-      .where(and(eq(versions.id, body.versionId), eq(versions.projectId, projectId)));
-    if (!version) throw new HttpError(404, "version_not_found", "版本不存在");
+    if (!project.currentPreviewRunId) throw new HttpError(404, "preview_not_found", "项目还没有可分享的预览内容");
+    const runId = project.currentPreviewRunId;
 
     const [count] = await db
       .select({ n: sql<number>`count(*)::int` })
@@ -93,7 +89,7 @@ export async function shareRoutes(app: FastifyInstance) {
       .insert(previewShares)
       .values({
         projectId,
-        versionId: body.versionId,
+        runId,
         tokenHash: shareTokenHash(token),
         tokenEnc: encryptShareToken(token),
         passwordHash,
@@ -106,8 +102,7 @@ export async function shareRoutes(app: FastifyInstance) {
       share: {
         id: share!.id,
         projectId,
-        versionId: body.versionId,
-        versionNo: version.versionNo,
+        runId,
         url: shareUrl(token),
         hasPassword: Boolean(passwordHash),
         expiresAt,

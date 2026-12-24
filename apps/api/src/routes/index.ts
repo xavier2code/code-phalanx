@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { adminRoutes } from "./admin";
 import { artifactRoutes } from "./artifacts";
+import { conversationRoutes } from "./conversations";
 import { credentialRoutes } from "./credentials";
 import { egressRoutes } from "./egress";
 import { materialRoutes } from "./materials";
@@ -17,20 +18,19 @@ import { signupRoutes } from "./register";
 import { runRoutes } from "./runs";
 import { skillRoutes } from "./skills";
 import { skillImportRoutes } from "./skill-imports";
-import { versionRoutes } from "./versions";
 
 export async function registerRoutes(app: FastifyInstance) {
   await app.register(signupRoutes);
   await app.register(projectRoutes);
   await app.register(memberRoutes);
   await app.register(projectMemoryRoutes);
+  await app.register(conversationRoutes);
   await app.register(credentialRoutes);
   await app.register(egressRoutes);
   await app.register(profileRoutes);
   await app.register(personalMemoryRoutes);
   await app.register(materialRoutes);
   await app.register(runRoutes);
-  await app.register(versionRoutes);
   await app.register(shareRoutes);
   await app.register(promptTemplateRoutes);
   await app.register(skillRoutes);

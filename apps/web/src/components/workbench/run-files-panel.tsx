@@ -3,7 +3,7 @@ import { File, FileInput, FilePlus2, FolderOutput, Pencil, Trash2 } from "lucide
 import { Badge } from "@/components/ui/badge";
 
 const categoryLabels: Record<RunFileCategory, string> = {
-  source: "版本源码",
+  source: "运行源码",
   artifact: "Agent 附件",
   input: "本次输入材料",
   build: "构建产物",

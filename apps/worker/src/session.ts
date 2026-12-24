@@ -39,16 +39,16 @@ async function requestStats(rpc: PiRpc): Promise<SessionStats> {
 
 /** 生成结束与手动会话操作共用；只存统计，不存摘要原文或会话内容。 */
 export async function captureSessionStats(
-  projectId: string,
+  conversationId: string,
   rpc: PiRpc,
   extra: Record<string, unknown> = {},
 ): Promise<SessionStats> {
   const stats = await requestStats(rpc);
   await pool.query(
-    `UPDATE projects
+    `UPDATE project_conversations
         SET session_stats = $2::jsonb, session_stats_updated_at = now(), updated_at = now()
-      WHERE id = $1`,
-    [projectId, JSON.stringify({ ...stats, ...extra })],
+      WHERE id = $1 AND deleted_at IS NULL`,
+    [conversationId, JSON.stringify({ ...stats, ...extra })],
   );
   return stats;
 }
@@ -96,28 +96,28 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
       )
     ).rows;
     if (!credential) throw new Error("模型 Key 已被删除，请重新配置后重试");
-    const [project] = (
-      await pool.query<{ agent_session_id: string }>(
-        "SELECT agent_session_id FROM projects WHERE id = $1",
-        [operation.projectId],
+    const [conversation] = (
+      await pool.query<{ agent_session_id: string | null }>(
+        `SELECT agent_session_id FROM project_conversations
+          WHERE id = $1 AND project_id = $2 AND user_id = $3 AND deleted_at IS NULL`,
+        [operation.conversationId, operation.projectId, operation.userId],
       )
     ).rows;
-    if (!project) throw new Error("项目不存在");
+    if (!conversation?.agent_session_id) throw new Error("会话不存在或尚未初始化");
 
     await prepareProjectWorkspace(operation.projectId);
     const syntheticRun: GenerateRunRow = {
       id: operation.id,
       projectId: operation.projectId,
       userId: operation.userId,
+      conversationId: operation.conversationId,
       prompt: "",
       materialIds: [],
-      agentSessionId: project.agent_session_id,
+      agentSessionId: conversation.agent_session_id,
       provider: operation.provider,
       model: operation.model,
       thinkingLevel: operation.thinkingLevel,
       credentialId: operation.credentialId,
-      kind: "generate",
-      restoreFromVersionId: null,
     };
     await syncSkills(operation.projectId, await loadProjectSkills(operation.projectId));
     await syncPlatformSkills(operation.projectId, await loadPlatformSkills());
@@ -133,7 +133,7 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
         "--mode", "rpc",
         "--agent-dir", "/workspace/.pi-run/agent",
         "--session-dir", "/workspace/.pi-sessions",
-        "--session-id", project.agent_session_id,
+        "--session-id", conversation.agent_session_id,
         "--provider", operation.provider,
         "--model", operation.model,
         ...(operation.thinkingLevel ? ["--thinking", operation.thinkingLevel] : []),
@@ -169,15 +169,17 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
         contextEstimated = true;
       }
       const result = { stats: after, compaction, contextEstimated };
+      const entries = await rpc.getEntries();
       await pool.query(
-        `UPDATE projects
-            SET session_stats = $2::jsonb, session_stats_updated_at = now(), updated_at = now()
-          WHERE id = $1`,
-        [operation.projectId, JSON.stringify({ ...after, lastCompaction: compaction, contextEstimated })],
+        `UPDATE project_conversations
+            SET session_stats = $2::jsonb, session_stats_updated_at = now(),
+                current_entry_id = $3, updated_at = now()
+          WHERE id = $1 AND deleted_at IS NULL`,
+        [operation.conversationId, JSON.stringify({ ...after, lastCompaction: compaction, contextEstimated }), entries.leafId],
       );
       await finishOperation(operation.id, "succeeded", { result, compaction });
     } else {
-      const previousSessionId = project.agent_session_id;
+      const previousSessionId = conversation.agent_session_id;
       const response = await rpc.newSession();
       if (!response.success) throw new Error(response.error ?? "重置会话失败");
       if ((response.data as { cancelled?: boolean } | undefined)?.cancelled) {
@@ -188,12 +190,12 @@ export async function executeSessionOperation(operation: SessionOperationRow): P
         throw new Error("Pi 未返回有效的新会话 ID");
       }
       await pool.query(
-        `UPDATE projects
+        `UPDATE project_conversations
             SET agent_session_id = $2, session_stats = $3::jsonb,
-                session_stats_updated_at = now(), updated_at = now()
-          WHERE id = $1`,
+                current_entry_id = NULL, session_stats_updated_at = now(), updated_at = now()
+          WHERE id = $1 AND deleted_at IS NULL`,
         [
-          operation.projectId,
+          operation.conversationId,
           stats.sessionId,
           JSON.stringify({ ...stats, resetFromSessionId: previousSessionId, contextEstimated: false }),
         ],

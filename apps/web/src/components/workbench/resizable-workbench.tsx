@@ -63,7 +63,7 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
   }
 
   const tabs = [
-    { id: "tree" as const, label: "版本与运行", icon: GitBranch },
+    { id: "tree" as const, label: "我的会话", icon: GitBranch },
     { id: "create" as const, label: "创作区", icon: Sparkles },
     { id: "preview" as const, label: "预览", icon: Eye },
   ];

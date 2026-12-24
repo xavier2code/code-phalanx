@@ -6,12 +6,12 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
     RUNNER_IMAGE=... python3 deploy/smoke_runner.py
     PHALANX_SMOKE_ROOT=/tmp/x python3 deploy/smoke_runner.py   # 工作区根目录，默认 /srv/phalanx-smoke（CI 的非 root runner 需覆盖）
 
-  1. seedSite + publishVersion 的断网只读构建校验（模板能 npm run build）
+  1. seedSite + 当前预览发布的断网只读构建校验（模板能 npm run build）
   2. pi --mode rpc + 守卫扩展 + 假 provider（happy）：拦截 / 放行 / 脱敏 / 审计
   3. 同上（skills）：平台 /workspace/platform-skills 与项目 /workspace/skills 经 --skill 整目录进入系统提示
   4. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
   5. markitdown 一次性容器能跑
-  6. 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建（restore.ts 的依赖）
+  6. 当前源码打包所需的 zip / unzip 工具可用
   7. 技能仓库导入：本地 fixture 在断网容器中完成发现与安装（不依赖真实 GitHub）
   8. 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动
 
@@ -25,7 +25,6 @@ import subprocess
 import sys
 import time
 import uuid
-import zipfile
 
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -261,43 +260,11 @@ def main():
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
     check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
 
-    print("\n[5] 从历史版本继续：source.zip 在加固只读容器里解回 site/，再独立构建")
-    # 与 apps/worker/src/restore.ts 的 runOneShot 调用保持一致（命令、user、memory、挂载）
-    r = run(["docker", "run", "--rm", "--network", "none", IMAGE, "sh", "-lc", "command -v unzip"], 60)
-    check(r.returncode == 0 and r.stdout.strip().endswith("unzip"), "runner 镜像自带 unzip", (r.stdout + r.stderr)[-200:])
-    ws = mk_ws("restore", BASE_SETTINGS)
-    ok, err = seed_site(ws)
-    check(ok, "模板播种", err)
-    # 先用模板构建一次，再用 zipfile 打一个 source.zip（与 publishVersion 同样的排除项），模拟一个历史版本
-    ok, err = build_one_shot(ws)
-    check(ok, "先构建一次以产出 dist", err)
-    # 打包到工作区外的临时目录，再以只读 bind mount 挂进容器：
-    # 1) mk_ws 已把整个工作区 chown 给 runner，CI 的非 root 进程不能再往 .pi-run/ 里写；
-    # 2) 与 restore.ts 一致——源码包是受信任产物，解压容器对它只该有读权限
-    restore_dir = os.path.join(ROOT, "restore-src")
-    shutil.rmtree(restore_dir, ignore_errors=True)
-    os.makedirs(restore_dir, exist_ok=True)
-    site_abs = os.path.join(ws, "site")
-    source_zip = os.path.join(restore_dir, "source.zip")
-    with zipfile.ZipFile(source_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        for dirpath, dirnames, filenames in os.walk(site_abs):
-            dirnames[:] = [d for d in dirnames if d not in ("node_modules", "dist", ".vite")]
-            for fn in filenames:
-                full = os.path.join(dirpath, fn)
-                zf.write(full, os.path.relpath(full, site_abs))
-    check(True, "打包 source.zip（zipfile，与 publishVersion 同样的排除项）")
-    # 清空 site/src，确认解压真的把文件放回来了
-    shutil.rmtree(os.path.join(ws, "site/src"), ignore_errors=True)
-    r = run(["docker", "run", "--rm", *hardened("oneShot"), "--memory", "512m",
-             "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-v", f"{source_zip}:/restore/source.zip:ro",
-             "-w", "/workspace/site", IMAGE,
-             "sh", "-lc", "unzip -oq /restore/source.zip -d /workspace/site"], 120)
-    check(r.returncode == 0, "unzip 在 --network none --read-only --user 1000 下成功", (r.stdout + r.stderr)[-300:])
-    check(os.path.isfile(os.path.join(ws, "site/src/App.tsx")), "source.zip 里的 src/App.tsx 解回来了")
-    ok, err = build_one_shot(ws)
-    check(ok, "解压后的源码能独立构建", err)
+    print("\n[5] 当前源码打包工具")
+    r = run(["docker", "run", "--rm", "--network", "none", IMAGE, "sh", "-lc", "command -v zip && command -v unzip"], 60)
+    check(r.returncode == 0 and "zip" in r.stdout, "runner 镜像自带 zip / unzip", (r.stdout + r.stderr)[-200:])
 
-    print("\n[7] 技能仓库导入：固定 CLI + 本地 fixture 断网发现与安装")
+    print("\n[6] 技能仓库导入：固定 CLI + 本地 fixture 断网发现与安装")
     repo = os.path.join(ROOT, "repo-fixture")
     fixture_skill = os.path.join(repo, "skills", "demo-skill")
     os.makedirs(fixture_skill, exist_ok=True)
@@ -322,7 +289,7 @@ def main():
         installed = json.load(f)
     check(installed.get("name") == "demo-skill", "安装结果含选中技能名", installed)
 
-    print("\n[8] 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动")
+    print("\n[7] 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动")
     # worker 的 startPiContainer 现在带 --network code-phalanx_default --ip 172.18.250.x；
     # 出站白名单的 iptables 规则只匹配这个固定网段。这里验证「固定 IP 与加固 flag 能共存」，
     # 否则白名单开启后 Pi 容器会因参数冲突起不来。

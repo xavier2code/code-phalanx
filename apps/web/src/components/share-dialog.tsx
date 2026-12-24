@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiFetch, errorMessage } from "@/lib/api";
-import type { ProjectShare, ShareVisitDay, Version } from "@/lib/types";
+import type { ProjectShare, ShareVisitDay } from "@/lib/types";
 
 function fmtDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
@@ -100,20 +100,19 @@ function VisitDetails({ projectId, shareId }: { projectId: string; shareId: stri
 interface ShareRowProps {
   share: ProjectShare;
   projectId: string;
-  versionNo?: number;
   canEdit: boolean;
   onRevoke: (id: string) => void;
   revoking: boolean;
 }
 
-function ShareRow({ share, projectId, versionNo, canEdit, onRevoke, revoking }: ShareRowProps) {
+function ShareRow({ share, projectId, canEdit, onRevoke, revoking }: ShareRowProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const active = share.status === "active";
   return (
     <li className="space-y-2 rounded-lg border border-border/70 p-3">
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">v{versionNo ?? share.versionNo ?? "?"}</span>
+        <span className="text-sm font-medium">项目预览</span>
         <Badge variant={active ? "success" : share.status === "expired" ? "warning" : "secondary"}>
           {active ? "有效" : share.status === "expired" ? "已过期" : "已撤销"}
         </Badge>
@@ -164,16 +163,14 @@ function ShareRow({ share, projectId, versionNo, canEdit, onRevoke, revoking }: 
 
 interface ShareDialogProps {
   projectId: string;
-  versions: Version[];
-  initialVersionId?: string | null;
+  hasPreview: boolean;
   canEdit: boolean;
   archived: boolean;
   onClose: () => void;
 }
 
-export function ShareDialog({ projectId, versions, initialVersionId, canEdit, archived, onClose }: ShareDialogProps) {
+export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose }: ShareDialogProps) {
   const qc = useQueryClient();
-  const [versionId, setVersionId] = useState(initialVersionId ?? versions[0]?.id ?? "");
   const [expiresInDays, setExpiresInDays] = useState("7");
   const [password, setPassword] = useState("");
   const [created, setCreated] = useState<ProjectShare | null>(null);
@@ -186,7 +183,7 @@ export function ShareDialog({ projectId, versions, initialVersionId, canEdit, ar
     mutationFn: () =>
       apiFetch<{ share: ProjectShare }>(`/api/projects/${projectId}/shares`, {
         method: "POST",
-        json: { versionId, expiresInDays: Number(expiresInDays), password: password || undefined },
+        json: { expiresInDays: Number(expiresInDays), password: password || undefined },
       }),
     onSuccess: ({ share }) => {
       setCreated(share);
@@ -207,11 +204,10 @@ export function ShareDialog({ projectId, versions, initialVersionId, canEdit, ar
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!versionId || create.isPending) return;
+    if (!hasPreview || create.isPending) return;
     create.mutate();
   };
   const list = shares.data?.shares ?? [];
-  const versionNo = (id: string) => versions.find((v) => v.id === id)?.versionNo;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -221,29 +217,20 @@ export function ShareDialog({ projectId, versions, initialVersionId, canEdit, ar
           <DialogDescription>生成一个可设密码与有效期的链接；撤销后立即失效。访问统计只记录次数与日期，不记录访客身份。</DialogDescription>
         </DialogHeader>
 
-        {canEdit && !archived && versions.length > 0 && (
+        {canEdit && !archived && hasPreview && (
           <form onSubmit={submit} className="space-y-3 rounded-lg border border-border/70 p-3">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <Label>分享版本</Label>
-                <Select value={versionId} onValueChange={setVersionId}>
-                  <SelectTrigger aria-label="分享版本"><SelectValue /></SelectTrigger>
-                  <SelectContent>{versions.map((v) => <SelectItem key={v.id} value={v.id}>v{v.versionNo}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label>有效期</Label>
-                <Select value={expiresInDays} onValueChange={setExpiresInDays}>
-                  <SelectTrigger aria-label="分享有效期"><SelectValue /></SelectTrigger>
-                  <SelectContent>{[1, 7, 30, 90].map((d) => <SelectItem key={d} value={String(d)}>{d} 天</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
+            <div className="space-y-1.5">
+              <Label>分享当前项目预览 · 有效期</Label>
+              <Select value={expiresInDays} onValueChange={setExpiresInDays}>
+                <SelectTrigger aria-label="分享有效期"><SelectValue /></SelectTrigger>
+                <SelectContent>{[1, 7, 30, 90].map((d) => <SelectItem key={d} value={String(d)}>{d} 天</SelectItem>)}</SelectContent>
+              </Select>
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="share-password">访问密码（可选）</Label>
               <div className="flex gap-2">
                 <Input id="share-password" value={password} onChange={(e) => setPassword(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" pattern="[0-9]{4,8}" placeholder="4~8 位数字" className="w-40" />
-                <Button type="submit" disabled={!versionId || create.isPending || (password.length > 0 && password.length < 4)}>
+                <Button type="submit" disabled={!hasPreview || create.isPending || (password.length > 0 && password.length < 4)}>
                   {create.isPending ? "创建中…" : "创建链接"}
                 </Button>
               </div>
@@ -267,9 +254,9 @@ export function ShareDialog({ projectId, versions, initialVersionId, canEdit, ar
           <h3 className="text-sm font-medium">分享记录（{list.length}）</h3>
           {shares.isLoading && <Skeleton className="h-28 w-full" />}
           {shares.isError && <ErrorState message={errorMessage(shares.error)} onRetry={() => void shares.refetch()} />}
-          {shares.data && list.length === 0 && <EmptyState className="py-8" title="还没有分享链接" description="选择版本并设置有效期，创建第一条链接" />}
+          {shares.data && list.length === 0 && <EmptyState className="py-8" title="还没有分享链接" description="设置有效期，为当前项目预览创建第一条链接" />}
           {list.length > 0 && (
-            <ul className="space-y-2">{list.map((s) => <ShareRow key={s.id} share={s} projectId={projectId} versionNo={versionNo(s.versionId)} canEdit={canEdit} onRevoke={(id) => revoke.mutate(id)} revoking={revoke.isPending} />)}</ul>
+            <ul className="space-y-2">{list.map((s) => <ShareRow key={s.id} share={s} projectId={projectId} canEdit={canEdit} onRevoke={(id) => revoke.mutate(id)} revoking={revoke.isPending} />)}</ul>
           )}
         </section>
       </DialogContent>

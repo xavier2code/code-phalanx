@@ -1,7 +1,7 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { previewShareVisits, previewShares, versions } from "@phalanx/db/schema";
+import { previewShareVisits, previewShares, runs } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
 import { env } from "../env";
@@ -80,8 +80,8 @@ function unavailable(share: ShareRow): "revoked" | "expired" | null {
   return null;
 }
 
-function previewPath(projectId: string, versionId: string): string {
-  return `/p/${projectId}/${versionId}/`;
+function previewPath(projectId: string, runId: string): string {
+  return `/p/${projectId}/${runId}/`;
 }
 
 async function recordVisit(shareId: string): Promise<void> {
@@ -113,18 +113,13 @@ export async function previewRoutes(app: FastifyInstance) {
     done(null, Object.fromEntries(params));
   });
 
-  /** 平台内的预览入口：登录态只出现在 app 域，这里只负责签发一次性换证 grant */
-  app.get("/api/projects/:id/versions/:versionId/preview", async (req, reply) => {
+  /** 平台内的当前预览入口：登录态只出现在 app 域，这里只负责签发一次性换证 grant。 */
+  app.get("/api/projects/:id/preview", async (req, reply) => {
     const user = await requireUser(req);
     const projectId = z.uuid().parse((req.params as { id: string }).id);
-    const versionId = z.uuid().parse((req.params as { versionId: string }).versionId);
-    await loadVisibleProject(user, projectId);
-    const [version] = await db
-      .select({ id: versions.id })
-      .from(versions)
-      .where(and(eq(versions.id, versionId), eq(versions.projectId, projectId)));
-    if (!version) throw new HttpError(404, "version_not_found", "版本不存在");
-    const grant = issueExchangeGrant(projectId, versionId);
+    const project = await loadVisibleProject(user, projectId);
+    if (!project.currentPreviewRunId) throw new HttpError(404, "preview_not_found", "项目还没有可预览内容");
+    const grant = issueExchangeGrant(projectId, project.currentPreviewRunId);
     return redirect(reply, `${PREVIEW_ROOT}/access/${grant}`);
   });
 
@@ -134,16 +129,16 @@ export async function previewRoutes(app: FastifyInstance) {
     const grant = (req.params as { grant: string }).grant;
     const payload = verifyGrant(grant, "exchange");
     if (!payload) throw new HttpError(401, "preview_grant_invalid", "预览凭证已失效，请从平台重新打开");
-    const [version] = await db
-      .select({ id: versions.id })
-      .from(versions)
-      .where(and(eq(versions.id, payload.versionId), eq(versions.projectId, payload.projectId)));
-    if (!version) throw new HttpError(404, "version_not_found", "版本不存在");
+    const [run] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.id, payload.runId), eq(runs.projectId, payload.projectId)));
+    if (!run) throw new HttpError(404, "preview_not_found", "预览内容不存在");
     reply.header(
       "Set-Cookie",
-      serializeCookie(PREVIEW_COOKIE, issueMemberCookie(payload.projectId, payload.versionId), MEMBER_COOKIE_TTL_SEC),
+      serializeCookie(PREVIEW_COOKIE, issueMemberCookie(payload.projectId, payload.runId), MEMBER_COOKIE_TTL_SEC),
     );
-    return redirect(reply, previewPath(payload.projectId, payload.versionId));
+    return redirect(reply, previewPath(payload.projectId, payload.runId));
   });
 
   app.get("/s/:token", async (req, reply) => {
@@ -161,7 +156,7 @@ export async function previewRoutes(app: FastifyInstance) {
       return reply.type("text/html; charset=utf-8").send(passwordPage(token));
     }
     sendShareCookie(reply, token, share.expiresAt);
-    return redirect(reply, previewPath(share.projectId, share.versionId));
+    return redirect(reply, previewPath(share.projectId, share.runId));
   });
 
   app.post("/s/:token/unlock", async (req, reply) => {
@@ -195,7 +190,7 @@ export async function previewRoutes(app: FastifyInstance) {
       .set({ failedAttempts: 0, lockedUntil: null, updatedAt: new Date() })
       .where(eq(previewShares.id, share.id));
     sendShareCookie(reply, token, share.expiresAt);
-    return redirect(reply, previewPath(share.projectId, share.versionId));
+    return redirect(reply, previewPath(share.projectId, share.runId));
   });
 
   /**
@@ -209,13 +204,13 @@ export async function previewRoutes(app: FastifyInstance) {
     const path = Array.isArray(original) ? original[0] : original;
     const match = path?.match(PREVIEW_PATH_RE);
     if (!match) return reply.code(400).type("text/plain; charset=utf-8").send("预览路径无效");
-    const [, projectId, versionId] = match;
+    const [, projectId, runId] = match;
     const rest = match[3] ?? "";
     const isDocument = rest === "/" || rest === "/index.html";
 
     const member = cookieValue(req.headers.cookie, PREVIEW_COOKIE);
     const grant = member ? verifyGrant(member, "member") : null;
-    if (grant?.projectId === projectId && grant.versionId === versionId) {
+    if (grant?.projectId === projectId && grant.runId === runId) {
       return reply.code(200).send();
     }
 
@@ -225,9 +220,9 @@ export async function previewRoutes(app: FastifyInstance) {
       share &&
       !unavailable(share) &&
       share.projectId === projectId &&
-      share.versionId === versionId
+      share.runId === runId
     ) {
-      // 静态资源不记访问；只把版本根文档（含 /index.html）算一次页面访问
+      // 静态资源不记访问；只把预览根文档（含 /index.html）算一次页面访问
       if (req.method === "GET" && isDocument) {
         try {
           await recordVisit(share.id);

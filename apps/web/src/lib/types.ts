@@ -1,4 +1,5 @@
-import type { RunFile, RunMessage, RunSessionEntry } from "@phalanx/shared";
+import type { RunFile, RunSessionEntry, RunStatus, SessionStats } from "@phalanx/shared";
+export type { SessionStats } from "@phalanx/shared";
 
 export type ProjectRole = "owner" | "editor" | "viewer";
 /** admin 对任意项目拥有全部权限，但不是项目成员角色 */
@@ -10,32 +11,16 @@ export interface Project {
   name: string;
   goal: string | null;
   status: "active" | "archived";
-  agentSessionId: string;
-  currentVersionId: string | null;
-  workspaceVersionId: string | null;
+  currentPreviewRunId: string | null;
   archivedAt: string | null;
   memoryEnabled?: boolean;
-  sessionStats?: SessionStats | null;
-  sessionStatsUpdatedAt?: string | null;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface SessionStats {
-  sessionId: string | null;
-  userMessages: number;
-  assistantMessages: number;
-  toolCalls: number;
-  totalMessages: number;
-  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
-  cost: number;
-  contextUsage: { tokens: number | null; contextWindow: number | null; percent: number | null } | null;
-  lastCompaction?: { tokensBefore: number; estimatedTokensAfter: number };
-  contextEstimated?: boolean;
-}
-
 export interface SessionOperation {
   id: string;
+  conversationId: string;
   kind: "compact" | "reset";
   status: "queued" | "running" | "succeeded" | "failed";
   result?: { stats?: SessionStats } | null;
@@ -222,24 +207,18 @@ export interface Material {
 export interface Run {
   id: string;
   projectId: string;
-  status: string;
+  conversationId: string;
+  agentSessionId: string | null;
+  status: RunStatus;
   prompt: string;
-  /** 本次运行勾选的材料；「重试 / 以此为基础再改」回填创作区用 */
+  /** 本次运行勾选的材料；「修改需求」回填创作区用 */
   materialIds?: string[];
-  /** generate = 调模型生成（默认）；restore = 把历史版本源码放回工作区并重新发布，不调模型 */
-  kind?: "generate" | "restore";
-  /** 非空 = 这是一次「从历史版本恢复」的运行 */
-  restoreFromVersionId?: string | null;
-  provider: string | null;
-  model: string | null;
+  provider: string;
+  model: string;
   errorCode: string | null;
   errorMessage: string | null;
-  versionId: string | null;
-  parentRunId: string | null;
-  parentEntryId: string | null;
   startEntryId: string | null;
   endEntryId: string | null;
-  baseVersionId: string | null;
   inputTokens: number;
   outputTokens: number;
   costUsd: string;
@@ -253,37 +232,17 @@ export interface Run {
   finishedAt: string | null;
 }
 
-export interface Version {
-  id: string;
-  projectId: string;
-  runId: string | null;
-  parentVersionId: string | null;
-  versionNo: number;
-  prompt: string;
-  previewKey: string;
-  sourceKey: string;
-  fileCount: number;
-  totalBytes: number;
-  /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'） */
-  restoredFromVersionId?: string | null;
-  /** 生成者姓名（GET /api/projects/:id/versions 附带） */
-  createdByName?: string | null;
-  createdAt: string;
-}
-
 export interface RunDetails {
   run: Run;
   entries: RunSessionEntry[];
   files: RunFile[];
-  messages: RunMessage[];
   finalResponse: string | null;
 }
 
 export interface ProjectShare {
   id: string;
   projectId: string;
-  versionId: string;
-  versionNo?: number;
+  runId: string;
   url: string;
   hasPassword: boolean;
   expiresAt: string;

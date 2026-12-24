@@ -6,10 +6,10 @@
 
 - 创作页：http://localhost:5174/projects/10000000-0000-4000-8000-000000000001
 - API 健康检查：http://localhost:3000/api/health
-- 静态预览：http://localhost:8080/p/10000000-0000-4000-8000-000000000001/50000000-0000-4000-8000-000000000001/
+- 静态预览：http://localhost:8080/p/10000000-0000-4000-8000-000000000001/40000000-0000-4000-8000-000000000004/
 - 演示账号：`demo@phalanx.local` / `Preview123!`
 
-模拟内容包括两次成功运行、一次失败分支、版本父子关系、Pi 条目映射、思考/工具事件、源码 Diff、材料、附件和构建文件。模型 Key 是加密的假值，不能用于真实调用。
+模拟内容包括一个含多次成功 / 失败 Run 的主会话、两个从同一 Run 派生的空会话、Pi 条目映射、思考 / 工具事件、源码 Diff、材料、附件和当前预览文件。模型 Key 是加密的假值，不能用于真实调用。
 
 ## 资源与数据
 
@@ -45,7 +45,7 @@ node scripts/local-preview-static.mjs
 VITE_PREVIEW_BASE_URL='http://localhost:8080' pnpm --filter @phalanx/web dev -- --host 127.0.0.1 --port 5174 --strictPort
 ```
 
-API 使用 `pnpm dev:api`，需要设置 `DATABASE_URL`、`.local-preview/data` 的绝对 `DATA_DIR`、`APP_BASE_URL=http://localhost:5174`、本地 `BETTER_AUTH_SECRET` 与 64 位十六进制 `CREDENTIALS_ENC_KEY`。不要使用生产密钥。
+API 使用 `pnpm dev:api`，需要设置 `DATABASE_URL`、`.local-preview/data` 的绝对 `DATA_DIR`、`APP_BASE_URL=http://localhost:5174`、`PREVIEW_BASE_URL=http://localhost:8080`、本地 `BETTER_AUTH_SECRET` 与 64 位十六进制 `CREDENTIALS_ENC_KEY`。不要使用生产密钥。静态服务会把 `/access`、`/s` 与 `/api/preview/auth` 转发到 API，`/p/` 仍由本地静态服务器直出。
 
 ## 停止
 

@@ -16,7 +16,6 @@ import {
   date,
   uniqueIndex,
   uuid,
-  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({
@@ -162,14 +161,9 @@ export const projects = pgTable(
     name: text("name").notNull(),
     goal: text("goal"),
     status: text("status").notNull().default("active"),
-    agentSessionId: uuid("agent_session_id").notNull().defaultRandom(),
-    // 循环外键（projects.current_version_id → versions.id）建在 SQL 迁移里
-    currentVersionId: uuid("current_version_id"),
-    workspaceVersionId: uuid("workspace_version_id"),
+    /** 当前项目预览对应的 Run；循环外键在 SQL 迁移里建立。 */
+    currentPreviewRunId: uuid("current_preview_run_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
-    /** 最近一次生成 / 整理 / 重置后由 worker 通过 pi get_session_stats 保存 */
-    sessionStats: jsonb("session_stats"),
-    sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
     memoryEnabled: boolean("memory_enabled").notNull().default(true),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -228,6 +222,35 @@ export const materials = pgTable(
   ],
 );
 
+export const projectConversations = pgTable(
+  "project_conversations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** 派生会话在首次 clone 前为空；普通会话创建时即分配。 */
+    agentSessionId: uuid("agent_session_id"),
+    currentEntryId: text("current_entry_id"),
+    /** 仅用于派生初始化与定位，不表示左侧会话层级。 */
+    derivedFromRunId: uuid("derived_from_run_id"),
+    derivedFromEntryId: text("derived_from_entry_id"),
+    sessionStats: jsonb("session_stats"),
+    sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    index("project_conversations_user_idx").on(t.projectId, t.userId, t.updatedAt),
+    index("project_conversations_derived_idx").on(t.derivedFromRunId, t.createdAt),
+  ],
+);
+
 export const runs = pgTable(
   "runs",
   {
@@ -238,32 +261,25 @@ export const runs = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => projectConversations.id, { onDelete: "cascade" }),
     status: text("status").notNull().default("queued"),
     prompt: text("prompt").notNull(),
     materialIds: uuid("material_ids")
       .array()
       .notNull()
       .default(sql`'{}'::uuid[]`),
-    agentSessionId: uuid("agent_session_id").notNull(),
-    parentRunId: uuid("parent_run_id").references((): AnyPgColumn => runs.id, {
-      onDelete: "set null",
-    }),
-    parentEntryId: text("parent_entry_id"),
+    /** 派生会话首次 clone 前为空，Worker 初始化后写回。 */
+    agentSessionId: uuid("agent_session_id"),
     startEntryId: text("start_entry_id"),
     endEntryId: text("end_entry_id"),
-    baseVersionId: uuid("base_version_id"),
-    // main 的 restore 运行不调用模型，因此 provider/model 可空。
-    provider: text("provider"),
-    model: text("model"),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
     thinkingLevel: text("thinking_level"),
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
       onDelete: "set null",
     }),
-    /** generate = 调模型生成；restore = 把历史版本的 source.zip 重放回工作区并重新发布（不调模型） */
-    kind: text("kind").notNull().default("generate"),
-    /** restore 运行的来源版本；generate 恒为 null。来源版本被删时 SET NULL（CHECK 不要求 restore 非空，否则删版本会失败；丢失由 worker 报 version_source_missing） */
-    restoreFromVersionId: uuid("restore_from_version_id"),
-    versionId: uuid("version_id"),
     workerId: text("worker_id"),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     containerId: text("container_id"),
@@ -293,37 +309,7 @@ export const runs = pgTable(
       .where(sql`status = 'queued'`),
     index("runs_project_idx").on(t.projectId, t.createdAt),
     index("runs_user_idx").on(t.userId, t.createdAt),
-    index("runs_parent_idx").on(t.parentRunId, t.createdAt),
-    index("runs_parent_entry_idx").on(t.parentEntryId),
-  ],
-);
-
-export const versions = pgTable(
-  "versions",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    projectId: uuid("project_id")
-      .notNull()
-      .references(() => projects.id, { onDelete: "cascade" }),
-    runId: uuid("run_id"),
-    parentVersionId: uuid("parent_version_id").references((): AnyPgColumn => versions.id, {
-      onDelete: "set null",
-    }),
-    versionNo: integer("version_no").notNull(),
-    prompt: text("prompt"),
-    /** 非空 = 本版本由该历史版本恢复而来（runs.kind = 'restore'）。自引用外键建在 SQL 迁移里 */
-    restoredFromVersionId: uuid("restored_from_version_id"),
-    previewKey: text("preview_key").notNull(),
-    sourceKey: text("source_key").notNull(),
-    fileCount: integer("file_count"),
-    totalBytes: bigint("total_bytes", { mode: "number" }),
-    createdBy: text("created_by").references(() => users.id),
-    createdAt: createdAt(),
-  },
-  (t) => [
-    uniqueIndex("versions_project_version_no").on(t.projectId, t.versionNo),
-    index("versions_project_idx").on(t.projectId, t.createdAt),
-    index("versions_parent_idx").on(t.parentVersionId, t.createdAt),
+    index("runs_conversation_idx").on(t.conversationId, t.createdAt),
   ],
 );
 
@@ -340,45 +326,6 @@ export const runEvents = pgTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("run_events_run_seq").on(t.runId, t.seq)],
-);
-
-export const runMessages = pgTable(
-  "run_messages",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    runId: uuid("run_id")
-      .notNull()
-      .references(() => runs.id, { onDelete: "cascade" }),
-    seq: integer("seq").notNull(),
-    prompt: text("prompt").notNull(),
-    materialIds: uuid("material_ids")
-      .array()
-      .notNull()
-      .default(sql`'{}'::uuid[]`),
-    credentialId: uuid("credential_id").references(() => providerCredentials.id, {
-      onDelete: "set null",
-    }),
-    status: text("status").notNull().default("queued"),
-    versionId: uuid("version_id").references(() => versions.id, { onDelete: "set null" }),
-    errorCode: text("error_code"),
-    errorMessage: text("error_message"),
-    inputTokens: integer("input_tokens").notNull().default(0),
-    outputTokens: integer("output_tokens").notNull().default(0),
-    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
-    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
-    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
-    turnCount: integer("turn_count").notNull().default(0),
-    toolCallCount: integer("tool_call_count").notNull().default(0),
-    startedAt: timestamp("started_at", { withTimezone: true }),
-    finishedAt: timestamp("finished_at", { withTimezone: true }),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [
-    uniqueIndex("run_messages_run_seq").on(t.runId, t.seq),
-    index("run_messages_claim_idx").on(t.status, t.createdAt).where(sql`status = 'queued'`),
-    index("run_messages_run_idx").on(t.runId, t.seq),
-  ],
 );
 
 export const runSessionEntries = pgTable(
@@ -409,7 +356,6 @@ export const runFiles = pgTable(
     runId: uuid("run_id")
       .notNull()
       .references(() => runs.id, { onDelete: "cascade" }),
-    versionId: uuid("version_id").references(() => versions.id, { onDelete: "set null" }),
     category: text("category").notNull(),
     path: text("path").notNull(),
     changeType: text("change_type").notNull().default("unchanged"),
@@ -425,7 +371,6 @@ export const runFiles = pgTable(
   },
   (t) => [
     index("run_files_run_category_idx").on(t.runId, t.category, t.path),
-    index("run_files_version_category_idx").on(t.versionId, t.category, t.path),
     index("run_files_material_idx").on(t.materialId),
   ],
 );
@@ -461,9 +406,9 @@ export const previewShares = pgTable(
     projectId: uuid("project_id")
       .notNull()
       .references(() => projects.id, { onDelete: "cascade" }),
-    versionId: uuid("version_id")
+    runId: uuid("run_id")
       .notNull()
-      .references(() => versions.id, { onDelete: "cascade" }),
+      .references(() => runs.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique(),
     tokenEnc: bytea("token_enc").notNull(),
     passwordHash: text("password_hash"),
@@ -480,7 +425,7 @@ export const previewShares = pgTable(
   },
   (t) => [
     index("preview_shares_project_idx").on(t.projectId, t.createdAt),
-    index("preview_shares_version_idx").on(t.versionId),
+    index("preview_shares_run_idx").on(t.runId),
   ],
 );
 
@@ -695,6 +640,9 @@ export const sessionOperations = pgTable(
     userId: text("user_id")
       .notNull()
       .references(() => users.id),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => projectConversations.id, { onDelete: "cascade" }),
     kind: text("kind").notNull(),
     status: text("status").notNull().default("queued"),
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
@@ -724,5 +672,6 @@ export const sessionOperations = pgTable(
       .on(t.status, t.createdAt)
       .where(sql`status = 'queued'`),
     index("session_operations_project_idx").on(t.projectId, t.createdAt),
+    index("session_operations_conversation_idx").on(t.conversationId, t.createdAt),
   ],
 );

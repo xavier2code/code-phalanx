@@ -1,4 +1,5 @@
-import { claimNextRun, claimNextRunMessage, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";import { convertOnePendingMaterial } from "./convert";
+import { claimNextRun, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";
+import { convertOnePendingMaterial } from "./convert";
 import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
@@ -52,17 +53,6 @@ async function tick(): Promise<boolean> {
       console.log(`[worker] claimed session ${operation.kind} ${operation.id} (project ${operation.projectId})`);
       void executeSessionOperation(operation)
         .catch((err) => console.error(`[worker] session operation ${operation.id} crashed:`, err))
-        .finally(() => {
-          running -= 1;
-        });
-      return true;
-    }
-    const continuation = await claimNextRunMessage(env.WORKER_ID);
-    if (continuation) {
-      running += 1;
-      console.log(`[worker] claimed run-message ${continuation.messageId} (run ${continuation.id})`);
-      void executeRun(continuation, settings)
-        .catch((err) => console.error(`[worker] executeRunMessage ${continuation.messageId} crashed:`, err))
         .finally(() => {
           running -= 1;
         });

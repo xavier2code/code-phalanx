@@ -1,6 +1,6 @@
-import { LIMITS, type ProviderPreset, type VersionTreeNode } from "@phalanx/shared";
+import { LIMITS, type ProviderPreset } from "@phalanx/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Plus, GitBranch, Loader2, Sparkles, Trash2, TriangleAlert, X, BookOpen } from "lucide-react";
+import { Plus, Loader2, Sparkles, Trash2, TriangleAlert, BookOpen } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
@@ -23,9 +23,6 @@ export interface CreateRunInput {
   prompt: string;
   materialIds?: string[];
   credentialId?: string;
-  baseVersionId?: string;
-  /** 首次从历史 Run 派生新路径时携带；后续续写不传，继续使用 continueParam。 */
-  parentRunId?: string;
 }
 interface CredentialOption { id: string; provider: string; defaultModel: string | null; isDefault: boolean }
 export interface ComposerPreset { prompt: string; materialIds?: string[]; nonce: number }
@@ -37,8 +34,7 @@ interface Props {
   active: boolean;
   pending: boolean;
   error: unknown;
-  baseVersion: VersionTreeNode | null;
-  onClearBase: () => void;
+  hasConversation?: boolean;
   onStart: (input: CreateRunInput) => Promise<unknown>;
   canEdit?: boolean;
   onOpenPromptLibrary?: () => void;
@@ -61,7 +57,7 @@ function loadDraft(projectId: string): { prompt: string; materialIds: string[] }
   }
 }
 
-export function Composer({ project, materials, credentials, providers, active, pending, error, baseVersion, onClearBase, onStart, canEdit = true, onOpenPromptLibrary, preset, onPromptChange }: Props) {
+export function Composer({ project, materials, credentials, providers, active, pending, error, hasConversation = true, onStart, canEdit = true, onOpenPromptLibrary, preset, onPromptChange }: Props) {
   const qc = useQueryClient();
   const [prompt, setPrompt] = useState(() => loadDraft(project.id).prompt);
   const [credentialId, setCredentialId] = useState("");
@@ -130,7 +126,6 @@ export function Composer({ project, materials, credentials, providers, active, p
         prompt: prompt.trim(),
         materialIds: selected.size ? [...selected] : undefined,
         credentialId: credentialId || undefined,
-        baseVersionId: baseVersion?.id,
       });
       setPrompt("");
       setSelected(new Set());
@@ -142,7 +137,16 @@ export function Composer({ project, materials, credentials, providers, active, p
     return (
       <section className="rounded-xl border border-border/70 bg-card p-4" aria-label="创作区">
         <h2 className="text-sm font-semibold">只读项目</h2>
-        <p className="mt-1 text-xs text-muted-foreground">可查看运行、版本和预览；如需生成或修改，请联系项目所有者调整权限。</p>
+        <p className="mt-1 text-xs text-muted-foreground">可查看自己的会话、运行和项目预览；如需生成或修改，请联系项目所有者调整权限。</p>
+      </section>
+    );
+  }
+
+  if (!hasConversation) {
+    return (
+      <section className="rounded-xl border border-border/70 bg-card p-4 text-center" aria-label="创作区">
+        <h2 className="text-sm font-semibold">请先新建或选择会话</h2>
+        <p className="mt-1 text-xs text-muted-foreground">每个新任务都会归属当前选中的会话</p>
       </section>
     );
   }
@@ -151,15 +155,6 @@ export function Composer({ project, materials, credentials, providers, active, p
     <section className="overflow-hidden rounded-xl border border-border/70 bg-card shadow-xs transition-[border-color,box-shadow]" aria-label="创作区">
       <h2 className="sr-only">创作区</h2>
       <form onSubmit={submit}>
-        {baseVersion && (
-          <div className="flex items-center gap-2 border-b border-primary/20 bg-primary/5 px-3 py-2 text-xs">
-            <GitBranch className="size-3.5 shrink-0 text-primary" />
-            <span className="shrink-0 font-medium">基于 v{baseVersion.versionNo} 继续创作</span>
-            <span className="hidden truncate text-muted-foreground sm:inline">恢复源码、附件和对话终点</span>
-            <Button type="button" variant="ghost" size="icon-xs" className="ml-auto" onClick={onClearBase} aria-label="取消分支基线"><X /></Button>
-          </div>
-        )}
-
         <Textarea
           required
           maxLength={LIMITS.maxPromptChars}
@@ -223,7 +218,7 @@ export function Composer({ project, materials, credentials, providers, active, p
               <ReasonTip reason="当前已有任务进行中"><Button type="submit" size="sm" className="rounded-full" disabled><Loader2 className="animate-spin" />进行中</Button></ReasonTip>
             ) : (
               <Button type="submit" size="sm" className="rounded-full px-3" disabled={pending || credentials.length === 0}>
-                {pending ? <Loader2 className="animate-spin" /> : baseVersion ? <GitBranch /> : <Sparkles />}
+                {pending ? <Loader2 className="animate-spin" /> : <Sparkles />}
                 {pending ? "提交中" : "开始生成"}
               </Button>
             )}

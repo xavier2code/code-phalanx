@@ -36,30 +36,20 @@ export interface RunRow {
   id: string;
   projectId: string;
   userId: string;
+  conversationId: string;
   prompt: string;
   materialIds: string[];
-  agentSessionId: string;
-  /** Pi 分支字段对 generate 可选；main 的 restore/session 操作不经过对话树。 */
-  parentRunId?: string | null;
-  parentEntryId?: string | null;
+  /** 派生会话首次 clone 前为空，初始化后写回。 */
+  agentSessionId: string | null;
   startEntryId?: string | null;
   endEntryId?: string | null;
-  baseVersionId?: string | null;
-  /** restore 运行不调模型，这两项为 null */
-  provider: string | null;
-  model: string | null;
+  provider: string;
+  model: string;
   thinkingLevel: string | null;
   credentialId: string | null;
-  /** generate = 调模型生成；restore = 重放历史版本源码并重新发布 */
-  kind: "generate" | "restore";
-  /** restore 运行的来源版本 id */
-  restoreFromVersionId: string | null;
-  /** 续写消息 id；首次生成的 Run 没有该字段 */
-  messageId?: string;
 }
 
-/** generate 运行：provider / model 由 API 写入，非空 */
-export type GenerateRunRow = RunRow & { provider: string; model: string };
+export type GenerateRunRow = RunRow;
 
 export interface CredentialRow {
   id: string;

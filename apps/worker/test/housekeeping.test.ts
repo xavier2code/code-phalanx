@@ -9,22 +9,20 @@ import { planOrphanArtifacts, UPLOAD_GRACE_MS, type ArtifactListing, type ValidR
 const NOW = 1_000_000_000_000;
 const refs: ValidRefs = {
   projects: new Set(["p1"]),
-  versions: new Set(["p1/v1"]),
   materials: new Set(["p1/m1", "p1/m2"]), // m1 ready, m2 failed
   readyMaterials: new Set(["p1/m1"]),
   successfulRuns: new Set(["p1/r1"]),
 };
-const empty: ArtifactListing = { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] };
+const empty: ArtifactListing = { previews: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] };
 
-// 有引用的保留，没引用的删；项目不存在时整个项目的版本都删
+// 当前预览与运行文件都只按成功 Run 保留；项目不存在时全部删除
 let plan = planOrphanArtifacts(
-  { ...empty, previews: [{ pid: "p1", vids: ["v1", "v2"] }, { pid: "pghost", vids: ["v9"] }], versionDirs: [{ pid: "p1", vids: ["v1", "v2"] }, { pid: "pghost", vids: ["v9"] }] },
+  { ...empty, previews: [{ pid: "p1", runIds: ["r1", "r2"] }, { pid: "pghost", runIds: ["r9"] }] },
   refs,
   { nowMs: NOW },
 );
-assert.deepEqual(plan.previews.sort(), ["p1/v2", "pghost/v9"]);
-assert.deepEqual(plan.versionDirs.sort(), ["p1/v2", "pghost/v9"]);
-console.log("✓ previews / versions：有 versions 行的保留，孤儿与幽灵项目的删除");
+assert.deepEqual(plan.previews.sort(), ["p1/r2", "pghost/r9"]);
+console.log("✓ previews：成功 Run 保留，失败 Run 与幽灵项目删除");
 
 // 材料 md：只保留 ready 的；failed / 不存在的材料 / 幽灵项目 → 删（worker 写的，不等宽限）
 plan = planOrphanArtifacts(
@@ -71,7 +69,7 @@ console.log("✓ Run 快照：只保留成功 Run，失败与孤儿目录删除"
 
 // 什么都没有时什么都不删
 plan = planOrphanArtifacts(empty, refs, { nowMs: NOW });
-assert.deepEqual(plan, { previews: [], versionDirs: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] });
+assert.deepEqual(plan, { previews: [], materialMd: [], uploads: [], workspaces: [], runDirs: [] });
 console.log("✓ 空盘点 → 空计划");
 
 console.log("ALL PASSED");

@@ -124,7 +124,7 @@ export default function Projects() {
     <div className="space-y-6">
       <PageHeader
         title="项目"
-        description="每个项目都是一个可持续迭代的 Agent 工作区，支持团队协作、共享技能、连续会话与版本管理"
+        description="每个项目都是一个可持续迭代的 Agent 工作区，支持团队协作、共享技能、独立会话与当前预览"
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <SearchInput
@@ -142,7 +142,7 @@ export default function Projects() {
                 <DialogHeader>
                   <DialogTitle>新建 Agent 项目</DialogTitle>
                   <DialogDescription>
-                    创建后直接进入创作台，描述需求即可生成第一个版本
+                    创建后直接进入创作台，描述需求即可生成第一份作品
                   </DialogDescription>
                 </DialogHeader>
                 <form onSubmit={onSubmit} className="space-y-4">
@@ -377,8 +377,8 @@ export default function Projects() {
                     {projectRoleMeta(p.role).label}
                   </Badge>
                 )}
-                {p.currentVersionId ? (
-                  <Badge variant="secondary">已有版本</Badge>
+                {p.currentPreviewRunId ? (
+                  <Badge variant="secondary">已有预览</Badge>
                 ) : (
                   <Badge variant="outline">尚未生成</Badge>
                 )}
@@ -390,10 +390,10 @@ export default function Projects() {
                     {p.role === "viewer" ? "查看项目" : "继续创作"}
                   </Link>
                 </Button>
-                {p.currentVersionId && (
+                {p.currentPreviewRunId && (
                   <Button asChild variant="outline" size="xs">
                     <a
-                      href={`/api/projects/${p.id}/versions/${p.currentVersionId}/preview`}
+                      href={`/api/projects/${p.id}/preview`}
                       target="_blank"
                       rel="noreferrer"
                     >

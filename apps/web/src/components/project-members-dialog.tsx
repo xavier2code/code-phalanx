@@ -119,7 +119,7 @@ export function ProjectMembersDialog({
         <DialogHeader>
           <DialogTitle>项目成员</DialogTitle>
           <DialogDescription>
-            所有者可管理成员与归档项目；可编辑成员能上传材料、发起生成、切换版本；只读成员仅可查看。
+            所有者可管理成员与归档项目；可编辑成员能上传材料、发起生成；只读成员仅可查看。
           </DialogDescription>
         </DialogHeader>
 
@@ -231,7 +231,7 @@ export function ProjectMembersDialog({
                             <AlertDialogHeader>
                               <AlertDialogTitle>移除成员</AlertDialogTitle>
                               <AlertDialogDescription>
-                                移除后，{m.name} 将无法查看或参与这个项目；已有版本与运行记录不受影响。
+                                移除后，{m.name} 将无法查看或参与这个项目；当前预览与运行记录不受影响。
                               </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>

@@ -59,7 +59,7 @@ export function ProjectEditDialog({ project, onClose }: ProjectEditDialogProps) 
         <DialogHeader>
           <DialogTitle>编辑项目信息</DialogTitle>
           <DialogDescription>
-            修改名称与目标受众，不影响已生成的版本和运行记录。
+            修改名称与目标受众，不影响当前预览、会话和运行记录。
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} className="space-y-4">

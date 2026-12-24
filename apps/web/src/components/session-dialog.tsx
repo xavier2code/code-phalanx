@@ -17,7 +17,7 @@ const fmtNum = (n: number) => n >= 10000 ? `${(n / 1000).toFixed(n >= 100000 ? 0
 const fmtTime = (iso: string | null | undefined) => iso ? new Date(iso).toLocaleString("zh-CN") : "—";
 
 interface SessionDialogProps {
-  projectId: string;
+  conversationId: string;
   canEdit: boolean;
   archived: boolean;
   hasActiveRun: boolean;
@@ -25,32 +25,32 @@ interface SessionDialogProps {
   onClose: () => void;
 }
 
-export function SessionDialog({ projectId, canEdit, archived, hasActiveRun, hasCredential, onClose }: SessionDialogProps) {
+export function SessionDialog({ conversationId, canEdit, archived, hasActiveRun, hasCredential, onClose }: SessionDialogProps) {
   const qc = useQueryClient();
   const [instructions, setInstructions] = useState("");
   const session = useQuery({
-    queryKey: ["session", projectId],
-    queryFn: () => apiFetch<{ session: { stats: SessionStats | null; statsUpdatedAt: string | null; operations: SessionOperation[] } }>(`/api/projects/${projectId}/session`),
+    queryKey: ["session", conversationId],
+    queryFn: () => apiFetch<{ session: { stats: SessionStats | null; statsUpdatedAt: string | null; operations: SessionOperation[] } }>(`/api/conversations/${conversationId}/session`),
     refetchInterval: (q) => q.state.data?.session.operations.some((o) => o.status === "queued" || o.status === "running") ? 2000 : false,
   });
   const statsUpdatedAt = session.data?.session.statsUpdatedAt;
   useEffect(() => {
-    if (statsUpdatedAt) void qc.invalidateQueries({ queryKey: ["project", projectId] });
-  }, [qc, projectId, statsUpdatedAt]);
+    if (statsUpdatedAt) void qc.invalidateQueries({ queryKey: ["conversations"] });
+  }, [qc, statsUpdatedAt]);
 
   const compact = useMutation({
-    mutationFn: () => apiFetch(`/api/projects/${projectId}/session/compact`, { method: "POST", json: { customInstructions: instructions.trim() || undefined } }),
+    mutationFn: () => apiFetch(`/api/conversations/${conversationId}/session/compact`, { method: "POST", json: { customInstructions: instructions.trim() || undefined } }),
     onSuccess: () => {
       setInstructions("");
-      void qc.invalidateQueries({ queryKey: ["session", projectId] });
+      void qc.invalidateQueries({ queryKey: ["session", conversationId] });
       toast.success("已加入会话整理队列");
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
   const reset = useMutation({
-    mutationFn: () => apiFetch(`/api/projects/${projectId}/session/reset`, { method: "POST", json: {} }),
+    mutationFn: () => apiFetch(`/api/conversations/${conversationId}/session/reset`, { method: "POST", json: {} }),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["session", projectId] });
+      void qc.invalidateQueries({ queryKey: ["session", conversationId] });
       toast.success("已加入会话重置队列");
     },
     onError: (err) => toast.error(errorMessage(err)),
@@ -77,7 +77,7 @@ export function SessionDialog({ projectId, canEdit, archived, hasActiveRun, hasC
       <DialogContent className="max-h-[90svh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>会话与上下文</DialogTitle>
-          <DialogDescription>同一项目通过连续对话迭代。整理会把早期对话总结成摘要；重置会开始全新对话，页面文件和历史版本都不受影响。</DialogDescription>
+          <DialogDescription>同一会话通过连续运行迭代。整理会把早期对话总结成摘要；重置只清空当前会话上下文，不影响项目文件和运行记录。</DialogDescription>
         </DialogHeader>
 
         {session.isLoading && <Skeleton className="h-44 w-full" />}
@@ -133,7 +133,7 @@ export function SessionDialog({ projectId, canEdit, archived, hasActiveRun, hasC
                       <span><ReasonTip reason={disabledReason}><Button type="button" variant="outline" size="sm" disabled={Boolean(disabledReason)} className="text-destructive hover:bg-destructive/10 hover:text-destructive">重置对话</Button></ReasonTip></span>
                     </AlertDialogTrigger>
                     <AlertDialogContent>
-                      <AlertDialogHeader><AlertDialogTitle>重置项目对话</AlertDialogTitle><AlertDialogDescription>重置后，下一次生成不会记得之前的对话、修改意见或材料讨论。页面文件、历史版本与运行记录都不受影响；旧会话文件保留在服务器。确定开始全新对话吗？</AlertDialogDescription></AlertDialogHeader>
+                      <AlertDialogHeader><AlertDialogTitle>重置当前会话</AlertDialogTitle><AlertDialogDescription>重置后，下一次生成不会记得当前会话之前的对话、修改意见或材料讨论。项目文件和运行记录不受影响；其他会话也不受影响。确定重置吗？</AlertDialogDescription></AlertDialogHeader>
                       <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => reset.mutate()}>重置对话</AlertDialogAction></AlertDialogFooter>
                     </AlertDialogContent>
                   </AlertDialog>

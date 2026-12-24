@@ -37,7 +37,7 @@ export const MEMBER_COOKIE_TTL_SEC = 2 * 60 * 60;
 interface GrantPayload {
   typ: "exchange" | "member";
   projectId: string;
-  versionId: string;
+  runId: string;
   /** Unix 秒 */
   exp: number;
 }
@@ -51,20 +51,20 @@ function issueGrant(payload: GrantPayload): string {
   return `${encoded}.${sign(encoded)}`;
 }
 
-export function issueExchangeGrant(projectId: string, versionId: string): string {
+export function issueExchangeGrant(projectId: string, runId: string): string {
   return issueGrant({
     typ: "exchange",
     projectId,
-    versionId,
+    runId,
     exp: Math.floor(Date.now() / 1000) + EXCHANGE_TTL_SEC,
   });
 }
 
-export function issueMemberCookie(projectId: string, versionId: string): string {
+export function issueMemberCookie(projectId: string, runId: string): string {
   return issueGrant({
     typ: "member",
     projectId,
-    versionId,
+    runId,
     exp: Math.floor(Date.now() / 1000) + MEMBER_COOKIE_TTL_SEC,
   });
 }
@@ -83,7 +83,7 @@ export function verifyGrant(
     if (payload.typ !== typ) return null;
     if (typeof payload.exp !== "number" || payload.exp <= Math.floor(Date.now() / 1000)) return null;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuid.test(payload.projectId) || !uuid.test(payload.versionId)) return null;
+    if (!uuid.test(payload.projectId) || !uuid.test(payload.runId)) return null;
     return payload;
   } catch {
     return null;

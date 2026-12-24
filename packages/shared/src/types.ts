@@ -88,61 +88,62 @@ export interface RunUsage {
 export interface RunSummary {
   id: string;
   projectId: string;
+  conversationId: string;
   status: RunStatus;
   prompt: string;
   provider: string;
   model: string;
   errorCode: string | null;
   errorMessage: string | null;
-  versionId: string | null;
-  parentRunId?: string | null;
-  parentEntryId?: string | null;
   startEntryId?: string | null;
   endEntryId?: string | null;
-  baseVersionId?: string | null;
   usage: RunUsage;
   createdAt: string;
   startedAt: string | null;
   finishedAt: string | null;
 }
 
-export interface RunTreeNode {
+export interface ConversationRun {
   id: string;
   projectId: string;
-  parentRunId: string | null;
-  parentEntryId: string | null;
-  startEntryId: string | null;
-  endEntryId: string | null;
-  baseVersionId: string | null;
-  versionId: string | null;
+  conversationId: string;
   status: RunStatus;
   prompt: string;
   model: string;
   errorMessage: string | null;
   durationMs: number | null;
+  endEntryId: string | null;
+  compacted?: boolean;
   createdAt: string;
-  legacy: boolean;
-  canContinue: boolean;
 }
 
-export interface VersionTreeNode {
+export interface SessionStats {
+  sessionId: string | null;
+  userMessages: number;
+  assistantMessages: number;
+  toolCalls: number;
+  totalMessages: number;
+  tokens: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number };
+  cost: number;
+  contextUsage: { tokens: number | null; contextWindow: number | null; percent: number | null } | null;
+  lastCompaction?: { tokensBefore: number; estimatedTokensAfter: number };
+  contextEstimated?: boolean;
+}
+
+export interface ProjectConversation {
   id: string;
   projectId: string;
-  runId: string | null;
-  parentVersionId: string | null;
-  versionNo: number;
-  prompt: string | null;
-  fileCount: number | null;
+  userId: string;
+  name: string;
+  agentSessionId: string | null;
+  currentEntryId: string | null;
+  derivedFromRunId: string | null;
+  derivedFromEntryId: string | null;
+  sessionStats: SessionStats | null;
+  sessionStatsUpdatedAt: string | null;
   createdAt: string;
-  legacy: boolean;
-  canContinue: boolean;
-}
-
-export interface ProjectTree {
-  runs: RunTreeNode[];
-  versions: VersionTreeNode[];
-  currentVersionId: string | null;
-  workspaceVersionId: string | null;
+  updatedAt: string;
+  runs: ConversationRun[];
 }
 
 export type RunFileCategory = "source" | "artifact" | "input" | "build";
@@ -162,7 +163,6 @@ export type RunFilePreviewKind =
 export interface RunFile {
   id: string;
   runId: string;
-  versionId: string | null;
   category: RunFileCategory;
   path: string;
   changeType: RunFileChange;
@@ -177,30 +177,6 @@ export interface RunFile {
   metadata: Record<string, unknown>;
 }
 
-export interface RunMessage {
-  id: string;
-  runId: string;
-  seq: number;
-  prompt: string;
-  materialIds: string[];
-  credentialId: string | null;
-  status: string;
-  versionId: string | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-  inputTokens: number;
-  outputTokens: number;
-  cacheReadTokens: number;
-  cacheWriteTokens: number;
-  costUsd: string;
-  turnCount: number;
-  toolCallCount: number;
-  startedAt: string | null;
-  finishedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
 export interface RunSessionEntry {
   runId: string;
   entryId: string;
@@ -211,6 +187,6 @@ export interface RunSessionEntry {
   payload: Record<string, unknown>;
 }
 
-export function previewPath(projectId: string, versionId: string): string {
-  return `/p/${projectId}/${versionId}/`;
+export function previewPath(projectId: string, runId: string): string {
+  return `/p/${projectId}/${runId}/`;
 }

@@ -5,11 +5,9 @@ import { pool } from "./db";
 import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
-import { publishVersion, isRetryablePublishError } from "./publish";
-import { restoreVersionWorkspace } from "./branch";
-import { RunSessionTracker } from "./run-session";
+import { publishCurrentPreview, isRetryablePublishError } from "./publish";
+import { RunSessionTracker, sessionIdForRunStart } from "./run-session";
 import { PiRpc } from "./rpc";
-import { restoreSiteFromVersion, RestoreSourceMissingError } from "./restore";
 import { captureSessionStats } from "./session";
 import type { WorkerRuntimeSettings } from "./platform-settings";
 import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
@@ -26,7 +24,6 @@ import {
   syncSkills,
   writeAgentDir,
   type CredentialRow,
-  type GenerateRunRow,
   type MaterialForRun,
   type RunRow,
 } from "./workspace";
@@ -74,21 +71,9 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
 
 async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
   await pool.query(
-    `WITH message_usage AS (
-       UPDATE run_messages
-          SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
-              cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
-        WHERE run_id = $1 AND status = 'preparing'
-     )
-     UPDATE runs
-        SET input_tokens = input_tokens + $2,
-            output_tokens = output_tokens + $3,
-            cache_read_tokens = cache_read_tokens + $4,
-            cache_write_tokens = cache_write_tokens + $5,
-            cost_usd = cost_usd + $6,
-            turn_count = turn_count + $7,
-            tool_call_count = tool_call_count + $8,
-            updated_at = now()
+    `UPDATE runs
+        SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
+            cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
       WHERE id = $1`,
     [
       runId,
@@ -106,120 +91,23 @@ async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
 async function finalizeRun(
   runId: string,
   status: "succeeded" | "failed" | "canceled" | "timed_out",
-  opts: { errorCode?: string; errorMessage?: string; versionId?: string } = {},
+  opts: { errorCode?: string; errorMessage?: string } = {},
 ): Promise<void> {
   await pool.query(
     `UPDATE runs
         SET status = $2, error_code = $3, error_message = $4,
-            version_id = COALESCE($5, version_id), finished_at = now(), updated_at = now(),
+            finished_at = now(), updated_at = now(),
             duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
       WHERE id = $1`,
-    [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null, opts.versionId ?? null],
+    [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null],
   );
-  await pool.query(
-    `UPDATE run_messages
-        SET status = $2, error_code = $3, error_message = $4,
-            version_id = COALESCE($5, version_id), finished_at = COALESCE(finished_at, now()),
-            updated_at = now(),
-            duration_ms = (EXTRACT(EPOCH FROM (now() - COALESCE(started_at, now()))) * 1000)::int
-      WHERE run_id = $6 AND status = 'preparing'`,
-    [runId, status, opts.errorCode ?? null, opts.errorMessage ?? null, opts.versionId ?? null, runId],
-  );
-}
-
-/**
- * restore 运行：不调模型，不花 token。只做「重放历史版本源码 → 重新发布」。
- * 事件流对用户仍然是「准备 → 恢复 → 发布 → 完成」四步，可取消（排队与构建阶段都会轮询取消标记）。
- */
-async function executeRestore(run: RunRow): Promise<void> {
-  const recorder = new RunRecorder(pool, run.id);
-  await recorder.init();
-  try {
-    await recorder.append("status", { status: "preparing" });
-    await recorder.append("stage", { stage: "analyze", label: "准备恢复历史版本" });
-
-    const { rows } = await pool.query<{ version_no: number }>(
-      "SELECT version_no FROM versions WHERE id = $1",
-      [run.restoreFromVersionId],
-    );
-    const sourceVersionNo = rows[0]?.version_no;
-
-    await pool.query(
-      "UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1",
-      [run.id],
-    );
-    await recorder.append("status", { status: "running" });
-    await recorder.append("stage", {
-      stage: "code",
-      label: `正在把 v${sourceVersionNo ?? "?"} 的页面放回工作区`,
-    });
-
-    // 构建阶段也要能取消：发布前检查一次
-    const [cancelRow] = (
-      await pool.query<{ cancel_requested_at: Date | null }>(
-        "SELECT cancel_requested_at FROM runs WHERE id = $1",
-        [run.id],
-      )
-    ).rows;
-    if (cancelRow?.cancel_requested_at) {
-      await finalizeRun(run.id, "canceled", { errorCode: "canceled", errorMessage: "用户取消" });
-      await recorder.append("status", { status: "canceled" });
-      return;
-    }
-
-    // 恢复（含独立构建 + 门禁 + 发布）。失败时 restore.ts 已把工作区还原
-    await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
-      run.id,
-    ]);
-    await recorder.append("status", { status: "publishing" });
-    await recorder.append("stage", { stage: "publish", label: "重新校验并发布" });
-
-    const published = await restoreSiteFromVersion(run);
-
-    await finalizeRun(run.id, "succeeded", { versionId: published.versionId });
-    await recorder.append("status", {
-      status: "succeeded",
-      versionId: published.versionId,
-      versionNo: published.versionNo,
-    });
-  } catch (err) {
-    const e = (err ?? {}) as Error & { code?: string };
-    const code = e instanceof RestoreSourceMissingError ? e.code : (e.code && !/^E[A-Z]+$/.test(e.code) ? e.code : "internal");
-    try {
-      await finalizeRun(run.id, "failed", {
-        errorCode: code,
-        errorMessage: e.message || "恢复历史版本失败",
-      });
-      await recorder.append("error", { code, message: (e.message || "恢复历史版本失败").slice(0, 500) });
-      await recorder.append("status", { status: "failed" });
-    } catch (finalizeErr) {
-      console.error("[worker] restore finalize failed:", finalizeErr);
-    }
-    console.error(`[worker] restore run ${run.id} failed:`, err);
-  } finally {
-    // 不启动 pi 容器、不写 agent 目录，所以没有 Key 与容器需要清理
-  }
 }
 
 export async function executeRun(run: RunRow, settings: WorkerRuntimeSettings): Promise<void> {
-  if (run.kind === "restore") return executeRestore(run);
-  // generate 运行由 API 写入，provider / model 必然非空；这里只是把类型收窄给下面的 piArgs / writeAgentDir
-  const genRun: GenerateRunRow | null =
-    run.provider && run.model ? (run as GenerateRunRow) : null;
-  if (!genRun) {
-    const recorder = new RunRecorder(pool, run.id);
-    await recorder.init();
-    await finalizeRun(run.id, "failed", {
-      errorCode: "internal",
-      errorMessage: "运行缺少模型信息",
-    });
-    await recorder.append("status", { status: "failed" });
-    return;
-  }
-  await executeGenerate(genRun, settings);
+  return executeGenerate(run, settings);
 }
 
-async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSettings): Promise<void> {
+async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Promise<void> {
   const recorder = new RunRecorder(pool, run.id);
   await recorder.init();
   const containerName = `phalanx-run-${run.id}`;
@@ -264,7 +152,6 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     const projectMemory = await loadProjectMemoryState(run.projectId);
     const personalMemory = await loadPersonalMemoryState(run.userId, run.projectId);
     await writeAgentDir(run, credential, combinedMemoryPrompt(projectMemory, personalMemory));
-    if (run.baseVersionId && run.parentEntryId) await restoreVersionWorkspace(run);
     await fixOwnership(run.projectId);
     const beforeFingerprint = await fingerprintRunOutputs(run.projectId);
     await createRunBaseline(run);
@@ -275,6 +162,8 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     );
     await recorder.append("status", { status: "running" });
 
+    // 普通会话直接打开自身 Session；派生首次运行先打开来源 Session，随后由 tracker clone。
+    const initialSessionId = await sessionIdForRunStart(run);
     const piArgs = [
       "--mode",
       "rpc",
@@ -283,7 +172,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
       "--session-dir",
       "/workspace/.pi-sessions",
       "--session-id",
-      run.agentSessionId,
+      initialSessionId,
       "--provider",
       run.provider,
       "--model",
@@ -403,7 +292,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     await persistUsage(run.id, normalizer.usage);
     // 统计展示失败不该把一次成功生成判死；只记录并继续发布链路
     try {
-      await captureSessionStats(run.projectId, rpc);
+      await captureSessionStats(run.conversationId, rpc);
     } catch (statsErr) {
       console.warn(`[worker] capture session stats for run ${run.id} failed:`, statsErr);
     }
@@ -471,7 +360,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
       });
       await recorder.append("error", {
         code: "no_changes",
-        message: "模型没有修改任何文件，未产生新版本；请调整提示词或检查模型配置后重试",
+        message: "模型没有修改任何文件，当前预览未更新；请调整提示词或检查模型配置后重试",
       });
       await recorder.append("status", { status: "failed" });
       return;
@@ -483,15 +372,14 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
         run.id,
       ]);
       await recorder.append("status", { status: "publishing" });
-      await recorder.append("stage", { stage: "publish", label: "整理产物与版本" });
+      await recorder.append("stage", { stage: "publish", label: "整理产物并更新当前预览" });
 
       try {
-        const published = await publishVersion(run);
+        const published = await publishCurrentPreview(run);
         await recorder.append("files", { count: published.runFileCount });
         await recorder.append("status", {
           status: "succeeded",
-          versionId: published.versionId,
-          versionNo: published.versionNo,
+          runId: published.runId,
         });
         return;
       } catch (err) {
@@ -518,7 +406,7 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
         await sessionTracker.sync();
         await persistUsage(run.id, normalizer.usage);
         try {
-          await captureSessionStats(run.projectId, rpc);
+          await captureSessionStats(run.conversationId, rpc);
         } catch (statsErr) {
           console.warn(`[worker] capture session stats after repair ${run.id} failed:`, statsErr);
         }
@@ -528,13 +416,13 @@ async function executeGenerate(run: GenerateRunRow, settings: WorkerRuntimeSetti
     }
   } catch (err) {
     clearTimers();
-    // 版本、清单与 succeeded 已在 publish 事务原子提交；后续遥测失败不能反向降级。
+    // 当前预览指针、文件清单与 succeeded 已在 publish 事务原子提交；后续遥测失败不能反向降级。
     try {
-      const { rows } = await pool.query<{ status: string; version_id: string | null }>(
-        "SELECT status, version_id FROM runs WHERE id = $1",
+      const { rows } = await pool.query<{ status: string }>(
+        "SELECT status FROM runs WHERE id = $1",
         [run.id],
       );
-      if (rows[0]?.status === "succeeded" && rows[0].version_id) {
+      if (rows[0]?.status === "succeeded") {
         console.error(`[worker] run ${run.id} succeeded; post-commit event failed:`, err);
         return;
       }

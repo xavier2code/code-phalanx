@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { strToU8, zipSync } from "fflate";
 import { LIMITS } from "@phalanx/shared";
 import { runMigrations } from "@phalanx/db/migrate";
-import { projects, promptTemplates, providerCredentials, runs, sessionOperations, versions } from "@phalanx/db/schema";
+import { projectConversations, projects, promptTemplates, providerCredentials, runs, sessionOperations } from "@phalanx/db/schema";
 import { encryptSecret } from "@phalanx/shared/crypto";
 import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim";
 import { captureProjectMemorySuggestion } from "../../worker/src/memory";
@@ -102,19 +102,29 @@ async function createProject(app: App, s: Session): Promise<string> {
   return (res.json() as { project: { id: string } }).project.id;
 }
 
-async function insertRun(s: Session, projectId: string, prompt: string, status: string): Promise<string> {
-  const [proj] = await db
-    .select({ sid: projects.agentSessionId })
-    .from(projects)
-    .where(sql`${projects.id} = ${projectId}`);
+async function insertConversation(s: Session, projectId: string, name = "冒烟会话"): Promise<string> {
+  const [row] = await db
+    .insert(projectConversations)
+    .values({ projectId, userId: s.userId, name, agentSessionId: randomUUID() })
+    .returning({ id: projectConversations.id });
+  return row!.id;
+}
+
+async function insertRun(s: Session, projectId: string, prompt: string, status: string, conversationId?: string): Promise<string> {
+  const ownConversationId = conversationId ?? await insertConversation(s, projectId);
+  const [conversation] = await db
+    .select({ sid: projectConversations.agentSessionId })
+    .from(projectConversations)
+    .where(sql`${projectConversations.id} = ${ownConversationId}`);
   const [row] = await db
     .insert(runs)
     .values({
       projectId,
       userId: s.userId,
+      conversationId: ownConversationId,
       prompt,
       materialIds: [],
-      agentSessionId: proj!.sid,
+      agentSessionId: conversation!.sid,
       provider: "custom",
       model: "smoke-model",
       status,
@@ -131,9 +141,10 @@ async function insertCompactionEvent(runId: string, seq: number, payload: Record
 }
 
 async function listRuns(app: App, s: Session, projectId: string): Promise<Array<{ id: string; compacted: boolean }>> {
-  const res = await app.inject({ method: "GET", url: `/api/projects/${projectId}/runs`, headers: { cookie: s.cookie } });
-  assert.equal(res.statusCode, 200, `list runs ${res.statusCode}: ${res.body}`);
-  return (res.json() as { runs: Array<{ id: string; compacted: boolean }> }).runs;
+  const res = await app.inject({ method: "GET", url: `/api/projects/${projectId}/conversations`, headers: { cookie: s.cookie } });
+  assert.equal(res.statusCode, 200, `list conversations ${res.statusCode}: ${res.body}`);
+  const conversations = (res.json() as { conversations: Array<{ runs: Array<{ id: string; compacted: boolean }> }> }).conversations;
+  return conversations.flatMap((conversation) => conversation.runs);
 }
 
 function uploadSkillTo(app: App, s: Session, url: string, filename: string, content: string) {
@@ -299,7 +310,7 @@ test("API smoke：健康检查 → 邀请注册 → 登录 → 建项目 → 查
   // 5. 其它核心 GET 路由都要 200
   for (const path of [
     `/api/projects/${projectId}/materials`,
-    `/api/projects/${projectId}/versions`,
+    `/api/projects/${projectId}/conversations`,
     "/api/settings/providers",
     "/api/settings/credentials",
     "/api/projects",
@@ -509,96 +520,69 @@ test("API smoke：服务器资源仅管理员可读，返回 CPU / 内存 / 磁�
   assert.ok(!res.body.includes("DATA_DIR"), "响应不暴露内部路径");
 });
 
-test("API smoke：从历史版本恢复——建 restore run、不调模型、与生成互斥", async () => {
+test("API smoke：我的会话——用户隔离、多次派生、重命名与软删除", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
-  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+  const conversationId = await insertConversation(s, projectId, "来源会话");
+  const runId = await insertRun(s, projectId, "从这里派生", "succeeded", conversationId);
+  await db.execute(sql`update runs set end_entry_id = 'entry-source' where id = ${runId}`);
 
-  // 造一个历史版本（正常由 worker 发布；这里直接插行，只测 API 层与约束）
-  const [version] = await db
-    .insert(versions)
-    .values({
-      projectId,
-      versionNo: 1,
-      prompt: "第一版",
-      previewKey: `${projectId}/v1/`,
-      sourceKey: `versions/${projectId}/v1/source.zip`,
-      fileCount: 3,
-      totalBytes: 100,
-      createdBy: s.userId,
-    })
-    .returning({ id: versions.id });
-
-  // 1. 不存在的版本 → 404
-  const notFound = await app.inject({
-    method: "POST",
-    url: `/api/projects/${projectId}/versions/${randomUUID()}/restore`,
-    payload: {},
+  const derive = async () => app.inject({
+    method: "POST", url: `/api/runs/${runId}/derive`, payload: {},
     headers: { cookie: s.cookie, origin: APP },
   });
-  assert.equal(notFound.statusCode, 404);
+  const first = await derive();
+  const second = await derive();
+  assert.equal(first.statusCode, 201, first.body);
+  assert.equal(second.statusCode, 201, second.body);
+  const firstConversation = (first.json() as { conversation: { id: string; derivedFromRunId: string; agentSessionId: string | null } }).conversation;
+  const secondConversation = (second.json() as { conversation: { id: string } }).conversation;
+  assert.equal(firstConversation.derivedFromRunId, runId);
+  assert.equal(firstConversation.agentSessionId, null, "派生 Session 在首次 Worker clone 时才初始化");
 
-  // 2. 正常发起 → 201，kind=restore，不绑凭据 / 模型
-  const res = await app.inject({
-    method: "POST",
-    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
-    payload: {},
+  const renamed = await app.inject({
+    method: "PATCH", url: `/api/conversations/${firstConversation.id}`, payload: { name: "方案 B" },
     headers: { cookie: s.cookie, origin: APP },
   });
-  assert.equal(res.statusCode, 201, `restore ${res.statusCode}: ${res.body}`);
-  const run = (res.json() as { run: { id: string; kind: string; provider: string | null; restoreFromVersionId: string | null } }).run;
-  assert.equal(run.kind, "restore");
-  assert.equal(run.provider, null);
-  assert.equal(run.restoreFromVersionId, version!.id);
+  assert.equal(renamed.statusCode, 200, renamed.body);
+  assert.equal((renamed.json() as { conversation: { name: string } }).conversation.name, "方案 B");
 
-  // 3. 已有活跃任务 → 再发起 restore 409（与任何运行互斥）
-  //    （不用 POST /runs 验证：该用户没配模型 Key，会先被 no_model_key 400 拦住，验不到互斥）
-  const again = await app.inject({
-    method: "POST",
-    url: `/api/projects/${projectId}/versions/${version!.id}/restore`,
-    payload: {},
-    headers: { cookie: s.cookie, origin: APP },
-  });
-  assert.equal(again.statusCode, 409, `again ${again.statusCode}: ${again.body}`);
-  assert.equal((again.json() as { error: string }).error, "active_run_exists");
+  const listed = await app.inject({ method: "GET", url: `/api/projects/${projectId}/conversations`, headers: { cookie: s.cookie } });
+  const owned = (listed.json() as { conversations: Array<{ id: string; name: string; derivedFromRunId: string | null }> }).conversations;
+  assert.equal(owned.filter((item) => item.derivedFromRunId === runId).length, 2);
+  assert.ok(owned.some((item) => item.id === firstConversation.id && item.name === "方案 B"));
 
-  // 4. 取消 restore（queued 直接取消）→ 状态 canceled，之后可再次发起
-  const cancel = await app.inject({
-    method: "POST",
-    url: `/api/runs/${run.id}/cancel`,
-    payload: {},
-    headers: { cookie: s.cookie, origin: APP },
+  const other = await newSession(app);
+  await db.execute(sql`insert into project_members (project_id, user_id, role) values (${projectId}, ${other.userId}, 'editor')`);
+  const otherList = await app.inject({ method: "GET", url: `/api/projects/${projectId}/conversations`, headers: { cookie: other.cookie } });
+  assert.deepEqual((otherList.json() as { conversations: unknown[] }).conversations, []);
+  const otherDetails = await app.inject({ method: "GET", url: `/api/runs/${runId}/details`, headers: { cookie: other.cookie } });
+  assert.equal(otherDetails.statusCode, 404);
+  const otherDerive = await app.inject({
+    method: "POST", url: `/api/runs/${runId}/derive`, payload: {}, headers: { cookie: other.cookie, origin: APP },
   });
-  assert.equal(cancel.statusCode, 200, `cancel ${cancel.statusCode}: ${cancel.body}`);
-  assert.equal((cancel.json() as { run: { status: string } }).run.status, "canceled");
+  assert.equal(otherDerive.statusCode, 404);
 
-  // 5. 运行记录列表带 kind / restoreFromVersionId，前端据此隐藏「重试」
-  const list = await app.inject({
-    method: "GET",
-    url: `/api/projects/${projectId}/runs`,
-    headers: { cookie: s.cookie },
-  });
-  const listed = (list.json() as { runs: Array<{ id: string; kind: string; restoreFromVersionId: string | null }> }).runs
-    .find((r) => r.id === run.id);
-  assert.equal(listed?.kind, "restore");
-  assert.equal(listed?.restoreFromVersionId, version!.id);
+  const removed = await app.inject({ method: "DELETE", url: `/api/conversations/${secondConversation.id}`, headers: { cookie: s.cookie } });
+  assert.equal(removed.statusCode, 200, removed.body);
+  const afterDelete = await app.inject({ method: "GET", url: `/api/projects/${projectId}/conversations`, headers: { cookie: s.cookie } });
+  const remaining = (afterDelete.json() as { conversations: Array<{ id: string }> }).conversations;
+  assert.ok(!remaining.some((item) => item.id === secondConversation.id));
+  assert.ok(remaining.some((item) => item.id === firstConversation.id), "删除一个派生会话不影响其他派生会话");
 });
 
 test("API smoke：分享链接与预览换证——密码 / 有效期 / 撤销 / 按天访问统计", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
-  const [version] = await db.insert(versions).values({
-    projectId, versionNo: 1, prompt: "分享测试", previewKey: `${projectId}/v1/`,
-    sourceKey: `versions/${projectId}/v1/source.zip`, createdBy: s.userId,
-  }).returning({ id: versions.id });
-  const versionId = version!.id;
-  const rootPath = `/p/${projectId}/${versionId}/`;
+  const runId = await insertRun(s, projectId, "分享测试", "succeeded");
+  await db.update(projects).set({ currentPreviewRunId: runId }).where(sql`${projects.id} = ${projectId}`);
+  const rootPath = `/p/${projectId}/${runId}/`;
 
   // 平台入口必须登录，302 到预览域的一次性换证地址
-  const anon = await app.inject({ method: "GET", url: `/api/projects/${projectId}/versions/${versionId}/preview` });
+  const anon = await app.inject({ method: "GET", url: `/api/projects/${projectId}/preview` });
   assert.equal(anon.statusCode, 401);
   const platform = await app.inject({
-    method: "GET", url: `/api/projects/${projectId}/versions/${versionId}/preview`, headers: { cookie: s.cookie },
+    method: "GET", url: `/api/projects/${projectId}/preview`, headers: { cookie: s.cookie },
   });
   assert.equal(platform.statusCode, 302, platform.body);
   const accessLocation = platform.headers.location as string;
@@ -626,7 +610,7 @@ test("API smoke：分享链接与预览换证——密码 / 有效期 / 撤销 /
 
   // 无密码分享：链接可再次从列表复制；访问换发 share cookie
   const created = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { versionId, expiresInDays: 7 },
+    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { expiresInDays: 7 },
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(created.statusCode, 201, created.body);
@@ -661,7 +645,7 @@ test("API smoke：分享链接与预览换证——密码 / 有效期 / 撤销 /
 
   // 数字密码：错误密码 401，正确密码换 cookie；密码不进 token / 列表
   const protectedCreate = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { versionId, expiresInDays: 1, password: "1234" },
+    method: "POST", url: `/api/projects/${projectId}/shares`, payload: { expiresInDays: 1, password: "1234" },
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(protectedCreate.statusCode, 201, protectedCreate.body);
@@ -1526,9 +1510,10 @@ test("API smoke：模型 Key「设为默认」在双向切换时都生效", asyn
 test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态查询", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
+  const conversationId = await insertConversation(s, projectId);
   // 没有默认 Key 时不能整理：压缩需要真实模型生成摘要
   const noKey = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/session/compact`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+    method: "POST", url: `/api/conversations/${conversationId}/session/compact`, payload: {}, headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(noKey.statusCode, 400);
 
@@ -1538,7 +1523,7 @@ test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态
     defaultModel: "session-test-model", isDefault: true,
   });
   const compact = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/session/compact`,
+    method: "POST", url: `/api/conversations/${conversationId}/session/compact`,
     payload: { customInstructions: "保留页面结构" }, headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(compact.statusCode, 201, compact.body);
@@ -1547,13 +1532,13 @@ test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态
   assert.equal(operation.model, "session-test-model");
 
   const second = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/session/reset`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+    method: "POST", url: `/api/conversations/${conversationId}/session/reset`, payload: {}, headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(second.statusCode, 409);
   assert.equal((second.json() as { error: string }).error, "session_operation_active");
 
   const generate = await app.inject({
-    method: "POST", url: `/api/projects/${projectId}/runs`, payload: { prompt: "会话操作期间不应生成" },
+    method: "POST", url: `/api/conversations/${conversationId}/runs`, payload: { prompt: "会话操作期间不应生成" },
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(generate.statusCode, 409);
@@ -1562,8 +1547,8 @@ test("API smoke：会话操作入队、默认 Key 快照、阻止生成与状态
   const stats = { sessionId: crypto.randomUUID(), userMessages: 2, assistantMessages: 2, toolCalls: 3, totalMessages: 4,
     tokens: { input: 100, output: 20, cacheRead: 0, cacheWrite: 0, total: 120 }, cost: 0.01,
     contextUsage: { tokens: 80, contextWindow: 128000, percent: 0.1 } };
-  await db.execute(sql`update projects set session_stats = ${JSON.stringify(stats)}::jsonb, session_stats_updated_at = now() where id = ${projectId}`);
-  const read = await app.inject({ method: "GET", url: `/api/projects/${projectId}/session`, headers: { cookie: s.cookie } });
+  await db.execute(sql`update project_conversations set session_stats = ${JSON.stringify(stats)}::jsonb, session_stats_updated_at = now() where id = ${conversationId}`);
+  const read = await app.inject({ method: "GET", url: `/api/conversations/${conversationId}/session`, headers: { cookie: s.cookie } });
   assert.equal(read.statusCode, 200, read.body);
   const body = read.json() as { session: { stats: { totalMessages: number }; operations: Array<{ id: string; status: string }> } };
   assert.equal(body.session.stats.totalMessages, 4);
@@ -1579,8 +1564,9 @@ test("队列契约：生成与 session 操作同时排队不死锁，执行中�
   await db.execute(sql`update session_operations set status = 'failed', finished_at = now() where status in ('queued', 'running')`);
   const s = await newSession(app);
   const projectId = await createProject(app, s);
-  const firstRun = await insertRun(s, projectId, "先排队的生成", "queued");
-  const [op] = await db.insert(sessionOperations).values({ projectId, userId: s.userId, kind: "compact" }).returning({ id: sessionOperations.id });
+  const queueConversationId = await insertConversation(s, projectId);
+  const firstRun = await insertRun(s, projectId, "先排队的生成", "queued", queueConversationId);
+  const [op] = await db.insert(sessionOperations).values({ projectId, conversationId: queueConversationId, userId: s.userId, kind: "compact" }).returning({ id: sessionOperations.id });
 
   // 会话操作等待已排队生成；生成不被 queued 操作反向卡住
   assert.equal(await claimNextSessionOperation(), null);
@@ -1592,7 +1578,7 @@ test("队列契约：生成与 session 操作同时排队不死锁，执行中�
   const claimedOp = await claimNextSessionOperation();
   assert.equal(claimedOp?.id, op!.id);
 
-  const secondRun = await insertRun(s, projectId, "会话操作执行中的生成", "queued");
+  const secondRun = await insertRun(s, projectId, "会话操作执行中的生成", "queued", queueConversationId);
   assert.equal(await claimNextRun("smoke-worker"), null, "session 操作执行中不能抢占同项目生成");
   await db.execute(sql`update session_operations set status = 'succeeded', finished_at = now() where id = ${op!.id}`);
   assert.equal((await claimNextRun("smoke-worker"))?.id, secondRun);
@@ -1603,8 +1589,9 @@ test("API smoke：手动会话整理的 token / 费用并入管理页用量统�
   const s = await newSession(app);
   await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
   const projectId = await createProject(app, s);
+  const conversationId = await insertConversation(s, projectId);
   await db.insert(sessionOperations).values({
-    projectId, userId: s.userId, kind: "compact", status: "succeeded",
+    projectId, conversationId, userId: s.userId, kind: "compact", status: "succeeded",
     inputTokens: 1000, outputTokens: 200, cacheReadTokens: 30, cacheWriteTokens: 40,
     costUsd: "0.250000", finishedAt: new Date(),
   });
@@ -1778,8 +1765,9 @@ test("API smoke：个人资料、头像上传与个人活跃用量统计", async
   }
   // 今天：run 165 tokens + 会话操作 50 tokens = 215；昨天 200；前天 0 tokens（仍算活跃）；400 天前 1000（不计入近一年）
   await addRunAt(todayKey, { input: 100, output: 50, read: 10, write: 5 }, "0.010000");
+  const dailyConversationId = await insertConversation(s, projectId);
   await db.insert(sessionOperations).values({
-    projectId, userId: s.userId, kind: "compact", status: "succeeded",
+    projectId, conversationId: dailyConversationId, userId: s.userId, kind: "compact", status: "succeeded",
     inputTokens: 30, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0,
     costUsd: "0.005000", createdAt: atCn(todayKey, 13), finishedAt: atCn(todayKey, 13),
   });
@@ -1824,15 +1812,16 @@ test("API smoke：个人资料、头像上传与个人活跃用量统计", async
   assert.equal(daily.reduce((sum, d) => sum + d.tokens, 0), stats.year.totalTokens);
 
   // 另一位用户昨天、前天活跃、今天尚未活跃：连续活跃从昨天往前算，数据互不串
+  const otherConversationId = await insertConversation(other, projectId);
   await db.insert(runs).values({
-    projectId, userId: other.userId, prompt: "other-yesterday", materialIds: [],
-    agentSessionId: (await db.select({ sid: projects.agentSessionId }).from(projects).where(sql`${projects.id} = ${projectId}`))[0]!.sid,
+    projectId, conversationId: otherConversationId, userId: other.userId, prompt: "other-yesterday", materialIds: [],
+    agentSessionId: randomUUID(),
     provider: "custom", model: "smoke-model", status: "succeeded",
     inputTokens: 7, outputTokens: 3, createdAt: atCn(yesterdayKey), finishedAt: atCn(yesterdayKey),
   });
   await db.insert(runs).values({
-    projectId, userId: other.userId, prompt: "other-day2", materialIds: [],
-    agentSessionId: (await db.select({ sid: projects.agentSessionId }).from(projects).where(sql`${projects.id} = ${projectId}`))[0]!.sid,
+    projectId, conversationId: otherConversationId, userId: other.userId, prompt: "other-day2", materialIds: [],
+    agentSessionId: randomUUID(),
     provider: "custom", model: "smoke-model", status: "succeeded",
     inputTokens: 5, outputTokens: 0, createdAt: atCn(day2Key), finishedAt: atCn(day2Key),
   });

@@ -13,7 +13,6 @@ export function presentRunFile(row: RunFileRow): RunFile {
   return {
     id: row.id,
     runId: row.runId,
-    versionId: row.versionId,
     category: row.category as RunFile["category"],
     path: row.path,
     changeType: row.changeType as RunFile["changeType"],

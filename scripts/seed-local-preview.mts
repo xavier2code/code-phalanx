@@ -14,14 +14,11 @@ const PASSWORD = "Preview123!";
 const INVITE = "LOCAL-PREVIEW-2026";
 const ENC_KEY = process.env.CREDENTIALS_ENC_KEY ?? "01".repeat(32);
 const dbUrl = new URL(DATABASE_URL);
-if (!["127.0.0.1", "localhost"].includes(dbUrl.hostname) || dbUrl.port !== "55432") {
-  throw new Error("种子脚本只允许连接本机 55432 端口的预览数据库");
-}
-if (!DATA_DIR.includes(`${path.sep}.local-preview${path.sep}`)) {
-  throw new Error("种子脚本只允许写入项目内 .local-preview/data");
-}
+if (!["127.0.0.1", "localhost"].includes(dbUrl.hostname) || dbUrl.port !== "55432") throw new Error("种子脚本只允许连接本机 55432 端口的预览数据库");
+if (!DATA_DIR.includes(`${path.sep}.local-preview${path.sep}`)) throw new Error("种子脚本只允许写入项目内 .local-preview/data");
 
 const require = createRequire(new URL("../apps/worker/package.json", import.meta.url));
+const { strToU8, zipSync } = createRequire(new URL("../apps/api/package.json", import.meta.url))("fflate") as typeof import("fflate");
 const { Pool } = require("pg");
 const pool = new Pool({ connectionString: DATABASE_URL });
 const sha = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -33,44 +30,37 @@ const ids = {
   r1: "40000000-0000-4000-8000-000000000001",
   r2: "40000000-0000-4000-8000-000000000002",
   r3: "40000000-0000-4000-8000-000000000003",
-  v1: "50000000-0000-4000-8000-000000000001",
-  v2: "50000000-0000-4000-8000-000000000002",
+  r4: "40000000-0000-4000-8000-000000000004",
+  c1: "60000000-0000-4000-8000-000000000001",
+  c2: "60000000-0000-4000-8000-000000000002",
+  c3: "60000000-0000-4000-8000-000000000003",
 };
 const materialMarkdown = "# 会员运营方案\n\n- 会员分层与权益体系\n- 门店经营指标\n- 分阶段演示与经营复盘\n";
-const appV1 = `export default function App() {\n  return <main><h1>会员运营方案</h1><button onClick={() => alert('开始演示')}>开始演示</button></main>;\n}\n`;
-const appV2 = `import { useState } from 'react';\nexport default function App() {\n  const [store, setStore] = useState('全部门店');\n  return <main><h1>会员运营方案</h1><select onChange={e => setStore(e.target.value)}><option>旗舰店</option></select><p>{store}经营看板</p></main>;\n}\n`;
-const attachmentV1 = "# 会员运营摘要\n\n围绕会员分层、权益和门店执行展开。\n";
-const attachmentV2 = "# 门店经营摘要\n\n新增门店维度指标与分层经营看板。\n";
-
-function previewHtml(title: string, second: boolean): string {
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${title}</title><style>*{box-sizing:border-box}body{margin:0;font-family:Arial;color:#17382c;background:#f5f1e8}.hero{padding:52px;background:linear-gradient(135deg,#17382c,#2f5d47);color:white}.hero h1{font:42px Georgia;line-height:1.2}.hero p{opacity:.8}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:26px}.card{background:white;border:1px solid #ddd4c6;border-radius:14px;padding:22px}.num{font:32px Georgia;color:#a66b35}.panel{margin:0 26px 26px;padding:22px;background:white;border-radius:14px}.bar{height:9px;background:#e9e3d9;margin:14px 0}.bar i{display:block;height:100%;background:#2f5d47}button{padding:10px 18px;border:0;border-radius:20px;background:#b07c43;color:white}</style></head><body><section class="hero"><small>MEMBERSHIP OPERATIONS</small><h1>让每一家门店，<br>都拥有可增长的会员关系。</h1><p>会员分层 · 权益体系 · 门店执行 · 经营复盘</p><button id="demo">开始演示</button><span id="state"></span></section><section class="grid"><div class="card"><div class="num">68%</div><p>活跃会员占比</p></div><div class="card"><div class="num">3.4×</div><p>高价值会员复购</p></div><div class="card"><div class="num">+24%</div><p>权益核销提升</p></div></section><section class="panel"><b>${second ? "门店分层经营看板" : "门店会员经营进度"}</b><div class="bar"><i style="width:78%"></i></div><div class="bar"><i style="width:56%"></i></div><div class="bar"><i style="width:88%"></i></div></section><script>document.getElementById('demo').onclick=()=>document.getElementById('state').textContent=' · 演示进行中';</script></body></html>`;
+const appSource = `import { useState } from 'react';\nexport default function App() {\n  const [store, setStore] = useState('全部门店');\n  return <main><h1>会员运营方案</h1><select onChange={e => setStore(e.target.value)}><option>旗舰店</option></select><p>{store}经营看板</p></main>;\n}\n`;
+const attachment = "# 门店经营摘要\n\n新增门店维度指标与分层经营看板。\n";
+function previewHtml(): string {
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>会员运营方案</title><style>*{box-sizing:border-box}body{margin:0;font-family:Arial;color:#17382c;background:#f5f1e8}.hero{padding:52px;background:linear-gradient(135deg,#17382c,#2f5d47);color:white}.hero h1{font:42px Georgia;line-height:1.2}.hero p{opacity:.8}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;padding:26px}.card{background:white;border:1px solid #ddd4c6;border-radius:14px;padding:22px}.num{font:32px Georgia;color:#a66b35}.panel{margin:0 26px 26px;padding:22px;background:white;border-radius:14px}.bar{height:9px;background:#e9e3d9;margin:14px 0}.bar i{display:block;height:100%;background:#2f5d47}button{padding:10px 18px;border:0;border-radius:20px;background:#b07c43;color:white}</style></head><body><section class="hero"><small>MEMBERSHIP OPERATIONS</small><h1>让每一家门店，<br>都拥有可增长的会员关系。</h1><p>会员分层 · 权益体系 · 门店执行 · 经营复盘</p><button id="demo">开始演示</button><span id="state"></span></section><section class="grid"><div class="card"><div class="num">68%</div><p>活跃会员占比</p></div><div class="card"><div class="num">3.4×</div><p>高价值会员复购</p></div><div class="card"><div class="num">+24%</div><p>权益核销提升</p></div></section><section class="panel"><b>门店分层经营看板</b><div class="bar"><i style="width:78%"></i></div><div class="bar"><i style="width:56%"></i></div><div class="bar"><i style="width:88%"></i></div></section><script>document.getElementById('demo').onclick=()=>document.getElementById('state').textContent=' · 演示进行中';</script></body></html>`;
 }
-
-async function write(root: string, relative: string, content: string): Promise<void> {
+async function write(root: string, relative: string, content: string | Buffer): Promise<void> {
   const target = path.join(root, relative);
   await mkdir(path.dirname(target), { recursive: true });
-  await writeFile(target, content, "utf8");
+  await writeFile(target, content);
 }
 
 async function main() {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await client.query(
-      `INSERT INTO invites (code, note, expires_at) VALUES ($1, $2, now() + interval '30 days') ON CONFLICT (code) DO NOTHING`,
-      [INVITE, "本地预览演示账号"],
-    );
+    await client.query(`INSERT INTO invites (code, note, expires_at) VALUES ($1, $2, now() + interval '30 days') ON CONFLICT (code) DO NOTHING`, [INVITE, "本地预览演示账号"]);
     await client.query("COMMIT");
-  } catch (err) {
+  } catch (error) {
     await client.query("ROLLBACK");
-    throw err;
+    throw error;
   }
-
   const existing = await pool.query("SELECT id FROM users WHERE email = $1", [EMAIL]);
   if (existing.rowCount === 0) {
     const response = await fetch(`${API_URL}/api/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
+      method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name: "演示用户", email: EMAIL, password: PASSWORD, inviteCode: INVITE }),
     });
     if (!response.ok) throw new Error(`注册演示账号失败：${response.status} ${await response.text()}`);
@@ -78,24 +68,19 @@ async function main() {
   const [{ id: userId }] = (await pool.query("SELECT id FROM users WHERE email = $1", [EMAIL])).rows;
   if (!userId) throw new Error("演示用户未落库");
 
-  const sourceV1 = `storage/versions/${ids.project}/${ids.v1}/source/src/App.tsx`;
-  const sourceV2 = `storage/versions/${ids.project}/${ids.v2}/source/src/App.tsx`;
-  const beforeV2 = `storage/runs/${ids.project}/${ids.r2}/before/site/src/App.tsx`;
-  const artifactV1 = `storage/runs/${ids.project}/${ids.r1}/artifacts/会员运营摘要.md`;
-  const artifactV2 = `storage/runs/${ids.project}/${ids.r2}/artifacts/门店经营摘要.md`;
+  const sourceKey = `storage/runs/${ids.project}/${ids.r4}/source/src/App.tsx`;
+  const beforeKey = `storage/runs/${ids.project}/${ids.r4}/before/site/src/App.tsx`;
+  const artifactKey = `storage/runs/${ids.project}/${ids.r4}/artifacts/门店经营摘要.md`;
   const inputKey = `storage/uploads/${ids.project}/${ids.material}/original.md`;
   const mdKey = `storage/materials/${ids.project}/${ids.material}.md`;
-  const previewV1 = `previews/${ids.project}/${ids.v1}/index.html`;
-  const previewV2 = `previews/${ids.project}/${ids.v2}/index.html`;
-  await write(DATA_DIR, sourceV1, appV1);
-  await write(DATA_DIR, sourceV2, appV2);
-  await write(DATA_DIR, beforeV2, appV1);
-  await write(DATA_DIR, artifactV1, attachmentV1);
-  await write(DATA_DIR, artifactV2, attachmentV2);
+  const previewKey = `previews/${ids.project}/${ids.r4}/index.html`;
+  await write(DATA_DIR, sourceKey, appSource);
+  await write(DATA_DIR, beforeKey, "export default function App() { return <main>初版</main>; }\n");
+  await write(DATA_DIR, artifactKey, attachment);
   await write(DATA_DIR, inputKey, materialMarkdown);
   await write(DATA_DIR, mdKey, materialMarkdown);
-  await write(DATA_DIR, previewV1, previewHtml("会员运营方案", false));
-  await write(DATA_DIR, previewV2, previewHtml("会员运营方案 v2", true));
+  await write(DATA_DIR, previewKey, previewHtml());
+  await write(DATA_DIR, `storage/runs/${ids.project}/${ids.r4}/source.zip`, Buffer.from(zipSync({ "src/App.tsx": strToU8(appSource) })));
 
   await client.query("BEGIN");
   try {
@@ -109,9 +94,9 @@ async function main() {
       [ids.credential, userId, encryptSecret("local-preview-fake-key", ENC_KEY)],
     );
     await client.query(
-      `INSERT INTO projects (id, owner_id, name, goal, agent_session_id)
-       VALUES ($1,$2,'会员运营方案演示','面向连锁零售客户的产品方案呈现',$3)`,
-      [ids.project, userId, ids.session],
+      `INSERT INTO projects (id, owner_id, name, goal)
+       VALUES ($1,$2,'会员运营方案演示','面向连锁零售客户的产品方案呈现')`,
+      [ids.project, userId],
     );
     await client.query(
       `INSERT INTO materials
@@ -119,48 +104,37 @@ async function main() {
        VALUES ($1,$2,$3,'会员运营方案.md','md','text/markdown',$4,$5,$6,$7,'ready')`,
       [ids.material, ids.project, userId, Buffer.byteLength(materialMarkdown), sha(materialMarkdown), inputKey.slice(8), mdKey.slice(8)],
     );
-
-    const runSpecs = [
-      { id: ids.r1, status: "succeeded", prompt: "为连锁零售客户生成会员运营方案演示站", parentRun: null, parentEntry: null, start: "r1-user", end: "r1-assistant", baseVersion: null, version: ids.v1, hours: 3 },
-      { id: ids.r2, status: "succeeded", prompt: "增加门店分层经营看板", parentRun: ids.r1, parentEntry: "r1-assistant", start: "r2-user", end: "r2-assistant", baseVersion: ids.v1, version: ids.v2, hours: 2 },
-      { id: ids.r3, status: "failed", prompt: "尝试增加错误的数据筛选", parentRun: ids.r2, parentEntry: "r2-assistant", start: "r3-user", end: "r3-assistant", baseVersion: ids.v2, version: null, hours: 1 },
+    await client.query(
+      `INSERT INTO project_conversations (id,project_id,user_id,name,agent_session_id,current_entry_id,updated_at)
+       VALUES ($1,$2,$3,'会员运营方案',$4,'r4-assistant',now())`,
+      [ids.c1, ids.project, userId, ids.session],
+    );
+    const specs = [
+      { id: ids.r1, status: "succeeded", prompt: "为连锁零售客户生成会员运营方案演示站", start: "r1-user", end: "r1-assistant", parent: null, hours: 5 },
+      { id: ids.r2, status: "succeeded", prompt: "增加门店分层经营看板", start: "r2-user", end: "r2-assistant", parent: "r1-assistant", hours: 4 },
+      { id: ids.r3, status: "failed", prompt: "尝试增加错误的数据筛选", start: "r3-user", end: "r3-assistant", parent: "r2-assistant", hours: 3 },
+      { id: ids.r4, status: "succeeded", prompt: "修复筛选交互并完善经营复盘", start: "r4-user", end: "r4-assistant", parent: "r3-assistant", hours: 2 },
     ];
-    for (const run of runSpecs) {
+    for (const run of specs) {
       const created = new Date(Date.now() - run.hours * 3600_000);
-      const started = created;
       const finished = new Date(created.getTime() + 86_000);
       await client.query(
         `INSERT INTO runs
-          (id,project_id,user_id,status,prompt,material_ids,agent_session_id,parent_run_id,parent_entry_id,
-           start_entry_id,end_entry_id,base_version_id,provider,model,thinking_level,credential_id,
-           input_tokens,output_tokens,cost_usd,turn_count,tool_call_count,started_at,finished_at,duration_ms,created_at,updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'anthropic','claude-sonnet-4-5','medium',$13,
-                 18240,4260,0.1264,2,2,$14,$15,86400,$16,now())`,
-        [run.id, ids.project, userId, run.status, run.prompt, [ids.material], ids.session, run.parentRun,
-          run.parentEntry, run.start, run.end, run.baseVersion, ids.credential, started, finished, created],
+          (id,project_id,user_id,conversation_id,status,prompt,material_ids,agent_session_id,start_entry_id,end_entry_id,
+           provider,model,thinking_level,credential_id,input_tokens,output_tokens,cost_usd,turn_count,tool_call_count,
+           started_at,finished_at,duration_ms,created_at,updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'anthropic','claude-sonnet-4-5','medium',$11,
+                 18240,4260,0.1264,2,2,$12,$13,86400,$14,now())`,
+        [run.id, ids.project, userId, ids.c1, run.status, run.prompt, [ids.material], ids.session, run.start, run.end,
+          ids.credential, created, finished, created],
       );
-      if (run.status === "failed") {
-        await client.query(
-          "UPDATE runs SET error_code='gate_failed', error_message='构建验收未通过：筛选区域缺少有效交互' WHERE id=$1",
-          [run.id],
-        );
-      }
+      if (run.status === "failed") await client.query("UPDATE runs SET error_code='gate_failed', error_message='构建验收未通过：筛选区域缺少有效交互' WHERE id=$1", [run.id]);
       await client.query(
         `INSERT INTO run_session_entries (run_id,entry_id,parent_entry_id,entry_type,role,entry_timestamp,payload)
          VALUES ($1,$2,$3,'message','user',$4,$5),($1,$6,$2,'message','assistant',$4,$7)`,
-        [run.id, run.start, run.parentEntry, created, JSON.stringify({ message: { role: "user", content: [{ type: "text", text: run.prompt }] } }),
+        [run.id, run.start, run.parent, created, JSON.stringify({ message: { role: "user", content: [{ type: "text", text: run.prompt }] } }),
           run.end, JSON.stringify({ message: { role: "assistant", content: [{ type: "text", text: run.status === "failed" ? "本次修改未通过验收。" : "演示站已完成。" }] } })],
       );
-      if (run.version) {
-        await client.query(
-          `INSERT INTO versions (id,project_id,run_id,parent_version_id,version_no,prompt,preview_key,source_key,file_count,total_bytes,created_by,created_at)
-           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,4,182400,$9,$10)`,
-          [run.version, ids.project, run.id, run.baseVersion, run.version === ids.v1 ? 1 : 2, run.prompt,
-            `${ids.project}/${run.version}/`, `versions/${ids.project}/${run.version}/source.zip`, userId, created],
-        );
-        await client.query("UPDATE runs SET version_id=$2 WHERE id=$1", [run.id, run.version]);
-      }
-
       const finalText = run.status === "failed" ? "修改未通过验收。" : "演示站已完成。\n\n- 建立会员分层与权益展示\n- 加入经营指标切换\n- 已通过独立构建与站点验收";
       const events = [
         ["status", { status: "preparing" }],
@@ -173,48 +147,44 @@ async function main() {
         ["tool_activity", { tool: "bash", label: "运行命令", state: "end", toolCallId: `build-${run.id}`, turnSeq: 2, durationMs: 1240, isError: run.status === "failed", output: { content: [{ type: "text", text: run.status === "failed" ? "gate failed" : "✓ built in 1.24s" }] } }],
         ["message", { turnSeq: 2, messageSeq: 2, stopReason: run.status === "failed" ? "error" : "stop", content: [{ type: "thinking", thinking: "材料信息已经齐全，接下来生成页面并执行构建校验。" }, { type: "text", text: finalText }] }],
         ...(run.status === "failed" ? [["error", { code: "gate_failed", message: "构建验收未通过：筛选区域缺少有效交互" }]] : []),
-        ["status", { status: run.status, ...(run.version ? { versionId: run.version, versionNo: run.version === ids.v1 ? 1 : 2 } : {}) }],
+        ["status", { status: run.status, runId: run.id }],
       ] as Array<[string, Record<string, unknown>]>;
       let seq = 0;
-      for (const [kind, payload] of events) {
-        await client.query("INSERT INTO run_events (run_id,seq,kind,payload) VALUES ($1,$2,$3,$4)", [run.id, ++seq, kind, JSON.stringify(payload)]);
-      }
+      for (const [kind, payload] of events) await client.query("INSERT INTO run_events (run_id,seq,kind,payload) VALUES ($1,$2,$3,$4)", [run.id, ++seq, kind, JSON.stringify(payload)]);
+    }
+
+    for (const [id, name] of [[ids.c2, "门店经营看板 · 派生"], [ids.c3, "品牌视觉备选 · 派生"]] as const) {
+      await client.query(
+        `INSERT INTO project_conversations
+          (id,project_id,user_id,name,agent_session_id,derived_from_run_id,derived_from_entry_id,updated_at)
+         VALUES ($1,$2,$3,$4,NULL,$5,'r2-assistant',now() - interval '1 hour')`,
+        [id, ids.project, userId, name, ids.r2],
+      );
     }
 
     const fileRows = [
-      // r1 首版源码、附件、材料与构建产物
-      [ids.r1, ids.v1, "source", "src/App.tsx", "added", sourceV1, null, null, "text/plain", appV1, "code", {}],
-      [ids.r1, ids.v1, "artifact", "会员运营摘要.md", "added", artifactV1, null, null, "text/markdown", attachmentV1, "markdown", {}],
-      [ids.r1, ids.v1, "input", "会员运营方案.md", "unchanged", inputKey, null, ids.material, "text/markdown", materialMarkdown, "markdown", {}],
-      [ids.r1, ids.v1, "build", "index.html", "unchanged", previewV1, null, null, "text/html", previewHtml("会员运营方案", false), "html", {}],
-      // r2 修改源码，保留 before 供 Diff
-      [ids.r2, ids.v2, "source", "src/App.tsx", "modified", sourceV2, beforeV2, null, "text/plain", appV2, "code", {}],
-      [ids.r2, ids.v2, "artifact", "门店经营摘要.md", "added", artifactV2, null, null, "text/markdown", attachmentV2, "markdown", {}],
-      [ids.r2, ids.v2, "input", "会员运营方案.md", "unchanged", inputKey, null, ids.material, "text/markdown", materialMarkdown, "markdown", {}],
-      [ids.r2, ids.v2, "build", "index.html", "unchanged", previewV2, null, null, "text/html", previewHtml("会员运营方案 v2", true), "html", {}],
-    ];
-    for (const row of fileRows) {
-      const [runId, versionId, category, filePath, changeType, storageKey, beforeKey, materialId, mime, content, previewKind, metadata] = row;
+      ["source", "src/App.tsx", "modified", sourceKey, beforeKey, null, "text/plain", appSource, "code"],
+      ["artifact", "门店经营摘要.md", "added", artifactKey, null, null, "text/markdown", attachment, "markdown"],
+      ["input", "会员运营方案.md", "unchanged", inputKey, null, ids.material, "text/markdown", materialMarkdown, "markdown"],
+      ["build", "index.html", "unchanged", previewKey, null, null, "text/html", previewHtml(), "html"],
+    ] as const;
+    for (const [category, filePath, changeType, storageKey, previousKey, materialId, mime, content, previewKind] of fileRows) {
       await client.query(
         `INSERT INTO run_files
-          (run_id,version_id,category,path,change_type,storage_key,before_storage_key,material_id,mime,size_bytes,sha256,preview_kind,metadata)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-        [runId, versionId, category, filePath, changeType, storageKey, beforeKey, materialId, mime,
-          Buffer.byteLength(content as string), sha(content as string), previewKind, JSON.stringify(metadata)],
+          (run_id,category,path,change_type,storage_key,before_storage_key,material_id,mime,size_bytes,sha256,preview_kind,metadata)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,'{}')`,
+        [ids.r4, category, filePath, changeType, storageKey, previousKey, materialId, mime, Buffer.byteLength(content), sha(content), previewKind],
       );
     }
-    await client.query(
-      "UPDATE projects SET current_version_id=$2, workspace_version_id=$2, updated_at=now() WHERE id=$1",
-      [ids.project, ids.v2],
-    );
+    await client.query("UPDATE projects SET current_preview_run_id = $2 WHERE id = $1", [ids.project, ids.r4]);
     await client.query("COMMIT");
-  } catch (err) {
+  } catch (error) {
     await client.query("ROLLBACK");
-    throw err;
+    throw error;
   } finally {
     client.release();
   }
-  console.log("本地预览数据已生成");
+  console.log("本地会话预览数据已生成");
   console.log(`登录：${EMAIL} / ${PASSWORD}`);
   console.log(`项目：/projects/${ids.project}`);
 }

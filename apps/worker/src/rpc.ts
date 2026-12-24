@@ -203,6 +203,11 @@ export class PiRpc {
     return this.send({ type: "new_session" }, 60000);
   }
 
+  /** 复制当前活跃分支为独立 Session，保持当前 leaf。 */
+  clone(): Promise<RpcResponse> {
+    return this.send({ type: "clone" }, 60000);
+  }
+
   closeStdin(): void {
     if (!this.isClosed) this.stdin.end();
   }

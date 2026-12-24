@@ -25,7 +25,7 @@ export interface RestartCleanup {
  * - runs / materials 的中间态 → 标失败（单 worker 部署，启动时不可能有本进程的在途任务）
  * - 残留的 .pi-run/agent 目录 → 删除（里面有解密后的模型 Key，不能留盘）
  * - 残留的 phalanx-run-* 容器 → 强删（pi 容器不随 worker 退出）
- * - 没有 DB 行的产物（previews / versions / 材料 md / uploads / workspaces）→ 删除（housekeeping.ts）
+ * - 没有 DB 行的产物（previews / runs / 材料 md / uploads / workspaces）→ 删除（housekeeping.ts）
  */
 export async function cleanupAfterRestart(): Promise<RestartCleanup> {
   const staleRuns = await resetStaleRuns();
@@ -124,6 +124,7 @@ export interface SessionOperationRow {
   id: string;
   projectId: string;
   userId: string;
+  conversationId: string;
   kind: "compact" | "reset";
   credentialId: string | null;
   provider: string | null;
@@ -148,7 +149,7 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
          ORDER BY o.created_at
          FOR UPDATE SKIP LOCKED LIMIT 1
        ) AND status = 'queued'
-     RETURNING id, project_id, user_id, kind, credential_id, provider, model, thinking_level, custom_instructions`,
+     RETURNING id, project_id, user_id, conversation_id, kind, credential_id, provider, model, thinking_level, custom_instructions`,
   );
   const row = rows[0];
   return row
@@ -156,6 +157,7 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
         id: row.id,
         projectId: row.project_id,
         userId: row.user_id,
+        conversationId: row.conversation_id,
         kind: row.kind,
         credentialId: row.credential_id,
         provider: row.provider,
@@ -166,121 +168,38 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
     : null;
 }
 
-/** 续写抢占：取出同一 Run 的下一条消息，parentRunId / parentEntryId 原样继承，绝不创建子分支。 */
-export async function claimNextRunMessage(workerId: string): Promise<RunRow | null> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const { rows } = await client.query(
-      `WITH next_message AS (
-         SELECT id, run_id, prompt, material_ids, credential_id
-           FROM run_messages
-          WHERE status = 'queued'
-            AND NOT EXISTS (
-              SELECT 1 FROM session_operations o
-               WHERE o.project_id = run_messages.run_id AND o.status = 'running'
-            )
-          ORDER BY seq
-          FOR UPDATE SKIP LOCKED LIMIT 1
-       ), claimed_run AS (
-         UPDATE runs
-            SET status = 'preparing', worker_id = $1, locked_at = now(),
-                started_at = COALESCE(started_at, now()), updated_at = now()
-          WHERE id = (SELECT run_id FROM next_message)
-         RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,
-                   parent_run_id, parent_entry_id, start_entry_id, end_entry_id, base_version_id,
-                   provider, model, thinking_level, credential_id, kind, restore_from_version_id
-       ), claimed_message AS (
-         UPDATE run_messages
-            SET status = 'preparing', started_at = now(), updated_at = now()
-          WHERE id = (SELECT id FROM next_message)
-         RETURNING id
-       )
-       SELECT claimed_run.*, next_message.id AS message_id,
-              next_message.prompt AS message_prompt,
-              next_message.material_ids AS message_material_ids,
-              next_message.credential_id AS message_credential_id
-         FROM claimed_run, next_message, claimed_message`,
-      [workerId],
-    );
-    await client.query("COMMIT");
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      userId: row.user_id,
-      prompt: row.message_prompt ?? row.prompt,
-      materialIds: row.message_material_ids ?? row.material_ids ?? [],
-      agentSessionId: row.agent_session_id,
-      parentRunId: row.parent_run_id ?? null,
-      parentEntryId: row.parent_entry_id ?? null,
-      startEntryId: row.start_entry_id ?? null,
-      endEntryId: row.end_entry_id ?? null,
-      baseVersionId: row.base_version_id ?? null,
-      provider: row.provider,
-      model: row.model,
-      thinkingLevel: row.thinking_level,
-      credentialId: row.message_credential_id ?? row.credential_id,
-      kind: row.kind ?? "generate",
-      restoreFromVersionId: row.restore_from_version_id ?? null,
-      messageId: row.message_id,
-    };
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
-}
-
 export async function claimNextRun(workerId: string): Promise<RunRow | null> {
-  const client = await pool.connect();
-  try {
-    await client.query("BEGIN");
-    const { rows } = await client.query(
-      `UPDATE runs
-          SET status = 'preparing', worker_id = $1, locked_at = now(), started_at = now(), updated_at = now()
-        WHERE id = (
-          SELECT id FROM runs WHERE status = 'queued'
-            AND NOT EXISTS (
-              SELECT 1 FROM session_operations o
-               WHERE o.project_id = runs.project_id AND o.status = 'running'
-            )
-          ORDER BY created_at
-          FOR UPDATE SKIP LOCKED LIMIT 1
-        ) AND status = 'queued'
-        RETURNING id, project_id, user_id, prompt, material_ids, agent_session_id,
-                  parent_run_id, parent_entry_id, start_entry_id, end_entry_id, base_version_id,
-                  provider, model, thinking_level, credential_id, kind, restore_from_version_id`,
-      [workerId],
-    );
-    await client.query("COMMIT");
-    const row = rows[0];
-    if (!row) return null;
-    return {
-      id: row.id,
-      projectId: row.project_id,
-      userId: row.user_id,
-      prompt: row.prompt,
-      materialIds: row.material_ids ?? [],
-      agentSessionId: row.agent_session_id,
-      parentRunId: row.parent_run_id ?? null,
-      parentEntryId: row.parent_entry_id ?? null,
-      startEntryId: row.start_entry_id ?? null,
-      endEntryId: row.end_entry_id ?? null,
-      baseVersionId: row.base_version_id ?? null,
-      provider: row.provider,
-      model: row.model,
-      thinkingLevel: row.thinking_level,
-      credentialId: row.credential_id,
-      kind: row.kind ?? "generate",
-      restoreFromVersionId: row.restore_from_version_id ?? null,
-    };
-  } catch (err) {
-    await client.query("ROLLBACK");
-    throw err;
-  } finally {
-    client.release();
-  }
+  const { rows } = await pool.query(
+    `UPDATE runs
+        SET status = 'preparing', worker_id = $1, locked_at = now(), started_at = now(), updated_at = now()
+      WHERE id = (
+        SELECT id FROM runs WHERE status = 'queued'
+          AND NOT EXISTS (
+            SELECT 1 FROM session_operations o
+             WHERE o.project_id = runs.project_id AND o.status = 'running'
+          )
+        ORDER BY created_at
+        FOR UPDATE SKIP LOCKED LIMIT 1
+      ) AND status = 'queued'
+      RETURNING id, project_id, user_id, conversation_id, prompt, material_ids, agent_session_id,
+                start_entry_id, end_entry_id, provider, model, thinking_level, credential_id`,
+    [workerId],
+  );
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    id: row.id,
+    projectId: row.project_id,
+    userId: row.user_id,
+    conversationId: row.conversation_id,
+    prompt: row.prompt,
+    materialIds: row.material_ids ?? [],
+    agentSessionId: row.agent_session_id,
+    startEntryId: row.start_entry_id ?? null,
+    endEntryId: row.end_entry_id ?? null,
+    provider: row.provider,
+    model: row.model,
+    thinkingLevel: row.thinking_level,
+    credentialId: row.credential_id,
+  };
 }

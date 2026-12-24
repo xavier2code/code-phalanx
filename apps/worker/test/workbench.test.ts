@@ -27,7 +27,6 @@ console.log("✓ Pi 会话条目安全投影与 DLP");
 
 const projectId = "p1";
 const runId = "r1";
-const versionId = "v1";
 const site = path.join(root, "workspaces", projectId, "site");
 const artifacts = path.join(root, "workspaces", projectId, "artifacts");
 await mkdir(path.join(site, "src"), { recursive: true });
@@ -43,14 +42,12 @@ const run = {
   id: runId,
   projectId,
   userId: "u1",
+  conversationId: "c1",
   prompt: "test",
   materialIds: [],
   agentSessionId: "s1",
-  parentRunId: null,
-  parentEntryId: null,
   startEntryId: null,
   endEntryId: "entry-1",
-  baseVersionId: null,
   provider: "fake",
   model: "fake-1",
   thinkingLevel: null,
@@ -61,11 +58,11 @@ await writeFile(path.join(site, "src/mod.txt"), "after");
 await writeFile(path.join(site, "src/new.md"), "# new");
 await rm(path.join(site, "src/delete.txt"));
 await writeFile(path.join(artifacts, "report.md"), "# report");
-const preview = path.join(root, "previews", projectId, versionId);
+const preview = path.join(root, "previews", projectId, runId);
 await mkdir(preview, { recursive: true });
 await writeFile(path.join(preview, "index.html"), "<html lang=\"zh-CN\"></html>");
 
-const rows = await persistRunFileSnapshots(run, versionId, preview);
+const rows = await persistRunFileSnapshots(run, preview);
 const source = rows.filter((row) => row.category === "source");
 assert.equal(source.find((row) => row.path === "src/same.txt")?.changeType, "unchanged");
 assert.equal(source.find((row) => row.path === "src/mod.txt")?.changeType, "modified");

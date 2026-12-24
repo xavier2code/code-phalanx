@@ -1,7 +1,7 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { SessionUser } from "../auth";
 import { db } from "../db";
-import { projectMembers, projects, runs } from "@phalanx/db/schema";
+import { projectConversations, projectMembers, projects, runs } from "@phalanx/db/schema";
 import { HttpError } from "./errors";
 
 export type ProjectRole = "owner" | "editor" | "viewer";
@@ -72,28 +72,64 @@ export function loadManageableProject(user: SessionUser, projectId: string) {
   return loadProjectAtLeast(user, projectId, "owner");
 }
 
+async function loadConversationWithRole(user: SessionUser, conversationId: string) {
+  const [row] = await db
+    .select({ conversation: projectConversations, project: projects })
+    .from(projectConversations)
+    .innerJoin(projects, eq(projectConversations.projectId, projects.id))
+    .where(
+      and(
+        eq(projectConversations.id, conversationId),
+        eq(projectConversations.userId, user.id),
+        isNull(projectConversations.deletedAt),
+      ),
+    );
+  if (!row) throw new HttpError(404, "conversation_not_found", "会话不存在");
+  const role = await resolveRole(user, row.project);
+  if (!role) throw new HttpError(404, "conversation_not_found", "会话不存在");
+  return { ...row, role };
+}
+
+/** 会话严格属于当前用户；项目角色只决定读 / 写，不允许管理员代看他人会话。 */
+export async function loadVisibleConversation(user: SessionUser, conversationId: string) {
+  const row = await loadConversationWithRole(user, conversationId);
+  if (!roleAtLeast(row.role, "viewer")) throw new HttpError(403, "forbidden", "无权读取该会话");
+  return row.conversation;
+}
+
+export async function loadEditableConversation(user: SessionUser, conversationId: string) {
+  const row = await loadConversationWithRole(user, conversationId);
+  if (!roleAtLeast(row.role, "editor")) throw new HttpError(403, "forbidden", "只读成员无权执行此操作");
+  return row.conversation;
+}
+
 async function loadRunWithRole(user: SessionUser, runId: string) {
   const [row] = await db
-    .select({ run: runs, projectId: projects.id, ownerId: projects.ownerId })
+    .select({ run: runs, project: projects })
     .from(runs)
+    .innerJoin(projectConversations, eq(runs.conversationId, projectConversations.id))
     .innerJoin(projects, eq(runs.projectId, projects.id))
-    .where(eq(runs.id, runId));
+    .where(
+      and(
+        eq(runs.id, runId),
+        eq(projectConversations.userId, user.id),
+        isNull(projectConversations.deletedAt),
+      ),
+    );
   if (!row) throw new HttpError(404, "run_not_found", "运行不存在");
-  const role = await resolveRole(user, { id: row.projectId, ownerId: row.ownerId });
+  const role = await resolveRole(user, row.project);
   if (!role) throw new HttpError(404, "run_not_found", "运行不存在");
   return { run: row.run, role };
 }
 
-/** 可读：任意成员（含 viewer）或管理员 */
+/** 只能读取本人会话下的 Run。 */
 export async function loadVisibleRun(user: SessionUser, runId: string) {
   return (await loadRunWithRole(user, runId)).run;
 }
 
-/** 可写：取消运行等，需 editor 及以上 */
+/** 只能操作本人会话下的 Run，且需项目 editor 及以上。 */
 export async function loadEditableRun(user: SessionUser, runId: string) {
   const { run, role } = await loadRunWithRole(user, runId);
-  if (!roleAtLeast(role, "editor")) {
-    throw new HttpError(403, "forbidden", "只读成员无权执行此操作");
-  }
+  if (!roleAtLeast(role, "editor")) throw new HttpError(403, "forbidden", "只读成员无权执行此操作");
   return run;
 }
