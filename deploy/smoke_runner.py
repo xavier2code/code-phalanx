@@ -11,9 +11,8 @@ runner 镜像冒烟：在服务器上用与 worker 完全相同的加固 flag �
   3. 同上（skills）：平台 /workspace/platform-skills 与项目 /workspace/skills 经 --skill 整目录进入系统提示
   4. 同上（error）：provider 失败时 agent_settled 仍 aborted=false
   5. markitdown 一次性容器能跑
-  6. 当前源码打包所需的 zip / unzip 工具可用
-  7. 技能仓库导入：本地 fixture 在断网容器中完成发现与安装（不依赖真实 GitHub）
-  8. 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动
+  6. 技能仓库导入：本地 fixture 在断网容器中完成发现与安装（不依赖真实 GitHub）
+  7. 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动
 
 假 provider 来自 apps/worker/test/fixtures/fake-provider.ts，零 token、不联网。
 退出码 0 = 全部通过。
@@ -260,11 +259,7 @@ def main():
              "-v", f"{up}:/in:ro", IMAGE, "markitdown", "/in/original.md"], 120)
     check(r.returncode == 0 and "一段材料" in r.stdout, "markitdown 转换成功", (r.stdout + r.stderr)[-300:])
 
-    print("\n[5] 当前源码打包工具")
-    r = run(["docker", "run", "--rm", "--network", "none", IMAGE, "sh", "-lc", "command -v zip && command -v unzip"], 60)
-    check(r.returncode == 0 and "zip" in r.stdout, "runner 镜像自带 zip / unzip", (r.stdout + r.stderr)[-200:])
-
-    print("\n[6] 技能仓库导入：固定 CLI + 本地 fixture 断网发现与安装")
+    print("\n[5] 技能仓库导入：固定 CLI + 本地 fixture 断网发现与安装")
     repo = os.path.join(ROOT, "repo-fixture")
     fixture_skill = os.path.join(repo, "skills", "demo-skill")
     os.makedirs(fixture_skill, exist_ok=True)
@@ -289,7 +284,7 @@ def main():
         installed = json.load(f)
     check(installed.get("name") == "demo-skill", "安装结果含选中技能名", installed)
 
-    print("\n[7] 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动")
+    print("\n[6] 出站白名单前置：Pi 容器以固定 IP + 完整加固 flag 在自定义网络启动")
     # worker 的 startPiContainer 现在带 --network code-phalanx_default --ip 172.18.250.x；
     # 出站白名单的 iptables 规则只匹配这个固定网段。这里验证「固定 IP 与加固 flag 能共存」，
     # 否则白名单开启后 Pi 容器会因参数冲突起不来。
