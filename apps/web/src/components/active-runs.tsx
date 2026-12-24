@@ -97,7 +97,7 @@ export function ActiveRunsIndicator() {
         <span>进行中 {runs.length}</span>
       </button>
       {open && (
-        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-lift) backdrop-blur-xl dark:bg-popover/85">
+        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85">
           <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
             {data?.concurrency != null && (

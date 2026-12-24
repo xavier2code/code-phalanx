@@ -85,7 +85,7 @@ function Layout() {
   const linkClass = ({ isActive }: { isActive: boolean }) =>
     `inline-flex items-center whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
       isActive
-        ? "bg-accent text-foreground"
+        ? "bg-accent text-foreground shadow-(--shadow-inset)"
         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
     }`;
 

@@ -8,7 +8,9 @@
 
 :root {
   --radius: 0.875rem;
-  --background: oklch(0.985 0.004 275);
+  /* 浅色页面底压到 L .955（而非接近纯白）：白卡片的左上高光要有余量才可见，
+     这是新拟态浮雕（见下方 --shadow-soft）成立的前提；--card 保持纯白 */
+  --background: oklch(0.955 0.006 275);
   --foreground: oklch(0.18 0.018 275);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.18 0.018 275);
@@ -23,7 +25,9 @@
   --muted: oklch(0.965 0.007 275);
   /* 对比度：0.5（约 5.8:1）在 text-xs 下满足 AA 并保留层级感 */
   --muted-foreground: oklch(0.5 0.014 275);
-  --accent: oklch(0.945 0.028 272);
+  /* 浅色 accent 比页面底（L .955）低 ~0.04 并带靛蓝色相：顶栏选中胶囊 / 选中行全强度可辨，
+     /60 透明度下仍是轻 hover；页面底变动时这里要跟着调 */
+  --accent: oklch(0.915 0.03 272);
   --accent-foreground: oklch(0.41 0.13 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
@@ -92,6 +96,14 @@
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
     0 28px 64px -28px rgb(0 0 0 / 0.85);
+  /* 暗色浮层：与暗色 lift 同值（顶部高光是贴边的 1px 线，在遮罩上不会发光） */
+  --shadow-overlay:
+    inset 0 1px 0 0 rgb(255 255 255 / 0.09),
+    inset 0 0 0 1px rgb(255 255 255 / 0.04),
+    0 28px 64px -28px rgb(0 0 0 / 0.85);
+  /* 暗色不做凹陷胶囊：选中态靠 accent 底色与深底的对比；用 Tailwind 的空阴影占位而非 none，
+     否则会污染 box-shadow 合成列表，让 focus-visible 环失效 */
+  --shadow-inset: 0 0 #0000;
   --ring: oklch(0.72 0.16 262);
   --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
@@ -176,10 +188,25 @@
   --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
   /* 编辑感 expo-out 缓动：滚动换字、进度光带等「展示型」动效 */
   --ease-editorial: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；零偏移全向阴影（四边均匀）形成静态凸起感：
-     近距细影收边 + 远距柔影扩散，边缘清晰不发虚。暗色值在 .dark 覆盖为顶部高光 + 深投影。 */
-  --shadow-soft: 0 0 12px -2px rgb(0 0 0 / 0.06), 0 0 28px -4px rgb(0 0 0 / 0.08);
-  --shadow-lift: 0 0 16px -2px rgb(0 0 0 / 0.08), 0 0 36px -4px rgb(0 0 0 / 0.12);
+  /* 卡片浮雕（浅色）：无描边、默认无 hover 浮动；定向双色阴影形成「光从左上来」的静态凸起感。
+     卡片比背景白，所以左上高光必须是「倒角」而不是「受光面」：低不透明度、小偏移、小模糊
+     （太亮会像从卡片里渗出来的光，把左上边缘吃掉）。深影从 --foreground 派生，不硬编码调色板。
+     高光能看见靠的是 --background 比 --card 低一档，两者要一起调。
+     lift = soft 的加深版：深影更大更扩散、高光不变，只用于可点击卡片 hover（项目卡 / 登录卡）。
+     overlay = 弹窗 / 下拉 / Tooltip 等浮层专用：只有定向深影 + 近距接触影，**不带左上高光**——
+     浮层常压在黑色遮罩上，白色高光会读成发光。
+     inset = 「凹陷 = 控件」：顶栏导航选中胶囊等选中态，方向与 soft 相反（左上内阴影深、右下内阴影亮），
+     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 归零（暗色胶囊靠底色对比）。 */
+  --shadow-soft: 8px 8px 18px color-mix(in oklab, var(--foreground) 12%, transparent),
+    -6px -6px 14px rgb(255 255 255 / 0.6);
+  --shadow-lift: 12px 12px 28px color-mix(in oklab, var(--foreground) 16%, transparent),
+    -6px -6px 14px rgb(255 255 255 / 0.6);
+  --shadow-overlay:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    8px 8px 24px color-mix(in oklab, var(--foreground) 12%, transparent);
+  --shadow-inset:
+    inset 3px 3px 6px color-mix(in oklab, var(--foreground) 10%, transparent),
+    inset -3px -3px 6px rgb(255 255 255 / 0.8);
 }
 
 /* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */
@@ -287,9 +314,10 @@
    base 样式即最终可见态，入场用 both 停在终态；reduced-motion 下全局规则把时长压为 0.01ms 后也可见。 */
 .auth-parallax {
   position: absolute;
-  inset: -5%;
-  transform: translate3d(calc(var(--auth-px, 0) * -14px), calc(var(--auth-py, 0) * -10px), 0);
-  transition: transform 1.4s cubic-bezier(0.22, 1, 0.36, 1);
+  inset: -32px;
+  transform: translate3d(calc(var(--auth-px, 0) * -26px), calc(var(--auth-py, 0) * -18px), 0);
+  transition: transform 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
 }
 
 .auth-backdrop-drift {
@@ -298,8 +326,13 @@
   will-change: transform;
 }
 
-/* 品牌背景遮罩：压暗左上品牌角、顶部、中段与底部，让光纹与系统深靛蓝暗场同一档亮度 */
+/* 品牌背景遮罩：压暗左上品牌角、顶部、中段与底部，让光纹与系统深靛蓝暗场同一档亮度；
+   略微外扩并随指针同向位移，与反向移动的背景形成层次且不露边 */
 .auth-overlay {
+  inset: -8px;
+  transform: translate3d(calc(var(--auth-px, 0) * 6px), calc(var(--auth-py, 0) * 4px), 0);
+  transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
   background:
     radial-gradient(42rem 24rem at 0% 0%, color-mix(in oklab, var(--brand-ink) 92%, transparent), transparent 74%),
     linear-gradient(
@@ -309,6 +342,12 @@
       color-mix(in oklab, var(--brand-ink) 16%, transparent) 58%,
       color-mix(in oklab, var(--brand-ink) 84%, transparent) 100%
     );
+}
+
+/* 前景层（左栏文案与表单卡片）：沿指针方向轻微同向位移，与背景视差拉开前后层次 */
+.auth-depth {
+  transform: translate3d(calc(var(--auth-px, 0) * 4px), calc(var(--auth-py, 0) * 3px), 0);
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .auth-appear {

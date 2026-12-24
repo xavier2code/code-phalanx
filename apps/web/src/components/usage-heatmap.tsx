@@ -282,7 +282,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
         createPortal(
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-lg border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-lift) backdrop-blur-xl"
+            className="pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-lg border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-overlay) backdrop-blur-xl"
             style={{
               left: hot.left,
               top: hot.top,

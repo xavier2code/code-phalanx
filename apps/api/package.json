@@ -8,7 +8,7 @@
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
     "create-invite": "tsx src/scripts/create-invite.ts",
-    "test": "node --import ./test/setup.mjs --import tsx --test test/*.test.ts"
+    "test": "node --import ./test/setup.mjs --import tsx --test --test-concurrency=1 test/*.test.ts"
   },
   "dependencies": {
     "@fastify/multipart": "^9.0.0",

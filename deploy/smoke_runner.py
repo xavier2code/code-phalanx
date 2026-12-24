@@ -294,13 +294,15 @@ def main():
     # 出站白名单的 iptables 规则只匹配这个固定网段。这里验证「固定 IP 与加固 flag 能共存」，
     # 否则白名单开启后 Pi 容器会因参数冲突起不来。
     smoke_net = "phalanx-smoke-egress"
-    subprocess.run(["docker", "network", "create", "--subnet", "172.18.250.0/24", smoke_net],
+    # 独立于生产 compose 子网（172.18.0.0/16）；这里只验证固定 IP 与加固 flag 的参数组合，
+    # 不复用生产 Pi 网段，避免 Docker 因 overlapping subnets 拒绝创建网络。
+    subprocess.run(["docker", "network", "create", "--subnet", "198.18.250.0/24", smoke_net],
                    capture_output=True, text=True, timeout=30)
     try:
         ws = mk_ws("egress", BASE_SETTINGS)
-        r = run(["docker", "run", "--rm", "--network", smoke_net, "--ip", "172.18.250.10", "--memory", "256m",
+        r = run(["docker", "run", "--rm", "--network", smoke_net, "--ip", "198.18.250.10", "--memory", "256m",
                  *hardened("pi"), "--user", f"{RUNNER_UID}:{RUNNER_GID}", "-v", f"{ws}:/workspace", "-w", "/workspace",
-                 IMAGE, "sh", "-lc", "hostname -i | grep -q 172.18.250.10 && echo ip-ok && test -w /tmp && echo tmpfs-ok"], 120)
+                 IMAGE, "sh", "-lc", "hostname -i | grep -q 198.18.250.10 && echo ip-ok && test -w /tmp && echo tmpfs-ok"], 120)
         check(r.returncode == 0 and "ip-ok" in r.stdout, "Pi 容器在自定义网络拿到固定 IP，加固 flag 不冲突", (r.stdout + r.stderr)[-300:])
         check("tmpfs-ok" in r.stdout, "只读根下 /tmp 仍可写（--read-only 与 --ip 共存）")
     finally:

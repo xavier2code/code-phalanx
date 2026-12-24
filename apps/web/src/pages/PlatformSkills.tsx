@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { FileUp, FolderGit2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { LIMITS } from "@phalanx/shared";
@@ -6,12 +7,13 @@ import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { SkillDialog } from "@/components/skill-dialog";
 import { SkillRepoImportDialog } from "@/components/skill-repo-import-dialog";
-import { SkillUploader } from "@/components/skill-uploader";
+import { SkillUploadDialog } from "@/components/skill-upload-dialog";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import type { ProjectSkill } from "@/lib/types";
@@ -22,6 +24,7 @@ export default function PlatformSkills() {
   const isAdmin = user.role === "admin";
   const [selected, setSelected] = useState<string | null>(null);
   const [repoOpen, setRepoOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
   const custom = useQuery({
     queryKey: ["platform-skills"],
     queryFn: () => apiFetch<{ skills: ProjectSkill[] }>("/api/platform/skills"),
@@ -38,25 +41,39 @@ export default function PlatformSkills() {
 
   return (
     <div className="space-y-6">
-      <PageHeader title="技能" description="查看和配置平台技能，对所有项目生效；项目自己的技能在项目详情内管理。平台技能变更从下一次生成开始生效。" actions={isAdmin ? <Button type="button" size="sm" variant="outline" onClick={() => setRepoOpen(true)}>从仓库安装</Button> : undefined} />
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">加载顺序</CardTitle>
-          <CardDescription>平台技能 → 项目技能。Pi 重名时先加载者生效，因此平台同名技能优先于项目技能；通用生成规则统一由系统提示词维护，不再注入内置技能。</CardDescription>
-        </CardHeader>
-      </Card>
+      <PageHeader
+        title="技能"
+        description="查看和配置平台技能，对所有项目生效；项目自己的技能在项目详情内管理。平台技能变更从下一次生成开始生效。"
+        actions={
+          isAdmin ? (
+            <>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="上传技能文件" onClick={() => setUploadOpen(true)}>
+                    <FileUp />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>上传技能文件</TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="outline" size="icon-sm" aria-label="从仓库安装" onClick={() => setRepoOpen(true)}>
+                    <FolderGit2 />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>从仓库安装</TooltipContent>
+              </Tooltip>
+            </>
+          ) : (
+            <Badge variant="outline">只读</Badge>
+          )
+        }
+      />
 
       <section className="space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold">平台自定义技能（{list.length} / {LIMITS.maxPlatformSkills}）</h2>
-          {!isAdmin && <Badge variant="outline">只读</Badge>}
-        </div>
-        {isAdmin && (
-          <Card><CardContent className="pt-6"><SkillUploader projectId="platform" endpoint="/api/platform/skills" listQueryKey={["platform-skills"]} maxSkills={LIMITS.maxPlatformSkills} scopeLabel="平台" /></CardContent></Card>
-        )}
         {custom.isLoading && <Skeleton className="h-32 w-full" />}
         {custom.isError && <ErrorState message={errorMessage(custom.error)} onRetry={() => void custom.refetch()} />}
-        {custom.data && list.length === 0 && <EmptyState className="py-10" decor="none" title="还没有平台自定义技能" description={isAdmin ? "上传 SKILL.md、技能文件夹或 zip，为所有项目补充通用能力" : "管理员上传后，这里会显示对所有项目生效的技能"} />}
+        {custom.data && list.length === 0 && <EmptyState className="py-10" decor="none" title="还没有平台自定义技能" description={isAdmin ? "点右上角上传 SKILL.md、技能文件夹或 zip，为所有项目补充通用能力；也可以从公开仓库安装" : "管理员上传后，这里会显示对所有项目生效的技能"} />}
         <div className="grid gap-3 md:grid-cols-2">
           {list.map((skill) => (
             <Card key={skill.id}>
@@ -82,6 +99,7 @@ export default function PlatformSkills() {
         </div>
       </section>
 
+      {uploadOpen && <SkillUploadDialog projectId="platform" endpoint="/api/platform/skills" listQueryKey={["platform-skills"]} maxSkills={LIMITS.maxPlatformSkills} scopeLabel="平台" onClose={() => setUploadOpen(false)} />}
       {repoOpen && <SkillRepoImportDialog scope="platform" onClose={() => setRepoOpen(false)} />}
       {selected && <SkillDialog projectId="platform" skillId={selected} endpoint={`/api/platform/skills/${selected}`} listQueryKey={["platform-skills"]} platform canEdit={isAdmin} archived={false} onClose={() => setSelected(null)} />}
     </div>

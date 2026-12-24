@@ -34,6 +34,10 @@ interface SkillUploaderProps {
   /** 项目已归档或权限不足时为只读，不显示上传区 */
   disabled?: boolean;
   disabledReason?: string;
+  /** 独立弹窗里使用时去掉顶部的分隔线与留白（默认当作列表下方的附属区块） */
+  flush?: boolean;
+  /** 是否提供「选择技能文件夹」按钮（默认提供）；平台技能弹窗只留单个上传区 */
+  allowFolder?: boolean;
 }
 
 const DONE_LINGER_MS = 1800;
@@ -103,7 +107,7 @@ function validateFolder(
 }
 
 /** 技能上传区：支持 .md / .zip / 整个文件夹，排队上传并显示进度；失败可重试或移除。 */
-export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = LIMITS.maxSkillsPerProject, scopeLabel = "项目", disabled = false, disabledReason = "项目已归档，恢复后才能上传技能" }: SkillUploaderProps) {
+export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = LIMITS.maxSkillsPerProject, scopeLabel = "项目", disabled = false, disabledReason = "项目已归档，恢复后才能上传技能", flush = false, allowFolder = true }: SkillUploaderProps) {
   const uploadEndpoint = endpoint ?? `/api/projects/${projectId}/skills`;
   const skillsQueryKey = listQueryKey ?? ["skills", projectId];
   const qc = useQueryClient();
@@ -279,7 +283,7 @@ export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = L
   const inputId = `skill-upload-${projectId}`;
 
   return (
-    <div className="mt-4 space-y-3 border-t border-border/70 pt-4">
+    <div className={cn("space-y-3", !flush && "mt-4 border-t border-border/70 pt-4")}>
       <label
         htmlFor={inputId}
         onDragOver={handleDragOver}
@@ -304,7 +308,7 @@ export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = L
           id={inputId}
           type="file"
           multiple
-          accept=".md,.zip,text/markdown,application/zip"
+          accept=".md,.zip"
           className="sr-only"
           onChange={(e) => {
             // 先拷贝：把 input.value 置空会同步清空 FileList
@@ -315,35 +319,37 @@ export function SkillUploader({ projectId, endpoint, listQueryKey, maxSkills = L
         />
       </label>
 
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
-          含脚本、参考文档或素材的标准技能目录：可直接选择整个文件夹上传，会保留目录结构
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => folderInputRef.current?.click()}
-        >
-          选择技能文件夹
-        </Button>
-        <input
-          ref={(el) => {
-            folderInputRef.current = el;
-            if (el) el.setAttribute("webkitdirectory", "");
-          }}
-          type="file"
-          multiple
-          className="sr-only"
-          tabIndex={-1}
-          aria-hidden="true"
-          onChange={(e) => {
-            const files = e.target.files ? Array.from(e.target.files) : [];
-            e.target.value = "";
-            if (files.length > 0) enqueueFolder(files);
-          }}
-        />
-      </div>
+      {allowFolder && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            含脚本、参考文档或素材的标准技能目录：可直接选择整个文件夹上传，会保留目录结构
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => folderInputRef.current?.click()}
+          >
+            选择技能文件夹
+          </Button>
+          <input
+            ref={(el) => {
+              folderInputRef.current = el;
+              if (el) el.setAttribute("webkitdirectory", "");
+            }}
+            type="file"
+            multiple
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden="true"
+            onChange={(e) => {
+              const files = e.target.files ? Array.from(e.target.files) : [];
+              e.target.value = "";
+              if (files.length > 0) enqueueFolder(files);
+            }}
+          />
+        </div>
+      )}
 
       {items.length > 0 && (
         <ul className="space-y-1.5" aria-label="技能上传队列">
