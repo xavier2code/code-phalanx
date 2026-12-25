@@ -67,19 +67,21 @@
 }
 
 .dark {
-  --background: oklch(0.145 0.028 278);
+  /* 暗色不是近黑：页面底抬到与 --brand-ink 同档的深靛蓝，卡片 / 浮层 / 控件依次抬升；
+     相邻层差保持与旧版一致，否则整体过暗、浮雕与凹陷都看不清 */
+  --background: oklch(0.205 0.04 278);
   --foreground: oklch(0.96 0.008 275);
-  --card: oklch(0.195 0.026 278);
+  --card: oklch(0.26 0.034 278);
   --card-foreground: oklch(0.96 0.008 275);
-  --popover: oklch(0.225 0.03 278);
+  --popover: oklch(0.29 0.038 278);
   --popover-foreground: oklch(0.96 0.008 275);
   --primary: oklch(0.72 0.16 262);
   --primary-foreground: oklch(0.16 0.03 270);
-  --secondary: oklch(0.26 0.028 278);
+  --secondary: oklch(0.31 0.035 278);
   --secondary-foreground: oklch(0.9 0.015 275);
-  --muted: oklch(0.25 0.022 278);
+  --muted: oklch(0.305 0.03 278);
   --muted-foreground: oklch(0.72 0.02 278);
-  --accent: oklch(0.285 0.045 275);
+  --accent: oklch(0.345 0.052 275);
   --accent-foreground: oklch(0.95 0.01 275);
   --destructive: oklch(0.68 0.19 22);
   --destructive-foreground: oklch(0.17 0.04 22);
@@ -91,32 +93,36 @@
   --shadow-soft:
     inset 0 1px 0 0 rgb(255 255 255 / 0.06),
     inset 0 0 0 1px rgb(255 255 255 / 0.025),
-    0 20px 48px -28px rgb(0 0 0 / 0.78);
+    0 20px 48px -28px rgb(0 0 0 / 0.6);
   --shadow-lift:
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
-    0 28px 64px -28px rgb(0 0 0 / 0.85);
+    0 28px 64px -28px rgb(0 0 0 / 0.7);
   /* 暗色浮层：与暗色 lift 同值（顶部高光是贴边的 1px 线，在遮罩上不会发光） */
   --shadow-overlay:
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
-    0 28px 64px -28px rgb(0 0 0 / 0.85);
-  /* 暗色不做凹陷胶囊：选中态靠 accent 底色与深底的对比；用 Tailwind 的空阴影占位而非 none，
-     否则会污染 box-shadow 合成列表，让 focus-visible 环失效 */
-  --shadow-inset: 0 0 #0000;
-  /* 暗色小滑块：与 Tailwind shadow-xs 同值，SegmentedTabs 暗色外观不变 */
-  --shadow-soft-sm: 0 1px rgb(0 0 0 / 0.05);
+    0 28px 64px -28px rgb(0 0 0 / 0.7);
+  /* 深色凹陷：方向与卡片相反（左上深黑内阴影 + 右下微亮内高光）；底抬亮后内阴影可见，
+     用于顶栏选中胶囊与 SegmentedTabs 轨道 */
+  --shadow-inset:
+    inset 2px 2px 5px rgb(0 0 0 / 0.45),
+    inset -2px -2px 5px rgb(255 255 255 / 0.055);
+  /* 深色小滑块：轻投影 + 顶部微高光，在凹陷轨道里仍读成凸起 */
+  --shadow-soft-sm:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    inset 0 1px 0 rgb(255 255 255 / 0.06);
   --ring: oklch(0.72 0.16 262);
   --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
   --chart-3: oklch(0.78 0.14 75);
   --chart-4: oklch(0.72 0.15 155);
   --chart-5: oklch(0.7 0.18 350);
-  --heat-0: oklch(0.265 0.024 278);
-  --heat-1: oklch(0.34 0.06 268);
-  --heat-2: oklch(0.45 0.11 264);
-  --heat-3: oklch(0.59 0.155 262);
-  --heat-4: oklch(0.72 0.16 262);
+  --heat-0: oklch(0.305 0.028 278);
+  --heat-1: oklch(0.365 0.065 268);
+  --heat-2: oklch(0.475 0.115 264);
+  --heat-3: oklch(0.615 0.16 262);
+  --heat-4: oklch(0.745 0.16 262);
   --success: oklch(0.74 0.15 155);
   --success-foreground: oklch(0.17 0.03 155);
   --warning: oklch(0.82 0.13 80);
@@ -182,7 +188,7 @@
      overlay = 弹窗 / 下拉 / Tooltip 等浮层专用：只有定向深影 + 近距接触影，**不带左上高光**——
      浮层常压在黑色遮罩上，白色高光会读成发光。
      inset = 「凹陷 = 控件」：顶栏导航选中胶囊等选中态，方向与 soft 相反（左上内阴影深、右下内阴影亮），
-     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 归零（暗色胶囊靠底色对比）。 */
+     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 改为左上深黑 + 右下微亮。 */
   --shadow-soft: 8px 8px 18px color-mix(in oklab, var(--foreground) 12%, transparent),
     -6px -6px 14px rgb(255 255 255 / 0.6);
   --shadow-lift: 12px 12px 28px color-mix(in oklab, var(--foreground) 16%, transparent),

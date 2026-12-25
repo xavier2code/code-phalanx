@@ -16,6 +16,7 @@ import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
 import { FollowUpToolTracker } from "./follow-ups";
 import { SkillSuggestionToolTracker } from "./skill-evolution";
+import { advanceGoalIfNeeded } from "./goals";
 import { combinedMemoryPrompt } from "./memory-prompt";
 import {
   fingerprintRunOutputs,
@@ -387,6 +388,12 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
           status: "succeeded",
           runId: published.runId,
         });
+        // 目标驱动执行：Run 成功后检查目标状态，必要时在同一会话下创建下一个 Run
+        try {
+          await advanceGoalIfNeeded(run.id);
+        } catch (goalErr) {
+          console.error(`[worker] advance goal for run ${run.id} failed:`, goalErr);
+        }
         return;
       } catch (err) {
         if (!isRetryablePublishError(err) || publishAttempt === 3) throw err;

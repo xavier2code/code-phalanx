@@ -284,6 +284,8 @@ export const runs = pgTable(
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
       onDelete: "set null",
     }),
+    /** 目标驱动执行：这个 Run 属于哪个目标 */
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
     workerId: text("worker_id"),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     containerId: text("container_id"),
@@ -654,6 +656,29 @@ export const skillSuggestions = pgTable(
   (t) => [
     uniqueIndex("skill_suggestions_tool_unique").on(t.runId, t.toolCallId),
     index("skill_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
+  ],
+);
+
+/** 目标驱动执行：目标归属于某个会话，各轮推进复用该会话的 Pi Session。 */
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull().references(() => projectConversations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    maxRounds: integer("max_rounds"),
+    status: text("status").notNull().default("active"),
+    currentRound: integer("current_round").notNull().default(0),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    index("goals_project_idx").on(t.projectId, t.status, t.createdAt),
+    index("goals_conversation_idx").on(t.conversationId, t.status),
   ],
 );
 

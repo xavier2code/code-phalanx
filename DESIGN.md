@@ -76,10 +76,10 @@ spacing:
 
 shadows:
   soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色为定向双色（右下深影 + 左上高光，新拟态）；暗色为顶部 1px 高光 + 极细内缘 + 深投影
-  lift: var(--shadow-lift)                   # 仅可点击卡片 hover（项目卡 / 登录卡）；浅色为 soft 的加深版（深影更大，高光不变）
+  lift: var(--shadow-lift)                   # 仅可点击卡片 hover（项目卡 / 登录卡）；浅色为 soft 的加深版（深影更大，高光不变）；暗色高光略强、投影更深
   overlay: var(--shadow-overlay)             # 弹窗与浮层专用：浅色为定向深影 + 近距接触影、无左上高光（遮罩上会发光）；暗色同 lift
-  inset: var(--shadow-inset)                 # 「凹陷 = 控件」：顶栏导航选中项、SegmentedTabs 轨道；浅色为反向内阴影，暗色归零（靠底色对比）
-  soft-sm: var(--shadow-soft-sm)             # 小尺寸凸起（SegmentedTabs 滑块）：浅色定向收紧不溢出轨道；暗色同 shadow-xs
+  inset: var(--shadow-inset)                 # 「凹陷 = 控件」：顶栏导航选中项、SegmentedTabs 轨道；浅色为反向内阴影（左上深 / 右下亮白），暗色为左上深黑内阴影 + 右下微亮内高光
+  soft-sm: var(--shadow-soft-sm)             # 小尺寸凸起（SegmentedTabs 滑块、回到底部按钮）：浅色定向收紧不溢出轨道；暗色为轻投影 + 顶部微高光
 
 motion:
   fast: 120ms
@@ -209,7 +209,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - **暗色默认、暗色优先**：新页面与组件先在暗色下成立，再检查浅色；禁止只适配其中一种主题或依赖白底假设。
 - 主操作每页至多一个：`Button` 默认 variant；次操作 `outline`，行内操作 `ghost`。
-- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 浮起（浅色下是定向双色阴影：右下深影 + 左上高光，像从同一块材料里凸出来；暗色下为顶部极细高光 + 深投影）。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
+- 卡片是**静态浮雕**：无描边、默认无 hover 浮动，靠 `--shadow-soft` 浮起（浅色下是定向双色阴影：右下深影 + 左上高光，像从同一块材料里凸出来；暗色下为抬亮的深靛蓝底 + 顶部极细高光 + 深投影）。唯一例外是整卡可点击的入口卡（项目卡片），hover 时可切到 `--shadow-lift`。
 - 材质克制：**玻璃只用于顶栏、登录卡片与浮层**（Dialog / AlertDialog / Select / Tooltip / 下拉菜单（`DropdownMenu` / 原生 DropdownMenu）/ toast）；普通卡片保持实色浮雕，不做整体模糊。
 - 嵌套块不套 Card：卡片 / 弹窗 / 面板内子块统一用实色 `rounded-lg bg-muted/60`（或 `bg-muted`）承托，不再用 `border` 框出小盒子；只有「外层托盘 / 可选卡片 / 虚线空态 / 调用提示」保留描边（见 Elevation & Depth）。
 - 状态色是**唯一权威映射**：同一状态全站同一 Badge variant，映射集中在 `apps/web/src/lib/status.ts`。
@@ -229,16 +229,16 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 | Token | 用途 |
 | --- | --- |
-| `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`；浅色为 L .955 的浅灰，比白卡片低一档，让卡片的左上高光可见——不要再调回接近纯白，否则浅色浮雕失效） |
-| `--card` | 卡片底（浮雕主体，比背景抬升一档） |
-| `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，可叠玻璃） |
-| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；浅色 L .93 比页面底与白卡片都深，暗色 L .25 比卡片 L .195 略亮、作为嵌套底与轨道抬升一档） |
-| `--secondary` | 中性填充底（secondary 按钮 / 弱标签；浅色 L .935 与 `--muted` 同亮度、略偏靛蓝，暗色 L .26 与 `--muted` 同一抬升层并略偏靛蓝） |
+| `--background` | 页面底（暗色为 L .205 的深靛蓝暗场，明度低于 `--card`；不要再压回接近纯黑的 L .145，否则整体过暗、浮雕与凹陷都失去层次；浅色为 L .955 的浅灰，比白卡片低一档，让卡片的左上高光可见——不要再调回接近纯白，否则浅色浮雕失效） |
+| `--card` | 卡片底（浮雕主体，比背景抬升一档；暗色 L .26） |
+| `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，L .29，可叠玻璃） |
+| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；浅色 L .93 比页面底与白卡片都深，暗色 L .305 比卡片 L .26 略亮、作为嵌套底与轨道抬升一档） |
+| `--secondary` | 中性填充底（secondary 按钮 / 弱标签；浅色 L .935 与 `--muted` 同亮度、略偏靛蓝，暗色 L .31 与 `--muted` 同一抬升层并略偏靛蓝） |
 
 暗色面层级固定为 `background < card < popover`，全部带同一靛蓝色相；不要在页面里写死深浅色值。浮层玻璃统一用 `bg-popover/95`（暗色 `dark:bg-popover/85`）+ `backdrop-blur-xl`。
 
 - 浅色 `--muted` 为 L .93、`--secondary` 为 L .935：两者都比页面底（L .955）与白卡片深，`bg-muted/60` 嵌套块、页面底 / 工作台托盘上的凹槽与 secondary Badge / 按钮都能读出来（旧 `--muted` .965 比页面底还亮、旧 `--secondary` .96 与页面底几乎相同，都会在页面底上消失），不要调回接近白的浅灰。浅色 `--border` 为 L .90（比历史值 .93 更深一档）：白卡片上 `/70` 分隔线仍可辨认；`--input` 保留 L .93，比 `--border` 轻一档，输入框边框不应成为屏幕上最重的线。也不要在白底上依赖 `--muted` 的 `/20–/40` 低浓度填充（会看不见）；嵌套块、输入底等浅色填充至少 `bg-muted/60`，代码块 / pre 一律实色 `bg-muted`。
-- 暗色沿用同一套「抬升」层级（`--background` .145 < `--card` .195 < `--popover` .225 < `--muted` .25 < `--secondary` .26 < `--accent` .285），嵌套块与 secondary 在卡片 / 页面底上都比底色亮，不要压暗。暗色分隔线 `--border` 为 10% 白、`--input` 为 8% 白，**输入框仍比 `--border` 轻一档**（旧值 15% 比卡片 / 面板分隔线还重，会变成屏幕上最重的线）；输入 / Select / Checkbox 的暗色填充统一 `bg-input/60`（约 4.8% 白，hover `bg-input/90` 约 7.2%），outline 按钮边框用 `dark:border-border/70`，不要把 `--input` 调回高于 `--border`。
+- 暗色沿用同一套「抬升」层级（`--background` .205 < `--card` .26 < `--popover` .29 < `--muted` .305 < `--secondary` .31 < `--accent` .345），整体从原先接近纯黑的 .145 抬到深靛蓝（与 `--brand-ink` 同档），相邻层差保持与旧版一致：嵌套块与 secondary 在卡片 / 页面底上都比底色亮，不要压暗，也不要再把背景降回 .15 附近。暗色分隔线 `--border` 为 10% 白、`--input` 为 8% 白，**输入框仍比 `--border` 轻一档**（旧值 15% 比卡片 / 面板分隔线还重，会变成屏幕上最重的线）；输入 / Select / Checkbox 的暗色填充统一 `bg-input/60`（约 4.8% 白，hover `bg-input/90` 约 7.2%），outline 按钮边框用 `dark:border-border/70`，不要把 `--input` 调回高于 `--border`。
 
 ### Text
 
@@ -284,7 +284,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ```
 
 - 页面外壳（顶栏 + `max-w-7xl` + 页边距 + 顶部氛围光）由 `App.tsx` 的 `Layout` 统一提供，页面不再自己设宽或铺背景。
-- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」（点击头像直接进入 `/account`，不做下拉菜单）；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key / 个人记忆 / 账号与安全」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。
+- **导航信息架构**：一级菜单只放「项目 / 技能 / 管理（admin）」，个人功能收进右侧头像「个人中心」（点击头像直接进入 `/account`，不做下拉菜单）；管理下用 `AdminLayout` 的 `SegmentedTabs` 分「成员与邀请 / 监控 / 平台设置」。个人中心 `/account` 内分「个人资料 / 模型与 Key / 个人记忆 / 账号与安全」，旧 `/settings` 保留 query 重定向；管理旧 `/admin` 重定向 `/admin/members`。项目详情页头部操作含「目标」（`Target` 图标，owner / editor 可见）：创建目标、查看状态、暂停 / 继续；目标归属于当前选中会话。
 - **顶栏**：`h-16` 粘性轻玻璃（`bg-background/70` + `backdrop-blur-xl` + `backdrop-saturate-150`）配极细底边；内宽 `max-w-7xl`，左右 `px-4 sm:px-6 lg:px-8`。左侧品牌标，中间导航为圆角按钮（`rounded-md`；选中态 `bg-accent text-foreground shadow-(--shadow-inset)`：凹陷，与凸起卡片形成反差；非选中 `text-muted-foreground hover:bg-accent/60 hover:text-foreground`，不用下划线），右侧活跃任务 / 用户入口（头像 + 昵称 / 邮箱整体链到 `/account`，移动端仅头像，链接带 `aria-label="个人中心"`）/ 主题切换；顶栏不再单独放「退出」按钮，退出登录收进个人中心「账号与安全」。
 - **内容区**：`max-w-7xl`，`px-4 py-8 sm:px-6 sm:py-10 lg:px-8 lg:py-12`；页面纵向节奏大区块 `space-y-6`，卡片内部子块 `space-y-3`。
 - **页面背景**：`Layout` 根节点 `.app-shell` 在 `--background` 上叠两团极淡的顶部径向氛围光（靛蓝 + 靛紫，`background-repeat: no-repeat`），不使用图片；暗色下才明显，浅色下几乎不可见。
@@ -293,9 +293,9 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ## Elevation & Depth
 
-- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上低不透明度、小偏移的白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；高光只能是「倒角」不能是「受光面」——卡片比背景白，高光太亮会像从卡片里渗出来的光、把左上边缘吃掉。暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
-- **凸起 = 内容，凹陷 = 控件**：顶栏导航选中项挂 `--shadow-inset`（左上内阴影深、右下内阴影亮，方向与卡片相反），和卡片形成「按下去」的反差；暗色下 inset 归零，靠底色对比。不要给 `Card` 或其他内容块用 inset。
-- **`SegmentedTabs` 是凹陷轨道 + 凸起滑块**：轨道 `bg-muted` + `shadow-(--shadow-inset)`，滑块 `bg-card` + `shadow-(--shadow-soft-sm)`（定向但收紧的小阴影，不溢出轨道；暗色滑块仍为 `bg-accent` + 与 `shadow-xs` 同值）。滑块不要做成凹陷——它在移动，凹陷会读成「被按下去」。
+- **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上低不透明度、小偏移的白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；高光只能是「倒角」不能是「受光面」——卡片比背景白，高光太亮会像从卡片里渗出来的光、把左上边缘吃掉。暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，配合抬亮后的深靛蓝底让卡片浮起。深色底上不做左上白光（会读成发光）。
+- **凸起 = 内容，凹陷 = 控件**：顶栏导航选中项挂 `--shadow-inset`（左上内阴影深、右下内阴影亮，方向与卡片相反），和卡片形成「按下去」的反差；浅色与暗色都使用反向内阴影，暗色为左上深黑内阴影 + 右下微亮内高光，不再归零。不要给 `Card` 或其他内容块用 inset。
+- **`SegmentedTabs` 是凹陷轨道 + 凸起滑块**：轨道 `bg-muted` + `shadow-(--shadow-inset)`，滑块 `bg-card` + `shadow-(--shadow-soft-sm)`（定向但收紧的小阴影，不溢出轨道；暗色滑块仍为 `bg-accent` + 轻投影与顶部微高光，在凹陷轨道上仍读成凸起）。滑块不要做成凹陷——它在移动，凹陷会读成「被按下去」。
 - `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边；浮层统一 `rounded-xl`（Tooltip 例外，见 Shapes：用 `rounded-md` 避免胶囊化）。
 - 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-overlay)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
 - **工作台结构（ProjectDetail）**：`ResizableWorkbench` 外层托盘是工作区唯一保留描边的大容器（`rounded-xl border border-border/70 bg-background`，移动端分区同款）；中间列两张面板——运行过程与 Composer——按「内容是浮雕」规则做成无描边 `rounded-xl bg-card shadow-(--shadow-soft)`；空占位用虚线 `rounded-xl border border-dashed border-border/70 bg-muted/40` 且不挂卡片阴影；Composer 聚焦时容器触发 `ring-[3px] ring-ring/40`。左栏会话列表与右栏预览面板作为托盘分区，沿用 `border-b border-border/70` 分隔，不再给每栏各自再套 Card 或叠圆角描边。其余弹窗 / 面板内的信息子块一律按「嵌套块 = `rounded-lg bg-muted/60`」处理，不再用细边框小盒；可点击的选择卡（任务类型、模板、仓库候选）保留 `border-border/70 hover:bg-accent`，选中 `border-primary/60 bg-primary/10`，调用提示（callout / 成功 / 新建提示）保留 `border-primary/30 bg-primary/5`；虚线框只用于空态 / 拖拽上传区。

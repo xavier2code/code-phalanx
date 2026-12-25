@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ConversationRun, type ProjectConversation, type ProviderPreset, type RunFile } from "@phalanx/shared";
-import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Target, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -21,6 +21,7 @@ import { Card } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { GoalsDialog } from "@/components/goals-dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -74,6 +75,7 @@ export default function ProjectDetail() {
   const [shareOpen, setShareOpen] = useState(false);
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
+  const [goalsOpen, setGoalsOpen] = useState(false);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
   const [promptPreset, setPromptPreset] = useState<ComposerPreset | null>(null);
@@ -412,6 +414,7 @@ export default function ProjectDetail() {
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="成员" onClick={() => setMembersOpen(true)}><Users /></Button></TooltipTrigger><TooltipContent>成员</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目技能" onClick={() => setSkillsOpen(true)}><LibraryBig /></Button></TooltipTrigger><TooltipContent>项目技能</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目记忆" onClick={() => setMemoryOpen(true)}><Brain /></Button></TooltipTrigger><TooltipContent>项目记忆</TooltipContent></Tooltip>
+              {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="目标" onClick={() => setGoalsOpen(true)}><Target /></Button></TooltipTrigger><TooltipContent>目标</TooltipContent></Tooltip>}
             </div>
             <DropdownMenu>
               <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon-sm" className="xl:hidden" aria-label="更多操作"><MoreHorizontal /></Button></DropdownMenuTrigger></TooltipTrigger><TooltipContent>更多操作</TooltipContent></Tooltip>
@@ -421,6 +424,7 @@ export default function ProjectDetail() {
                 <DropdownMenuItem onSelect={() => setMembersOpen(true)}>成员</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenuItem>
+                {canEdit && <DropdownMenuItem onSelect={() => setGoalsOpen(true)}>目标</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
             {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="编辑" onClick={() => setEditOpen(true)}><Pencil /></Button></TooltipTrigger><TooltipContent>编辑</TooltipContent></Tooltip>}
@@ -443,6 +447,7 @@ export default function ProjectDetail() {
       {sessionOpen && selectedConversation && <SessionDialog key={selectedConversation.id} conversationId={selectedConversation.id} canEdit={canEdit} archived={archived} hasActiveRun={Boolean(liveRun)} hasCredential={(credentials.data?.credentials.length ?? 0) > 0} onClose={() => setSessionOpen(false)} />}
       {skillsOpen && <ProjectSkillsDialog projectId={p.id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} onClose={() => setSkillsOpen(false)} />}
       {memoryOpen && <ProjectMemoryDialog projectId={p.id} canEdit={canEdit} archived={archived} onClose={() => setMemoryOpen(false)} />}
+      {goalsOpen && <GoalsDialog projectId={p.id} conversationId={selectedConversation?.id ?? null} onClose={() => setGoalsOpen(false)} />}
       {shareOpen && <ShareDialog projectId={p.id} hasPreview={Boolean(p.currentPreviewRunId)} canEdit={canEdit} archived={archived} onClose={() => setShareOpen(false)} />}
       {promptLibraryOpen && <PromptLibraryDialog projectId={p.id} currentPrompt={currentPrompt} canEdit={canEdit} archived={archived} onApply={applyPrompt} onClose={() => setPromptLibraryOpen(false)} />}
       {skillDialogId && <SkillDialog projectId={p.id} skillId={skillDialogId} canEdit={canEdit} archived={archived} onClose={() => setSkillDialogId(null)} />}

@@ -114,6 +114,7 @@ erDiagram
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `runs` | `project_id`、`conversation_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`（派生首次 clone 前可空）、`start_entry_id` / `end_entry_id`、`provider` / `model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、worker / 时间 / 错误 / 用量字段 | 每次提示词产生一条 Run；同一会话的 Run 平铺并继续同一 Pi Session。队列与状态全在这一张表。 |
+| `goals` | `project_id`、`conversation_id`、`title`、`description`、`max_rounds`（默认不限）、`status`（active / paused / done / blocked / usage_limited / rounds_exhausted）、`current_round`、`created_by`、`created_at`、`finished_at`、`last_error` | 目标驱动执行：目标归属于某个会话，每轮推进就是同一会话下的一个新 Run（`runs.goal_id` 关联）。累计上限 50 次运行 / 24 小时。 |
 | `run_files` | `run_id`、`category` (`source`/`artifact`/`input`/`build`)、`path`、`change_type`、存储键、预览类型与元数据 | 保存运行文件清单和当前项目文件，不包含版本 ID 或版本恢复语义。 |
 | `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`thinking_delta`/`tool_activity`/`compaction`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 与 `thinking_delta` 在 worker 侧各自按 100ms 窗口合并（`RunRecorder`），切换类型或非增量事件到来时先 flush 保证顺序 |
 
@@ -226,6 +227,8 @@ data/
 **提示词优化**（`routes/prompt-optimize.ts` + `lib/chat-completion.ts` + `@phalanx/shared` 的 `prompt-optimizer.ts`）：个人中心「模型与 Key」里的 `PromptOptimizeCard` 开关（按人，默认关），创作区出现「优化提示词」ghost 按钮；点击后 API 用该用户自己的默认 Key 在进程内做一次聊天补全（与连通性测试同一安全等级，Key 即用即弃），返回优化后文案。前端弹窗并排对比原文与优化后，用户选择是否替换。每日上限 20 次（`LIMITS.maxPromptOptimizePerDay`，北京时间自然日），超出 429；含高危密钥的提示词直接 400。原文与结果都落库 `prompt_optimizations`，自定义端点 cost=0。
 
 **Skill 自进化建议**（`routes/skill-evolution.ts` + `worker/skill-evolution.ts` + 守卫 `suggest_skill`）：项目技能弹窗里加「技能自进化建议」开关（按项目，默认关）。开启后 Agent 在 Run 收尾时分析可复用经验，通过 `suggest_skill` 工具提交建议（name / description / reason / draft）；worker 配对工具 start/end 落库 `skill_suggestions`（仅成功事件、防重放、DLP）。成员在项目技能弹窗里查看建议列表，采纳后前端新建会话起草完整方案（走现有 `POST /projects/:id/conversations` + `POST /conversations/:id/runs`），起草完成后由前端走现有技能上传接口入库（同一套 `validateSkillUpload` 校验）。30 天未采纳自动过期（`expires_at`，列表接口推导 + worker 启动时落库）。
+
+**目标驱动执行**（`routes/goals.ts` + `worker/goals.ts` + 守卫 `report_goal_status`）：工作台头部新增「目标」图标按钮（`Target`）。创建目标时填名称、描述、最大轮数（默认不限），目标归属于某个会话；每轮推进就是同一会话下的一个新 Run（`runs.goal_id` 关联）。Run 成功结束后 worker 检查 Agent 通过 `report_goal_status` 上报的状态：done → 完成、blocked → 阻塞、in_progress → 继续推进（创建下一个 Run）。手动暂停 / 继续经 `POST /goals/:id/pause|resume`；`PATCH /goals/:id` 只允许改 `max_rounds`。目标级累计兜底：50 次运行 / 24 小时（「不限」时唯一的安全网）。每个 Run 的费用 / Token / 轮次闸照旧生效。
 
 **出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
 

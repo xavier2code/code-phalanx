@@ -18,6 +18,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { dlpRedact, dlpScan } from "./dlp-rules.ts";
 import { normalizeFollowUpItems } from "./follow-up-rules.ts";
 import { normalizeSkillSuggestion } from "./skill-suggestion-rules.ts";
+import { normalizeGoalReport } from "./goal-rules.ts";
 
 // ---------- 路径规则 ----------
 
@@ -247,6 +248,36 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       }
       return {
         content: [{ type: "text" as const, text: "技能建议已提交，等待项目成员采纳；采纳前不会创建或更新任何技能。" }],
+        details: { pending: true },
+      };
+    },
+  });
+
+  // 目标状态上报：Run 收尾时 Agent 自报目标进度；worker 据此决定是否推进下一轮。
+  pi.registerTool({
+    name: "report_goal_status",
+    label: "目标状态上报",
+    description: "在目标驱动执行中，上报当前目标的进度：done（已完成）、blocked（阻塞，需要用户介入）或 in_progress（未完成，继续推进）。附一段简短摘要说明本轮进展或阻塞原因。",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["done", "blocked", "in_progress"], description: "目标当前状态" },
+        summary: { type: "string", description: "本轮进展或阻塞原因，不超过 2000 字" },
+      },
+      required: ["status", "summary"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: unknown) {
+      const report = normalizeGoalReport(params);
+      if (!report) {
+        return {
+          content: [{ type: "text" as const, text: "状态上报缺少必要字段或超长，未提交。请提供 status 与 summary。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: `目标状态已上报：${report.status}。${report.status === "in_progress" ? "平台会继续推进下一轮。" : "平台会停止推进。"}` }],
         details: { pending: true },
       };
     },
