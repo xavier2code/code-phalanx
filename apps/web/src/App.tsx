@@ -7,7 +7,6 @@ import {
   Route,
   Routes,
   useLocation,
-  useNavigate,
 } from "react-router-dom";
 import { ActiveRunsIndicator } from "@/components/active-runs";
 import { AdminLayout } from "@/components/admin-layout";
@@ -15,8 +14,7 @@ import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
-import { Button } from "@/components/ui/button";
-import { fetchSession, signOut } from "@/lib/api";
+import { fetchSession } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
 import Admin from "@/pages/Admin";
 import AdminSettings from "@/pages/AdminSettings";
@@ -77,7 +75,6 @@ function AccountRedirect() {
 function Layout() {
   const { data } = useSession();
   const qc = useQueryClient();
-  const navigate = useNavigate();
   const location = useLocation();
   const user = data?.user;
 
@@ -91,12 +88,6 @@ function Layout() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [location.pathname]);
-
-  const handleSignOut = async () => {
-    await signOut().catch(() => {});
-    qc.clear();
-    navigate("/login", { replace: true });
-  };
 
   return (
     <div className="app-shell flex min-h-svh flex-col text-foreground">
@@ -129,6 +120,7 @@ function Layout() {
             <NavLink
               to="/account"
               title="个人中心"
+              aria-label="个人中心"
               className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
@@ -142,14 +134,6 @@ function Layout() {
               </span>
             </NavLink>
             <ThemeToggle />
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={handleSignOut}
-              className="text-muted-foreground hover:text-foreground"
-            >
-              退出
-            </Button>
           </div>
         </div>
       </header>
