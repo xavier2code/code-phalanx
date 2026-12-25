@@ -2,6 +2,7 @@
 import { execFile } from "node:child_process";
 import { chown, mkdir, readFile, readdir, rm } from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { promisify } from "node:util";
 import { isValidSkillName, LIMITS, type RawSkillEntry } from "@phalanx/shared";
 import { pool } from "./db";
@@ -9,6 +10,7 @@ import { allocateEgressIp, egressNetworkArgs } from "./egress-ip";
 import { env } from "./env";
 import { hardenedArgs, RUNNER_GID, RUNNER_UID } from "./hardening";
 import { skillImportJobDir } from "./paths";
+import { isTransientCloneError, SKILL_IMPORT_ATTEMPT_TIMEOUT_MS, SKILL_IMPORT_MAX_ATTEMPTS, SKILL_IMPORT_RETRY_DELAYS_MS, summarizeImportFailure } from "./skill-import-errors";
 import { rmContainerForce } from "./sandbox";
 import { validateSkillUpload } from "../../api/src/lib/skill-validation";
 import { pgErrorCode } from "../../api/src/lib/errors";
@@ -16,6 +18,20 @@ import { pgErrorCode } from "../../api/src/lib/errors";
 const execFileAsync = promisify(execFile);
 const CLI_VERSION = "1.12.2";
 const MAX_CANDIDATES = 100;
+// skills CLI 的 simple-git block timeout（默认 5 分钟）：收到比 worker 的容器上限更短，让 CLI 先自行中止并
+// 报「Clone timed out」，而不是被我们杀掉后只剩空 stderr。它对收包中途卡死并不可靠，所以不能取代容器上限。
+const CLI_CLONE_TIMEOUT_MS = SKILL_IMPORT_ATTEMPT_TIMEOUT_MS - 30_000;
+// 国内到 GitHub 的 git clone 走 HTTP/2 时常报「RPC failed; curl 16 Error in the HTTP2 framing layer /
+// expected flush after ref listing」。一次性容器没有可写的 HOME，改用 git 的 GIT_CONFIG_* 环境变量强制
+// HTTP/1.1；skills CLI 会把它们原样透传给 simple-git 启动的 git（gitEnvForOtherRepo 不清除 GIT_CONFIG_*）。
+const GIT_HTTP_ENV = ["GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=http.version", "GIT_CONFIG_VALUE_0=HTTP/1.1"] as const;
+const CONTAINER_ENV = [
+  "DO_NOT_TRACK=1",
+  "DISABLE_TELEMETRY=1",
+  "CI=1",
+  `SKILLS_CLONE_TIMEOUT_MS=${CLI_CLONE_TIMEOUT_MS}`,
+  ...GIT_HTTP_ENV,
+] as const;
 
 export interface SkillImportJob {
   id: string;
@@ -38,8 +54,15 @@ export async function claimNextSkillImport(): Promise<SkillImportJob | null> {
   return row ? { id: row.id, kind: row.kind, scope: row.scope, projectId: row.project_id, requestedBy: row.requested_by, sourceUrl: row.source_url, skillName: row.skill_name } : null;
 }
 
-async function runContainer(job: SkillImportJob, dir: string): Promise<void> {
-  // 固定 IP（172.18.251.x）：出站白名单开启时只放行 GitHub / npm 等白名单域名
+async function resetWorkspace(dir: string): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  await chown(dir, RUNNER_UID, RUNNER_GID);
+}
+
+async function runContainerOnce(job: SkillImportJob, dir: string): Promise<void> {
+  // 固定 IP（172.18.251.x）：出站白名单开启时只放行 GitHub / npm 等白名单域名；每次重跑重新分配，
+  // 上一个容器的 IP 可能还在释放中
   const ip = await allocateEgressIp("skillImport");
   const args = [
     "run", "--rm", "--name", `phalanx-skill-import-${job.id}`,
@@ -47,13 +70,33 @@ async function runContainer(job: SkillImportJob, dir: string): Promise<void> {
     "--memory", "768m", "--cpus", "1",
     ...hardenedArgs("skillImport"),
     "--user", `${RUNNER_UID}:${RUNNER_GID}`,
-    "-e", "DO_NOT_TRACK=1", "-e", "DISABLE_TELEMETRY=1", "-e", "CI=1",
+    ...CONTAINER_ENV.flatMap((entry) => ["-e", entry]),
     "-v", `${dir}:/workspace`, "-w", "/workspace",
     env.RUNNER_IMAGE,
     "node", "/opt/skills-cli/import.mjs", job.kind, job.sourceUrl,
     ...(job.kind === "install" ? [job.skillName ?? ""] : []),
   ];
-  await execFileAsync("docker", args, { timeout: 3 * 60 * 1000, maxBuffer: 2 * 1024 * 1024 });
+  await execFileAsync("docker", args, { timeout: SKILL_IMPORT_ATTEMPT_TIMEOUT_MS, maxBuffer: 2 * 1024 * 1024 });
+}
+
+/** 瞬态网络错误（HTTP/2 framing、连接重置等）最多重跑 SKILL_IMPORT_MAX_ATTEMPTS 次，每次重建工作区；
+ *  其它错误不重试。最终抛出的是去掉 docker 命令行的可读摘要。 */
+async function runContainer(job: SkillImportJob, dir: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await runContainerOnce(job, dir);
+      return;
+    } catch (err) {
+      if (attempt >= SKILL_IMPORT_MAX_ATTEMPTS || !isTransientCloneError(err)) {
+        throw new Error(summarizeImportFailure(err, attempt));
+      }
+      console.warn(`[worker] skill import ${job.id} 第 ${attempt} 次失败：${summarizeImportFailure(err)}；重试中`);
+      // 超时被杀的只是 docker 客户端，卡住的容器可能还在跑：不先删掉，重跑会因 --name 冲突失败
+      await rmContainerForce(`phalanx-skill-import-${job.id}`);
+      await sleep(SKILL_IMPORT_RETRY_DELAYS_MS[attempt - 1] ?? SKILL_IMPORT_RETRY_DELAYS_MS[0]!);
+      await resetWorkspace(dir);
+    }
+  }
 }
 
 function validateCandidates(value: unknown): Array<{ name: string; description: string; path: string }> {
@@ -156,9 +199,7 @@ export async function executeSkillImport(job: SkillImportJob): Promise<void> {
   const dir = skillImportJobDir(job.id);
   const containerName = `phalanx-skill-import-${job.id}`;
   try {
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(dir, { recursive: true });
-    await chown(dir, RUNNER_UID, RUNNER_GID);
+    await resetWorkspace(dir);
     await runContainer(job, dir);
     const result = JSON.parse(await readFile(path.join(dir, "result.json"), "utf8"));
 
