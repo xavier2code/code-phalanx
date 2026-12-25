@@ -135,4 +135,8 @@ printf '%s\n' "$TARGET" > data/last-deployed-sha
 docker compose ps
 # 日志只保留最近 10 份
 find "$LOG_DIR" -maxdepth 1 -type f -name '*.log' -print0 | xargs -0 ls -1t | tail -n +11 | xargs -r rm -f
+# 构建缓存自动收敛：每次发布都重建镜像，BuildKit 缓存会无限增长（实测一个月 66G，把 80G 的盘占到 71%）。
+# 保留 8G 让增量构建仍有加速，其余回收；失败不影响发布结果。--max-used-space 是 Docker 29 buildx prune
+# 的参数（旧版叫 --keep-storage，已不再列出）。
+docker builder prune -af --max-used-space 8GB 2>&1 | tail -1 || true
 echo "发布成功：$TARGET"
