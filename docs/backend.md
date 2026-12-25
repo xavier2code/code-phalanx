@@ -140,7 +140,7 @@ stateDiagram-v2
     running --> failed : aborted / budget_exceeded / 运行错误
     running --> timed_out : 超过 RUN_TIMEOUT_SEC
     running --> canceled : cancel_requested_at
-    publishing --> succeeded : 构建校验通过并入库版本
+    publishing --> succeeded : 构建校验通过并设为当前预览
     publishing --> failed : 构建校验失败 / 发布错误
     succeeded --> [*]
     failed --> [*]
@@ -149,7 +149,7 @@ stateDiagram-v2
 ```
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
-- **两种运行**（`runs.kind`）：`generate` 调模型生成；`restore` 把历史版本的 `source.zip` 重放回工作区并重新发布，不调模型。两者共用同一套状态机与队列，由 `runs_one_active_per_project` 保证一个项目同一时刻只有一条——所以 restore 与生成天然互斥。restore 的 `provider / model / credential_id` 为空，`cost_usd` 与 token 恒为 0。
+- **运行只有生成一种**：历史版本的 `restore` 路径已随版本树一起移除（迁移 `0015_conversation_workbench.sql`）。Run 由 `claimNextRun` 抢占，`runs_one_active_per_project` 保证一个项目同一时刻只有一条活跃 Run；`provider / model` 必填，用量写回 `runs`，`cost_usd` 对自定义端点为 0。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
 - **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有成功 Run 引用的 `previews/<pid>/<runId>/`、`storage/runs/<pid>/<runId>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
@@ -175,7 +175,7 @@ RETURNING ...;
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `preview_shares` | `project_id`、`version_id`、`token_hash` UNIQUE、`token_enc`、`password_hash`、`expires_at`、`revoked_at`、`failed_attempts` / `locked_until`、`visit_count` / `last_visited_at`、`created_by` | `/s/<token>` 的元数据。token 为 32 字节随机 base64url：SHA-256 用于请求时索引，AES-256-GCM 密文用于列表里再次复制链接，不明文存库。数字密码用 scrypt + 随机盐；连续错 5 次锁 10 分钟。`revoked_at` / `expires_at` 每次 forward_auth 都查，撤销与过期立即生效。 |
-| `preview_share_visits` | `(share_id, day)` 复合主键、`visits`、`updated_at` | 按北京时间自然日聚合的页面访问次数。只在请求版本根文档时计数，JS/CSS/图片等静态资源不计；不保存 IP / UA。 |
+| `preview_share_visits` | `(share_id, day)` 复合主键、`visits`、`updated_at` | 按北京时间自然日聚合的页面访问次数。只在请求预览 Run 的根文档时计数，JS/CSS/图片等静态资源不计；不保存 IP / UA。 |
 
 ## 数据目录布局
 
@@ -207,7 +207,7 @@ data/
 2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → `syncSkills` 按 `project_skills` 与 `project_skill_files` 重建 `skills/`，同时 `syncPlatformSkills` 按平台表重建 `platform-skills/`（写盘前都再次防路径穿越）→ 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`；技能不再放这里）→ `chown 1000:1000`（含 `inputs/`、`skills/`、`platform-skills/`、`.pi-sessions/`）。
 3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <当前会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --skill /workspace/platform-skills --skill /workspace/skills --no-approve`。技能目录都经 `--skill` 整目录加载：平台 > 项目（pi 重名时先加载者胜；不再有内置保留名），pi 把技能索引注入系统消息的 `sections.skills`，模型再用 `read` 读取对应 `SKILL.md` 正文与目录里的脚本 / 参考文档 / 素材；两个目录都在受守卫保护的 `.pi-run/` 之外，且 `/workspace/skills` 与 `/workspace/platform-skills` 不在守卫可写的 `site/` 内。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
-5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `project_conversations.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
+5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `project_conversations.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功预览发布。
 6. `publishCurrentPreview`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<runId>/` → `zip` 源码到 `storage/runs/<pid>/<runId>/source.zip` → 保存 Run 文件清单并在事务内更新 `projects.current_preview_run_id` 与 Run 状态，不创建版本记录。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
