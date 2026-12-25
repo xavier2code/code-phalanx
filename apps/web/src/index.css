@@ -82,9 +82,11 @@
   --accent: oklch(0.285 0.045 275);
   --accent-foreground: oklch(0.95 0.01 275);
   --destructive: oklch(0.68 0.19 22);
-  --destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: oklch(0.17 0.04 22);
+  /* 暗色分隔线 10% 白；--input 压到 8% 比 --border 轻一档，输入框边框不应成为屏幕上最重的线；
+     输入 / Select / Checkbox 暗色填充用 bg-input/60（约 4.8% 白）保持可辨 */
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --input: oklch(1 0 0 / 8%);
   /* 深色浮雕：顶部 1px 高光 + 极细内缘 + 深色环境投影（覆盖 @theme 的浅色值） */
   --shadow-soft:
     inset 0 1px 0 0 rgb(255 255 255 / 0.06),
@@ -620,6 +622,14 @@ body:has(.workbench-scrollbar) *::-webkit-scrollbar-thumb:hover {
     );
     transform: translateX(-100%);
     animation: skeleton-sweep 1.5s ease-in-out infinite;
+  }
+  .dark .skeleton-shimmer::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--foreground) 10%, transparent),
+      transparent
+    );
   }
 }
 
