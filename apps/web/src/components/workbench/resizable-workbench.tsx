@@ -1,4 +1,3 @@
-import { Eye, GitBranch, Sparkles } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Panel, PanelGroup, PanelResizeHandle } from "react-resizable-panels";
 import { Button } from "@/components/ui/button";
@@ -63,13 +62,13 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
   }
 
   const tabs = [
-    { id: "tree" as const, label: "我的会话", icon: GitBranch },
-    { id: "create" as const, label: "创作区", icon: Sparkles },
-    { id: "preview" as const, label: "预览", icon: Eye },
+    { id: "tree" as const, label: "我的会话" },
+    { id: "create" as const, label: "创作区" },
+    { id: "preview" as const, label: "预览" },
   ];
   return (
-    <div className="workbench-scrollbar flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/70">
-      <div className="flex shrink-0 gap-1 border-b border-border/70 bg-muted/30 p-2" role="group" aria-label="工作台面板">
+    <div className="workbench-scrollbar flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/70 bg-background">
+      <div className="flex shrink-0 gap-1 border-b border-border/70 bg-muted/60 p-2" role="group" aria-label="工作台面板">
         {tabs.map((tab) => (
           <Button
             key={tab.id}
@@ -80,7 +79,6 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
             onClick={() => onPanelChange(tab.id)}
             aria-pressed={activePanel === tab.id}
           >
-            <tab.icon />
             {tab.label}
           </Button>
         ))}

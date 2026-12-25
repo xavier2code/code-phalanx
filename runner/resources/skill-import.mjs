@@ -11,19 +11,23 @@ async function main() {
   if (!sourceUrl || (command !== "discover" && command !== "install")) {
     throw new Error("usage: import.mjs discover|install <source> [skillName]");
   }
-  const source = await resolveSource(sourceUrl, { cwd });
+  // resolved 是 skills CLI 的句柄（SkillSource { source: SourceInfo, skills, dispose() }）：
+  // 「来源信息」在 resolved.source（input / type / url / ref / commit / subpath），不要和句柄本身混淆。
+  // GitHub API 快速路径（白名单 owner）句柄上无 commit，install 靠 lockfile 的 entry.commit。
+  const resolved = await resolveSource(sourceUrl, { cwd });
+  const sourceCommit = resolved.source?.commit ?? null;
   try {
     if (command === "discover") {
-      const skills = source.skills.map((skill) => ({
+      const skills = resolved.skills.map((skill) => ({
         name: skill.name,
         description: skill.description,
         path: skill.path,
       }));
-      await writeFile(path.join(cwd, "result.json"), JSON.stringify({ commit: source.commit ?? null, skills }));
+      await writeFile(path.join(cwd, "result.json"), JSON.stringify({ commit: sourceCommit, skills }));
       return;
     }
     if (!skillName) throw new Error("skillName is required for install");
-    const result = await installSkills(source, {
+    const result = await installSkills(resolved, {
       cwd,
       skills: [skillName],
       agents: ["universal"],
@@ -41,12 +45,12 @@ async function main() {
     await writeFile(path.join(cwd, "result.json"), JSON.stringify({
       name: skillName,
       path: result.installed[0].path,
-      commit: entry.commit ?? source.commit ?? null,
+      commit: entry.commit ?? sourceCommit,
       sourcePath: entry.skillPath ?? null,
       source: entry.source ?? sourceUrl,
     }));
   } finally {
-    await source.dispose();
+    await resolved.dispose();
   }
 }
 

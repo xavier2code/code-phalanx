@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import { cn } from '@/lib/utils'
+import { Skeleton } from '@/components/ui/skeleton'
 
 function Table({ className, ...props }: React.ComponentProps<'table'>) {
   return (
@@ -117,9 +118,9 @@ function TableRowsSkeleton({
         <TableRow key={r}>
           <TableCell colSpan={cols}>
             <div className="flex items-center gap-3 py-1">
-              <div className="h-4 w-4 animate-pulse rounded bg-muted" />
-              <div className="h-4 flex-1 animate-pulse rounded bg-muted" />
-              <div className="h-4 w-20 animate-pulse rounded bg-muted" />
+              <Skeleton className="size-4 shrink-0" />
+              <Skeleton className="h-4 flex-1" />
+              <Skeleton className="h-4 w-20" />
             </div>
           </TableCell>
         </TableRow>

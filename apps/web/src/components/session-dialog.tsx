@@ -84,7 +84,7 @@ export function SessionDialog({ conversationId, canEdit, archived, hasActiveRun,
         {session.isError && <ErrorState message={errorMessage(session.error)} onRetry={() => void session.refetch()} />}
         {data && (
           <div className="space-y-4">
-            <section className="space-y-3 rounded-lg border border-border/70 p-4">
+            <section className="space-y-3 rounded-lg bg-muted/60 p-4">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-medium">当前上下文</h3>
                 {stats?.contextEstimated && <Badge variant="outline">估算</Badge>}
@@ -102,9 +102,9 @@ export function SessionDialog({ conversationId, canEdit, archived, hasActiveRun,
                     </div>
                   ) : <p className="text-sm text-muted-foreground">当前模型未提供上下文窗口信息。</p>}
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-muted/40 p-2"><p className="text-lg font-semibold tabular-nums">{stats.totalMessages}</p><p className="text-xs text-muted-foreground">消息</p></div>
-                    <div className="rounded-lg bg-muted/40 p-2"><p className="text-lg font-semibold tabular-nums">{fmtNum(stats.tokens.total)}</p><p className="text-xs text-muted-foreground">累计 tokens</p></div>
-                    <div className="rounded-lg bg-muted/40 p-2"><p className="text-lg font-semibold tabular-nums">${stats.cost.toFixed(4)}</p><p className="text-xs text-muted-foreground">会话累计费用</p></div>
+                    <div className="rounded-lg bg-card p-2"><p className="text-lg font-semibold tabular-nums">{stats.totalMessages}</p><p className="text-xs text-muted-foreground">消息</p></div>
+                    <div className="rounded-lg bg-card p-2"><p className="text-lg font-semibold tabular-nums">{fmtNum(stats.tokens.total)}</p><p className="text-xs text-muted-foreground">累计 tokens</p></div>
+                    <div className="rounded-lg bg-card p-2"><p className="text-lg font-semibold tabular-nums">${stats.cost.toFixed(4)}</p><p className="text-xs text-muted-foreground">会话累计费用</p></div>
                   </div>
                   {stats.lastCompaction && <p className="text-xs text-muted-foreground">最近整理：约 {fmtNum(stats.lastCompaction.tokensBefore)} → {fmtNum(stats.lastCompaction.estimatedTokensAfter)} tokens</p>}
                   <p className="text-xs text-muted-foreground">统计更新于 {fmtTime(data.statsUpdatedAt)}</p>
@@ -119,7 +119,7 @@ export function SessionDialog({ conversationId, canEdit, archived, hasActiveRun,
             )}
 
             {canEdit && (
-              <section className="space-y-3 rounded-lg border border-border/70 p-4">
+              <section className="space-y-3 rounded-lg bg-muted/60 p-4">
                 <div className="space-y-1.5">
                   <Label htmlFor="compact-instructions">整理重点（可选）</Label>
                   <Textarea id="compact-instructions" rows={2} maxLength={500} value={instructions} onChange={(e) => setInstructions(e.target.value)} placeholder="例如：保留页面结构、品牌要求和最近确认的修改意见" />
@@ -147,7 +147,7 @@ export function SessionDialog({ conversationId, canEdit, archived, hasActiveRun,
                 <h3 className="text-sm font-medium">最近操作</h3>
                 <ul className="space-y-1.5">
                   {operations.slice(0, 5).map((o) => (
-                    <li key={o.id} className="rounded-lg bg-muted/30 px-3 py-2 text-xs">
+                    <li key={o.id} className="rounded-lg bg-muted/60 px-3 py-2 text-xs">
                       <div className="flex flex-wrap items-center gap-2"><span>{o.kind === "compact" ? "整理上下文" : "重置对话"}</span><Badge variant={o.status === "succeeded" ? "success" : o.status === "failed" ? "destructive" : "secondary"}>{o.status === "succeeded" ? "完成" : o.status === "failed" ? "失败" : o.status === "queued" ? "排队中" : "执行中"}</Badge><span className="ml-auto text-muted-foreground">{fmtTime(o.createdAt)}</span></div>
                       {o.error && <p className="mt-1 break-words text-destructive">{o.error}</p>}
                     </li>

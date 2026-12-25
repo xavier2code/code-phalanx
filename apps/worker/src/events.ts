@@ -117,6 +117,8 @@ const TOOL_LABELS: Record<string, string> = {
   find: "查找文件",
   ls: "查看目录",
   suggest_project_memory: "提交建议记忆",
+  suggest_follow_ups: "整理追问建议",
+  suggest_skill: "提交技能建议",
 };
 
 function describeTool(tool: string): string {

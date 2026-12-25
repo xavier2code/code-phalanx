@@ -232,7 +232,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
           </form>
 
           {lastUrl && (
-            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-success/30 bg-success/10 p-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3 rounded-lg border border-primary/30 bg-primary/5 p-3 text-sm">
               <span className="flex shrink-0 items-center gap-1.5 font-medium">
                 <CircleCheck className="size-4 text-success" />
                 新邀请链接：
@@ -710,9 +710,9 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
                                 className="grid grid-cols-[56px_1fr_auto] items-center gap-3 text-xs tabular-nums"
                               >
                                 <span className="text-muted-foreground">{d.date.slice(5)}</span>
-                                <span className="h-2 overflow-hidden rounded bg-muted">
+                                <span className="h-2 overflow-hidden rounded-full bg-muted">
                                   <span
-                                    className="bar-fill block h-full rounded bg-primary"
+                                    className="bar-fill block h-full rounded-full bg-primary"
                                     style={{ width: `${Math.max(width, 2)}%` }}
                                   />
                                 </span>

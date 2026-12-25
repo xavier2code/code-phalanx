@@ -91,14 +91,14 @@ export function ActiveRunsIndicator() {
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-label={`进行中的生成任务 ${runs.length} 个`}
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+        className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <MarchDecor />
         <span>进行中 {runs.length}</span>
       </button>
       {open && (
         <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85">
-          <p className="px-2 py-1.5 text-[11px] text-muted-foreground">
+          <p className="px-2 py-1.5 text-xs text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
             {data?.concurrency != null && (
               <span>
@@ -126,9 +126,9 @@ export function ActiveRunsIndicator() {
                       <span className="min-w-0 flex-1 truncate text-sm font-medium">
                         {r.projectName}
                       </span>
-                      <span className="shrink-0 text-[11px] text-muted-foreground">{st.label}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground">{st.label}</span>
                     </span>
-                    <span className="truncate text-[11px] text-muted-foreground">
+                    <span className="truncate text-xs text-muted-foreground">
                       {r.status === "queued"
                         ? wait
                         : `已运行 ${elapsedText(r.startedAt ?? r.createdAt)}`}

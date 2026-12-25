@@ -16,6 +16,9 @@ import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
+import { FollowUpToolTracker } from "./follow-ups";
+import { SkillSuggestionToolTracker } from "./skill-evolution";
+import { advanceGoalIfNeeded } from "./goals";
 import { combinedMemoryPrompt } from "./memory-prompt";
 import {
   fingerprintRunOutputs,
@@ -247,12 +250,16 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const drainDependencyTasks = async () => {
       await Promise.all([...dependencyTasks]);
     };
+    const followUpTracker = new FollowUpToolTracker();
+    const skillSuggestionTracker = new SkillSuggestionToolTracker();
     rpc.onRecord((record) => {
       const task = dependencyTracker.handle(run.projectId, run.conversationId, run.id, record, recorder)
         .catch((err) => console.error("[worker] dependency request error:", err))
         .finally(() => dependencyTasks.delete(task));
       dependencyTasks.add(task);
       void memoryTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] memory suggestion error:", err));
+      void followUpTracker.handle(run.id, record).catch((err) => console.error("[worker] follow-up suggestion error:", err));
+      void skillSuggestionTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] skill suggestion error:", err));
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
     const sessionTracker = new RunSessionTracker(run, rpc);
@@ -469,6 +476,12 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
           status: "succeeded",
           runId: published.runId,
         });
+        // 目标驱动执行：Run 成功后检查目标状态，必要时在同一会话下创建下一个 Run
+        try {
+          await advanceGoalIfNeeded(run.id);
+        } catch (goalErr) {
+          console.error(`[worker] advance goal for run ${run.id} failed:`, goalErr);
+        }
         return;
       } catch (err) {
         if (!isRetryablePublishError(err) || publishAttempt === 3) throw err;

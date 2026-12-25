@@ -39,6 +39,8 @@ export const users = pgTable("users", {
   bio: text("bio").notNull().default(""),
   /** 全局个人记忆默认关闭；由用户在个人中心显式开启 */
   personalMemoryEnabled: boolean("personal_memory_enabled").notNull().default(false),
+  /** 提示词优化默认关闭；开启后创作区可一键优化提示词（会产生费用，使用该人的默认 Key） */
+  promptOptimizeEnabled: boolean("prompt_optimize_enabled").notNull().default(false),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
   createdAt: createdAt(),
@@ -165,6 +167,8 @@ export const projects = pgTable(
     currentPreviewRunId: uuid("current_preview_run_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     memoryEnabled: boolean("memory_enabled").notNull().default(true),
+    /** Skill 自进化建议默认关闭；开启后 Agent 可在 Run 收尾时提交技能建议 */
+    skillEvolutionEnabled: boolean("skill_evolution_enabled").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -285,6 +289,8 @@ export const runs = pgTable(
     credentialId: uuid("credential_id").references(() => providerCredentials.id, {
       onDelete: "set null",
     }),
+    /** 目标驱动执行：这个 Run 属于哪个目标 */
+    goalId: uuid("goal_id").references(() => goals.id, { onDelete: "set null" }),
     workerId: text("worker_id"),
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     containerId: text("container_id"),
@@ -667,6 +673,86 @@ export const projectMemorySuggestions = pgTable(
   (t) => [
     uniqueIndex("project_memory_suggestions_tool_unique").on(t.runId, t.toolCallId).where(sql`${t.toolCallId} IS NOT NULL`),
     index("project_memory_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
+  ],
+);
+
+/** 追问建议：Agent 经 suggest_follow_ups 工具在 Run 收尾时提交；一个 Run 只保留最后一次成功调用的那组。 */
+/** 追问建议：Agent 经 suggest_follow_ups 工具在 Run 收尾时提交；一个 Run 只保留最后一次成功调用的那组。 */
+export const runFollowUpSuggestions = pgTable(
+  "run_follow_up_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    toolCallId: text("tool_call_id").notNull(),
+    idx: integer("idx").notNull(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("run_follow_up_suggestions_unique").on(t.runId, t.toolCallId, t.idx),
+    index("run_follow_up_suggestions_run_idx").on(t.runId, t.idx),
+  ],
+);
+
+/** 提示词优化记录：原文与结果都落库（先过 DLP，含高危密钥的请求直接 400 不落库） */
+export const promptOptimizations = pgTable("prompt_optimizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  sourcePrompt: text("source_prompt").notNull(),
+  optimizedPrompt: text("optimized_prompt").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("prompt_optimizations_user_day_idx").on(t.userId, t.createdAt),
+]);
+
+/** Skill 自进化建议：Agent 经 suggest_skill 工具提交；30 天未采纳自动过期。 */
+export const skillSuggestions = pgTable(
+  "skill_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    toolCallId: text("tool_call_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    reason: text("reason").notNull(),
+    draft: text("draft").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull().default(sql`(now() + interval '30 days')`),
+  },
+  (t) => [
+    uniqueIndex("skill_suggestions_tool_unique").on(t.runId, t.toolCallId),
+    index("skill_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
+  ],
+);
+
+/** 目标驱动执行：目标归属于某个会话，各轮推进复用该会话的 Pi Session。 */
+export const goals = pgTable(
+  "goals",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id").notNull().references(() => projectConversations.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    description: text("description").notNull(),
+    maxRounds: integer("max_rounds"),
+    status: text("status").notNull().default("active"),
+    currentRound: integer("current_round").notNull().default(0),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    lastError: text("last_error"),
+  },
+  (t) => [
+    index("goals_project_idx").on(t.projectId, t.status, t.createdAt),
+    index("goals_conversation_idx").on(t.conversationId, t.status),
   ],
 );
 

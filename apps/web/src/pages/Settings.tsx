@@ -3,9 +3,11 @@ import { THINKING_LEVELS, type ProviderPreset } from "@phalanx/shared";
 import { CircleCheck, CircleX, Loader2 } from "lucide-react";
 import { useRef, useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { AccountSecurityPanel } from "@/components/account-security-panel";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PersonalMemoryPanel } from "@/components/personal-memory-panel";
+import { PromptOptimizeCard } from "@/components/prompt-optimize-card";
 import { ProfileSettingsPanel } from "@/components/profile-settings";
 import {
   AlertDialog,
@@ -55,7 +57,10 @@ const THINKING_DEFAULT = "__model_default__";
 export default function Settings() {
   const qc = useQueryClient();
   const [tabParam, setTabParam] = useUrlState("tab", "profile");
-  const tab: "profile" | "keys" | "memory" = tabParam === "keys" ? "keys" : tabParam === "memory" ? "memory" : "profile";
+  const tab =
+    tabParam === "keys" || tabParam === "memory" || tabParam === "security"
+      ? tabParam
+      : "profile";
 
   const providers = useQuery({
     queryKey: ["providers"],
@@ -231,7 +236,9 @@ export default function Settings() {
             ? "平台不提供公共模型 Key，请填写你自己的模型 API Key。Key 加密保存，只在生成任务运行时短暂解密使用。"
             : tab === "memory"
               ? "记录你在所有项目里希望 Agent 沿用的个人偏好。只属于你自己，默认关闭，仅由你手动维护。"
-              : "管理头像、昵称与个人简介，查看近一年的 Token 消耗与活跃情况。"
+              : tab === "security"
+                ? "修改登录密码并管理已登录的设备。修改密码后当前设备保持登录，可选择同时退出其他设备。"
+                : "管理头像、昵称与个人简介，查看近一年的 Token 消耗与活跃情况。"
         }
         actions={
           tab === "keys" ? (
@@ -250,6 +257,7 @@ export default function Settings() {
           { value: "profile", label: "个人资料" },
           { value: "keys", label: "模型与 Key" },
           { value: "memory", label: "个人记忆" },
+          { value: "security", label: "账号与安全" },
         ]}
       />
 
@@ -265,8 +273,15 @@ export default function Settings() {
         </div>
       )}
 
+      {tab === "security" && (
+        <div className="tab-panel">
+          <AccountSecurityPanel />
+        </div>
+      )}
+
       {tab === "keys" && (
       <div className="tab-panel space-y-6">
+      <PromptOptimizeCard />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">已配置的 Key</CardTitle>

@@ -78,4 +78,6 @@ export const LIMITS = {
   maxSkillFiles: 50,
   allowedExts: ["docx", "md", "pdf"] as const,
   inviteTtlDays: 7,
+  /** 提示词优化：每人每日上限（北京时间自然日，与用量统计同一口径） */
+  maxPromptOptimizePerDay: 20,
 } as const;

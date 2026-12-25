@@ -20,19 +20,25 @@
   --primary-foreground: oklch(0.985 0 0);
   /* 登录 / 注册页底色：恒定深靛蓝，不随明暗主题切换；系统暗色背景与它同源 */
   --brand-ink: oklch(0.194 0.055 283);
-  --secondary: oklch(0.96 0.012 275);
+  /* 浅色 secondary 与 --muted（.93）同一亮度并保留靛蓝色相：比页面底（.955）深，
+     secondary Badge / 按钮在白卡片与页面底上都可辨；暗色值不动 */
+  --secondary: oklch(0.935 0.012 275);
   --secondary-foreground: oklch(0.41 0.11 265);
-  --muted: oklch(0.965 0.007 275);
+  /* 浅色弱化底压到 L .93：比页面底（.955）与白卡片都深，bg-muted/60 在页面底 / 工作台托盘上也能读成凹槽；
+     旧值 .965 比页面底还亮，在页面底上几乎不可见 */
+  --muted: oklch(0.93 0.01 275);
   /* 对比度：0.5（约 5.8:1）在 text-xs 下满足 AA 并保留层级感 */
   --muted-foreground: oklch(0.5 0.014 275);
-  /* 浅色 accent 比页面底（L .955）低 ~0.04 并带靛蓝色相：顶栏选中胶囊 / 选中行全强度可辨，
+  /* 浅色 accent 比页面底（L .955）低 ~0.04 并带靛蓝色相：顶栏选中项 / 选中行全强度可辨，
      /60 透明度下仍是轻 hover；页面底变动时这里要跟着调 */
   --accent: oklch(0.915 0.03 272);
   --accent-foreground: oklch(0.41 0.13 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.93 0.008 275);
-  --input: oklch(0.93 0.008 275);
+  /* 浅色分隔线压到 L .90：白卡片与浅灰底上 /70 线仍可辨；--input 保留 L .93 比 --border 轻一档，
+     输入框边框不应成为屏幕上最重的线；不要依赖 bg-muted/20–/40 的低浓度填充（嵌套块至少 /60） */
+  --border: oklch(0.9 0.01 275);
+  --input: oklch(0.93 0.01 275);
   --ring: oklch(0.52 0.19 262);
   /* 图表五色板：蓝 / 青 / 琥珀 / 翡翠 / 玫红 */
   --chart-1: oklch(0.55 0.19 262);
@@ -58,63 +64,65 @@
   /* 页面顶部极淡的品牌氛围光（.app-shell），浅色下几乎不可见 */
   --ambient-1: color-mix(in oklab, var(--primary) 5%, transparent);
   --ambient-2: color-mix(in oklab, oklch(0.62 0.18 295) 3%, transparent);
-  --sidebar: oklch(0.98 0.006 275);
-  --sidebar-foreground: oklch(0.18 0.018 275);
-  --sidebar-primary: oklch(0.52 0.19 262);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.945 0.028 272);
-  --sidebar-accent-foreground: oklch(0.41 0.13 265);
-  --sidebar-border: oklch(0.91 0.008 275);
-  --sidebar-ring: oklch(0.52 0.19 262);
 }
 
 .dark {
-  --background: oklch(0.145 0.028 278);
+  /* 暗色不是近黑：页面底抬到与 --brand-ink 同档的深靛蓝，卡片 / 浮层 / 控件依次抬升；
+     相邻层差保持与旧版一致，否则整体过暗、浮雕与凹陷都看不清 */
+  --background: oklch(0.205 0.04 278);
   --foreground: oklch(0.96 0.008 275);
-  --card: oklch(0.195 0.026 278);
+  --card: oklch(0.26 0.034 278);
   --card-foreground: oklch(0.96 0.008 275);
-  --popover: oklch(0.225 0.03 278);
+  --popover: oklch(0.29 0.038 278);
   --popover-foreground: oklch(0.96 0.008 275);
   --primary: oklch(0.72 0.16 262);
   --primary-foreground: oklch(0.16 0.03 270);
-  --secondary: oklch(0.26 0.028 278);
+  --secondary: oklch(0.31 0.035 278);
   --secondary-foreground: oklch(0.9 0.015 275);
-  --muted: oklch(0.25 0.022 278);
+  --muted: oklch(0.305 0.03 278);
   --muted-foreground: oklch(0.72 0.02 278);
-  --accent: oklch(0.285 0.045 275);
+  --accent: oklch(0.345 0.052 275);
   --accent-foreground: oklch(0.95 0.01 275);
   --destructive: oklch(0.68 0.19 22);
-  --destructive-foreground: oklch(0.985 0 0);
+  --destructive-foreground: oklch(0.17 0.04 22);
+  /* 暗色分隔线 10% 白；--input 压到 8% 比 --border 轻一档，输入框边框不应成为屏幕上最重的线；
+     输入 / Select / Checkbox 暗色填充用 bg-input/60（约 4.8% 白）保持可辨 */
   --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
+  --input: oklch(1 0 0 / 8%);
   /* 深色浮雕：顶部 1px 高光 + 极细内缘 + 深色环境投影（覆盖 @theme 的浅色值） */
   --shadow-soft:
     inset 0 1px 0 0 rgb(255 255 255 / 0.06),
     inset 0 0 0 1px rgb(255 255 255 / 0.025),
-    0 20px 48px -28px rgb(0 0 0 / 0.78);
+    0 20px 48px -28px rgb(0 0 0 / 0.6);
   --shadow-lift:
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
-    0 28px 64px -28px rgb(0 0 0 / 0.85);
+    0 28px 64px -28px rgb(0 0 0 / 0.7);
   /* 暗色浮层：与暗色 lift 同值（顶部高光是贴边的 1px 线，在遮罩上不会发光） */
   --shadow-overlay:
     inset 0 1px 0 0 rgb(255 255 255 / 0.09),
     inset 0 0 0 1px rgb(255 255 255 / 0.04),
-    0 28px 64px -28px rgb(0 0 0 / 0.85);
-  /* 暗色不做凹陷胶囊：选中态靠 accent 底色与深底的对比；用 Tailwind 的空阴影占位而非 none，
-     否则会污染 box-shadow 合成列表，让 focus-visible 环失效 */
-  --shadow-inset: 0 0 #0000;
+    0 28px 64px -28px rgb(0 0 0 / 0.7);
+  /* 深色凹陷：方向与卡片相反（左上深黑内阴影 + 右下微亮内高光）；底抬亮后内阴影可见，
+     用于顶栏选中胶囊与 SegmentedTabs 轨道 */
+  --shadow-inset:
+    inset 2px 2px 5px rgb(0 0 0 / 0.45),
+    inset -2px -2px 5px rgb(255 255 255 / 0.055);
+  /* 深色小滑块：轻投影 + 顶部微高光，在凹陷轨道里仍读成凸起 */
+  --shadow-soft-sm:
+    0 1px 2px rgb(0 0 0 / 0.3),
+    inset 0 1px 0 rgb(255 255 255 / 0.06);
   --ring: oklch(0.72 0.16 262);
   --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
   --chart-3: oklch(0.78 0.14 75);
   --chart-4: oklch(0.72 0.15 155);
   --chart-5: oklch(0.7 0.18 350);
-  --heat-0: oklch(0.265 0.024 278);
-  --heat-1: oklch(0.34 0.06 268);
-  --heat-2: oklch(0.45 0.11 264);
-  --heat-3: oklch(0.59 0.155 262);
-  --heat-4: oklch(0.72 0.16 262);
+  --heat-0: oklch(0.305 0.028 278);
+  --heat-1: oklch(0.365 0.065 268);
+  --heat-2: oklch(0.475 0.115 264);
+  --heat-3: oklch(0.615 0.16 262);
+  --heat-4: oklch(0.745 0.16 262);
   --success: oklch(0.74 0.15 155);
   --success-foreground: oklch(0.17 0.03 155);
   --warning: oklch(0.82 0.13 80);
@@ -125,14 +133,6 @@
   /* 暗色下页面顶部的靛蓝 / 靛紫氛围光 */
   --ambient-1: color-mix(in oklab, var(--primary) 16%, transparent);
   --ambient-2: color-mix(in oklab, oklch(0.62 0.19 295) 10%, transparent);
-  --sidebar: oklch(0.18 0.026 278);
-  --sidebar-foreground: oklch(0.96 0.008 275);
-  --sidebar-primary: oklch(0.72 0.16 262);
-  --sidebar-primary-foreground: oklch(0.16 0.03 270);
-  --sidebar-accent: oklch(0.285 0.045 275);
-  --sidebar-accent-foreground: oklch(0.95 0.01 275);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.72 0.16 262);
 }
 
 @theme inline {
@@ -172,14 +172,6 @@
   --color-warning-strong: var(--warning-strong);
   --color-info: var(--info);
   --color-info-foreground: var(--info-foreground);
-  --color-sidebar: var(--sidebar);
-  --color-sidebar-foreground: var(--sidebar-foreground);
-  --color-sidebar-primary: var(--sidebar-primary);
-  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
-  --color-sidebar-accent: var(--sidebar-accent);
-  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
-  --color-sidebar-border: var(--sidebar-border);
-  --color-sidebar-ring: var(--sidebar-ring);
 }
 
 /* ---- 设计美学层：spring 缓动 + 卡片浮雕 ---- */
@@ -196,7 +188,7 @@
      overlay = 弹窗 / 下拉 / Tooltip 等浮层专用：只有定向深影 + 近距接触影，**不带左上高光**——
      浮层常压在黑色遮罩上，白色高光会读成发光。
      inset = 「凹陷 = 控件」：顶栏导航选中胶囊等选中态，方向与 soft 相反（左上内阴影深、右下内阴影亮），
-     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 归零（暗色胶囊靠底色对比）。 */
+     与凸起的卡片形成反差。暗色值在 .dark 覆盖：浮雕为顶部高光 + 深投影，inset 改为左上深黑 + 右下微亮。 */
   --shadow-soft: 8px 8px 18px color-mix(in oklab, var(--foreground) 12%, transparent),
     -6px -6px 14px rgb(255 255 255 / 0.6);
   --shadow-lift: 12px 12px 28px color-mix(in oklab, var(--foreground) 16%, transparent),
@@ -207,6 +199,10 @@
   --shadow-inset:
     inset 3px 3px 6px color-mix(in oklab, var(--foreground) 10%, transparent),
     inset -3px -3px 6px rgb(255 255 255 / 0.8);
+  /* soft-sm = 小尺寸控件（SegmentedTabs 滑块）的凸起：定向但收紧，放在凹陷轨道里不会溢到轨道外 */
+  --shadow-soft-sm:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    3px 3px 8px color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 /* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */
@@ -632,6 +628,14 @@ body:has(.workbench-scrollbar) *::-webkit-scrollbar-thumb:hover {
     );
     transform: translateX(-100%);
     animation: skeleton-sweep 1.5s ease-in-out infinite;
+  }
+  .dark .skeleton-shimmer::after {
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in oklab, var(--foreground) 10%, transparent),
+      transparent
+    );
   }
 }
 

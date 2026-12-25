@@ -72,13 +72,13 @@ export function SegmentedTabs<T extends string>({
       role="group"
       aria-label={ariaLabel}
       className={cn(
-        "relative inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1",
+        "relative inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 shadow-(--shadow-inset)",
         className,
       )}
     >
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-0 left-0 rounded-md bg-card shadow-xs transition-[transform,width,height] duration-300 ease-spring dark:bg-accent"
+        className="pointer-events-none absolute top-0 left-0 rounded-md bg-card shadow-(--shadow-soft-sm) transition-[transform,width,height] duration-300 ease-spring dark:bg-accent"
         style={
           indicator
             ? {

@@ -53,7 +53,7 @@ export function EmptyState({
         <ol className="mt-1 max-w-sm space-y-1 text-left text-xs text-muted-foreground">
           {steps.map((step, i) => (
             <li key={step} className="flex gap-1.5">
-              <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-medium text-primary">
+              <span className="mt-px flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs leading-none font-medium text-primary">
                 {i + 1}
               </span>
               <span>{step}</span>

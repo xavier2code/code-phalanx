@@ -15,7 +15,7 @@ function BrandLockup() {
   return (
     <div className="flex items-center gap-2.5">
       <BrandBadge />
-      <span className="text-[15px] font-semibold tracking-tight text-white">Code Phalanx</span>
+      <span className="text-base font-semibold tracking-tight text-white">Code Phalanx</span>
     </div>
   );
 }

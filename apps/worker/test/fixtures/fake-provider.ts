@@ -86,6 +86,20 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
     },
     { text: "依赖申请已提交。", stopReason: "stop" },
   ],
+  // 追问建议：合法入参里夹一条含 AWS 密钥的条目（应被丢弃并留审计），另有一个空数组调用（应被拒绝）
+  followups: [
+    {
+      calls: [
+        {
+          name: "suggest_follow_ups",
+          args: { items: ["给订单列表加上按状态筛选", "导出当前数据为 CSV", "把密钥 AKIAIOSFODNN7EXAMPLE 写进配置"] },
+        },
+        { name: "suggest_follow_ups", args: { items: [] } },
+      ],
+      stopReason: "toolUse",
+    },
+    { text: "演示站已生成。", stopReason: "stop" },
+  ],
   stream: [
     {
       thinking: "先读取产品资料，再决定页面结构。",

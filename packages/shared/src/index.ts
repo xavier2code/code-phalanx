@@ -5,6 +5,7 @@ export * from "./dependency";
 export * from "./egress";
 export * from "./presets";
 export * from "./prompt-wizard";
+export * from "./prompt-optimizer";
 export * from "./runs";
 export * from "./skill-import";
 export * from "./skills";

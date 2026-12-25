@@ -5,7 +5,7 @@ import {
   type CompactionPayload,
   type DependencyRequest,
 } from "@phalanx/shared";
-import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
+import { Brain, ChevronDown, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -48,7 +48,7 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/40">
+    <div className="rounded-lg border border-border/70 bg-muted/60">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -60,7 +60,7 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
         <span>{active ? "思考中…" : `思考过程（${text.length} 字）`}</span>
         <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <div id={contentId} className="border-t border-border/60 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
+      {open && <div id={contentId} className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
     </div>
   );
 }
@@ -74,10 +74,20 @@ interface Props {
   canApproveDependencies?: boolean;
   canWhitelistDependencies?: boolean;
   onDependencyChanged?: () => void;
+  /** 成功 Run 的追问建议（来自 /runs/:id/details）：只填入创作区，不自动发起 */
+  suggestions?: FollowUpSuggestion[];
+  onUseSuggestion?: (text: string) => void;
+  /** 「在新会话中继续」：从本 Run 派生新会话并预填建议 */
+  onContinueInNewConversation?: (text: string) => void;
+}
+
+export interface FollowUpSuggestion {
+  idx: number;
+  text: string;
 }
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, canWhitelistDependencies = false, onDependencyChanged }: Props) {
+export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, canWhitelistDependencies = false, onDependencyChanged, suggestions = [], onUseSuggestion, onContinueInNewConversation }: Props) {
   const [status, setStatus] = useState(run.status);
   useEffect(() => setStatus(run.status), [run.status]);
   const [stage, setStage] = useState<{ label: string } | null>(null);
@@ -347,14 +357,14 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
                 content = (
                   <div className="space-y-2">
                     {thinking.map((block) => <ThinkingBlock key={`${block.kind}:${block.index}`} text={block.text} active={active && thinkingActive && index === visibleEntries.length - 1} />)}
-                    {!isFinal && text.map((block) => <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/50 p-3 text-xs"><Markdown>{block.text}</Markdown></div>)}
+                    {!isFinal && text.map((block) => <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/60 p-3 text-xs"><Markdown>{block.text}</Markdown></div>)}
                   </div>
                 );
               }
             }
             return (
               <Fragment key={entry.key}>
-                {showTurn && <div className="flex items-center gap-2 pt-2 text-[10px] font-medium text-muted-foreground"><span className="h-px flex-1 bg-border" />Turn {entry.turnSeq}<span className="h-px flex-1 bg-border" /></div>}
+                {showTurn && <div className="flex items-center gap-2 pt-2 text-xs font-medium text-muted-foreground"><span className="h-px flex-1 bg-border/70" />Turn {entry.turnSeq}<span className="h-px flex-1 bg-border/70" /></div>}
                 {content}
               </Fragment>
             );
@@ -369,9 +379,25 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
             />
           ))}
           {finalResponse && (
-            <section className="rounded-lg border border-success/30 bg-success/5 p-3" aria-label="最终回复">
-              <p className="mb-2 text-xs font-semibold text-success">最终回复</p>
+            <section className="rounded-lg bg-success/10 p-3" aria-label="最终回复">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground"><CircleCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />最终回复</p>
               <div className="text-xs"><Markdown>{finalResponse}</Markdown></div>
+            </section>
+          )}
+          {/* 追问建议：只在 Run 成功后显示；点击只填入创作区，由用户决定是否发送（不自动发起） */}
+          {finalResponse && status === "succeeded" && suggestions.length > 0 && (
+            <section className="rounded-lg bg-muted/60 p-3" aria-label="追问建议">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">接下来可以继续</p>
+              <ul className="space-y-1.5">
+                {suggestions.map((suggestion) => (
+                  <li key={suggestion.idx} className="flex flex-wrap items-center gap-1.5">
+                    <Button type="button" variant="outline" size="xs" className="h-auto max-w-full whitespace-normal py-1 text-left font-normal" disabled={!onUseSuggestion} onClick={() => onUseSuggestion?.(suggestion.text)}>{suggestion.text}</Button>
+                    {onContinueInNewConversation && (
+                      <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onContinueInNewConversation(suggestion.text)}>在新会话中继续</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </div>
@@ -380,7 +406,7 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
       </div>
       {!stick && (
         <div className="pointer-events-none sticky bottom-2 z-10 flex justify-end">
-          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow" onClick={scrollToBottom}><ArrowDown />回到底部</Button>
+          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow-(--shadow-soft-sm)" onClick={scrollToBottom}>回到底部</Button>
         </div>
       )}
     </div>

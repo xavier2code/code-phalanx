@@ -16,6 +16,9 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dlpRedact, dlpScan } from "./dlp-rules.ts";
+import { normalizeFollowUpItems } from "./follow-up-rules.ts";
+import { normalizeSkillSuggestion } from "./skill-suggestion-rules.ts";
+import { normalizeGoalReport } from "./goal-rules.ts";
 
 // ---------- 路径规则 ----------
 
@@ -207,6 +210,116 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       return {
         content: [{ type: "text" as const, text: "建议已提交，等待项目成员确认；确认前不会作为项目记忆使用。" }],
         details: { pending: true },
+      };
+    },
+  });
+
+  // Skill 自进化建议：Run 收尾时分析可复用经验并推荐技能；采纳后在新会话中起草方案，校验后才入库。
+  // 只做项目级；关闭 projects.skill_evolution_enabled 时既不生成也不注入提示。
+  pi.registerTool({
+    name: "suggest_skill",
+    label: "技能建议",
+    description: "分析本次任务中值得复用的经验，推荐一个项目技能（Skill）建议。不会直接创建或更新技能；成员采纳后才会在新会话中起草完整方案。",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "技能名（kebab-case，小写字母 / 数字 / 连字符，不超过 64 字）" },
+        description: { type: "string", description: "一句话说明这个技能做什么、什么时候用，不超过 1024 字" },
+        reason: { type: "string", description: "为什么这次任务里的做法值得沉淀为技能，不超过 500 字" },
+        draft: { type: "string", description: "技能草稿（SKILL.md 正文，含 frontmatter），不超过 64KB" },
+      },
+      required: ["name", "description", "reason", "draft"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: unknown) {
+      const input = normalizeSkillSuggestion(params);
+      if (!input) {
+        return {
+          content: [{ type: "text" as const, text: "技能建议缺少必要字段或超长，未提交。请提供 name / description / reason / draft。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      const dlpHits = dlpScan(input.draft, "high").length + dlpScan(input.description, "high").length + dlpScan(input.reason, "high").length;
+      if (dlpHits > 0) {
+        return {
+          content: [{ type: "text" as const, text: "技能建议疑似包含密钥，未提交。请改为通用做法，不要包含敏感信息。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: "技能建议已提交，等待项目成员采纳；采纳前不会创建或更新任何技能。" }],
+        details: { pending: true },
+      };
+    },
+  });
+
+  // 目标状态上报：Run 收尾时 Agent 自报目标进度；worker 据此决定是否推进下一轮。
+  pi.registerTool({
+    name: "report_goal_status",
+    label: "目标状态上报",
+    description: "在目标驱动执行中，上报当前目标的进度：done（已完成）、blocked（阻塞，需要用户介入）或 in_progress（未完成，继续推进）。附一段简短摘要说明本轮进展或阻塞原因。",
+    parameters: {
+      type: "object",
+      properties: {
+        status: { type: "string", enum: ["done", "blocked", "in_progress"], description: "目标当前状态" },
+        summary: { type: "string", description: "本轮进展或阻塞原因，不超过 2000 字" },
+      },
+      required: ["status", "summary"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: unknown) {
+      const report = normalizeGoalReport(params);
+      if (!report) {
+        return {
+          content: [{ type: "text" as const, text: "状态上报缺少必要字段或超长，未提交。请提供 status 与 summary。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: `目标状态已上报：${report.status}。${report.status === "in_progress" ? "平台会继续推进下一轮。" : "平台会停止推进。"}` }],
+        details: { pending: true },
+      };
+    },
+  });
+
+  // 追问建议：只校验形状与 DLP，落库由 worker 配对 tool_execution_start / end 完成；建议只给用户看，不自动发起任务。
+  pi.registerTool({
+    name: "suggest_follow_ups",
+    label: "追问建议",
+    description: "在最终回复后提交最多 3 条用户接下来可能想继续追问或迭代的建议，以用户口吻、简体中文、每条不超过 80 字。建议是给用户看的选项，不要自己执行。",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 3,
+          items: { type: "string", description: "一条建议，用户口吻，不超过 80 字" },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: { items?: unknown }) {
+      const items = normalizeFollowUpItems(params, { reject: (text) => dlpScan(text, "high").length > 0 });
+      const raw = Array.isArray(params?.items) ? params.items : [];
+      const dropped = raw.filter((entry) => typeof entry === "string" && entry.trim() && entry.trim().length <= 80 && dlpScan(entry.trim(), "high").length > 0).length;
+      if (dropped > 0) {
+        audit(pi, { rule_id: "follow-up-dlp", tool: "suggest_follow_ups", direction: "tool_call", action: "observe", detail: `${dropped} 条追问建议疑似含密钥，已丢弃` });
+      }
+      if (items.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: "追问建议为空、超长或疑似包含密钥，未提交。请提交 1~3 条简短、具体、不含敏感信息的建议。" }],
+          details: { accepted: 0 },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: `已提交 ${items.length} 条追问建议，用户可选择是否继续。` }],
+        details: { accepted: items.length },
       };
     },
   });

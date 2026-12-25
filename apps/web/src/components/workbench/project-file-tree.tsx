@@ -13,15 +13,15 @@ interface FileTreeNode {
 }
 
 const ICON_COLORS: Record<RunFilePreviewKind, string> = {
-  code: "text-sky-500 dark:text-sky-400",
-  markdown: "text-emerald-500 dark:text-emerald-400",
-  json: "text-amber-500 dark:text-amber-400",
-  image: "text-violet-500 dark:text-violet-400",
-  pdf: "text-rose-500 dark:text-rose-400",
-  html: "text-orange-500 dark:text-orange-400",
-  audio: "text-cyan-500 dark:text-cyan-400",
-  video: "text-indigo-500 dark:text-indigo-400",
-  office: "text-blue-500 dark:text-blue-400",
+  code: "text-primary",
+  markdown: "text-success",
+  json: "text-warning-strong",
+  html: "text-info",
+  image: "text-muted-foreground",
+  pdf: "text-muted-foreground",
+  audio: "text-muted-foreground",
+  video: "text-muted-foreground",
+  office: "text-muted-foreground",
   binary: "text-muted-foreground",
 };
 
@@ -76,11 +76,11 @@ function FileRow({ node, depth, selectedId, onSelect }: { node: FileTreeNode; de
           type="button"
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs font-medium hover:bg-muted/50"
+          className="flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs font-medium hover:bg-muted/50"
           style={{ paddingLeft: `${depth * 12 + 4}px` }}
         >
           {open ? <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" /> : <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />}
-          {open ? <FolderOpen className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400" /> : <Folder className="size-3.5 shrink-0 text-amber-500 dark:text-amber-400" />}
+          {open ? <FolderOpen className="size-3.5 shrink-0 text-muted-foreground" /> : <Folder className="size-3.5 shrink-0 text-muted-foreground" />}
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
         </button>
       ) : (
@@ -89,8 +89,8 @@ function FileRow({ node, depth, selectedId, onSelect }: { node: FileTreeNode; de
           onClick={() => node.file && onSelect(node.file)}
           aria-current={selected ? "true" : undefined}
           className={cn(
-            "group flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs hover:bg-muted/60",
-            selected && "bg-primary/10",
+            "group flex w-full items-center gap-1.5 rounded-lg px-1.5 py-1 text-left text-xs hover:bg-muted/50",
+            selected && "bg-accent/60 hover:bg-accent/60",
           )}
           style={{ paddingLeft: `${depth * 12 + 4}px` }}
           title={node.file?.path}
@@ -98,7 +98,7 @@ function FileRow({ node, depth, selectedId, onSelect }: { node: FileTreeNode; de
           <span className="w-3.5 shrink-0" />
           <span className="shrink-0 [&>svg]:size-3.5"><FileIcon kind={node.file!.previewKind} /></span>
           <span className="min-w-0 flex-1 truncate">{node.name}</span>
-          <span className="shrink-0 text-[10px] text-muted-foreground">{node.file!.sizeBytes > 1024 ? `${(node.file!.sizeBytes / 1024).toFixed(1)} KB` : `${node.file!.sizeBytes} B`}</span>
+          <span className="shrink-0 text-xs text-muted-foreground">{node.file!.sizeBytes > 1024 ? `${(node.file!.sizeBytes / 1024).toFixed(1)} KB` : `${node.file!.sizeBytes} B`}</span>
         </button>
       )}
       {isFolder && open && node.children.length > 0 && (
@@ -123,9 +123,9 @@ function CategorySection({ title, files, selectedId, onSelect }: { title: string
   return (
     <section aria-label={title}>
       <div className="mb-1.5 flex items-center gap-2 px-1.5">
-        <h3 className="shrink-0 text-[11px] font-semibold text-foreground">{title}</h3>
-        <span className="shrink-0 text-[10px] text-muted-foreground">{files.length}</span>
-        <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-border/80" />
+        <h3 className="shrink-0 text-xs font-semibold text-foreground">{title}</h3>
+        <span className="shrink-0 text-xs text-muted-foreground">{files.length}</span>
+        <span aria-hidden="true" className="h-px min-w-4 flex-1 bg-border/70" />
       </div>
       {files.length > 0 ? (
         <FileTree files={files} selectedId={selectedId} onSelect={onSelect} />
@@ -149,7 +149,7 @@ export function ProjectFileTree({ files, selectedId, onSelect }: { files: RunFil
 
   return (
     <section className="flex min-h-0 flex-1 flex-col bg-background" aria-label="项目文件">
-      <div className="shrink-0 border-b border-border/60 p-2">
+      <div className="shrink-0 border-b border-border/70 p-2">
         <SegmentedTabs
           value={tab}
           onChange={setTab}

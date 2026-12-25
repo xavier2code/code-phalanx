@@ -58,7 +58,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
+| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`)、`personal_memory_enabled`（个人记忆，默认关）、`prompt_optimize_enabled`（提示词优化，默认关） | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
 | `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
 | `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。`session.expiresIn = 30 天`、`updateAge = 1 天`：勾选「记住我」时写 30 天持久 cookie；未勾选时 better-auth 写浏览器会话 cookie（无 `Max-Age`，服务端 1 天过期）并附带 `dont_remember` cookie。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
@@ -101,8 +101,10 @@ erDiagram
 | `platform_skills` | `name` UNIQUE（全局唯一）、`description`、`content`（SKILL.md 全文）、`uploaded_by`（ON DELETE SET NULL）、`created_at` / `updated_at` | 平台级自定义技能（管理员维护、对所有项目生效）。字段与校验同 `project_skills`（无内置保留名、SKILL.md ≤ 64KB、frontmatter 与 DLP），累计最多 20 个。上传入口、规范化与附属文件限制与项目技能共用 `apps/api/src/lib/skill-upload.ts` 同一套管线；与项目技能重名互不冲突（不同表，加载优先级为平台 > 项目）。前台 `/skills` 对所有登录成员展示平台技能，管理员上传 / 编辑 / 删除；worker 每轮把平台技能重建到项目独立的 `platform-skills/`，与项目技能一起真正加载进 pi |
 | `platform_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 平台技能的附带文件，结构与 `project_skill_files` 相同；删除平台技能时级联删除。 |
 | `personal_memories` | `user_id`、`content`、`scope` (`private`/`shared`)、时间列 | 每人最多 50 条，只属于本人。`private` 仅在 run.user_id = project.owner_id 时注入；`shared` 才可用于参与的协作项目。users.personal_memory_enabled 默认 false。无 Agent 写入入口。 |
+| `prompt_optimizations` | `user_id`、`project_id`、`source_prompt`、`optimized_prompt`、`model`、`input_tokens` / `output_tokens`、`cost_usd`、`created_at` | 提示词优化记录：原文与结果都落库（先过 DLP，含高危密钥的请求直接 400 不落库）。按人隔离，每日上限 `LIMITS.maxPromptOptimizePerDay`（20 次，北京时间自然日）。自定义端点 cost=0。 |
 | `project_memories` | `project_id`、`content`、`source` (`manual`/`agent`)、`created_by` / `updated_by`、时间列 | 团队确认的长期记忆，最多 50 条。只有这里的内容会进入下一次系统提示；手动与 Agent 来源都可编辑 / 删除。 |
 | `project_memory_suggestions` | `project_id`、`run_id`、`tool_call_id`、`content`、`reason`、`status` (`pending`/`accepted`/`rejected`)、`memory_id`、`resolved_by` / `resolved_at` | Agent 工具产生的待确认建议，`(run_id, tool_call_id)` 唯一防重放。采纳时可修改正文并写正式记忆；拒绝只改变建议状态。关闭 `projects.memory_enabled` 时 worker 不记录新建议。 |
+| `run_follow_up_suggestions` | `run_id`、`tool_call_id`、`idx`、`text` | 成功 Run 的追问建议：Agent 在最终回复后经 `suggest_follow_ups` 工具提交（≤ 3 条、每条 ≤ 80 字、去重、DLP 丢弃含密钥条目并留审计），worker 配对工具 start/end 仅在执行成功时整组替换落库（门禁回灌后以最终回复为准），`(run_id, tool_call_id, idx)` 唯一防重放。`GET /api/runs/:id/details` 只对 `succeeded` 的 Run 返回；前端 chips 点击只填入创作区，不自动发起。 |
 | `egress_allowlist_state` | 单行（`id = 1`）、`hosts`（当前生效域名）、`ips`（解析后的 IP / 网段）、`synced_at`、`last_error` | worker 每次同步后写入。API 保存设置时把 `synced_at` 置空作为「待同步」信号，worker 空闲 tick 看到后立即应用。解析失败时 `ips` 保持上一次的值，`last_error` 记录原因。 |
 | `skill_imports` | `kind` (`discover`/`install`)、`scope` (`platform`/`project`)、`project_id`（scope 决定可空，CHECK）、`requested_by`、`source_url`、`skill_name`、`status`（queued/running/succeeded/failed）、`result`、`error`、时间列 | 公开 GitHub 仓库导入队列。发现结果只含候选名称 / 描述 / 路径；安装成功后现有技能表记录 `source_url/source_commit/source_path/source_cli_version`。临时仓库目录在 job 结束后删除，worker 重启把 running 标失败并清理。 |
 | `session_operations` | `project_id`、`conversation_id`、`user_id`、`kind` (`compact`/`reset`)、`status` (`queued`/`running`/`succeeded`/`failed`)、凭据快照、`custom_instructions`、`result`、摘要调用的 token / `cost_usd`、时间列 | 部分唯一索引保证每项目最多一个 queued/running 操作；compact/reset 只更新目标会话。`result` 只存统计与 compact 前后规模，不存摘要原文。与 runs 的抢占互斥见下文。 |
@@ -112,6 +114,7 @@ erDiagram
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `runs` | `project_id`、`conversation_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`（派生首次 clone 前可空）、`start_entry_id` / `end_entry_id`、`provider` / `model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、worker / 时间 / 错误 / 用量字段 | 每次提示词产生一条 Run；同一会话的 Run 平铺并继续同一 Pi Session。队列与状态全在这一张表。 |
+| `goals` | `project_id`、`conversation_id`、`title`、`description`、`max_rounds`（默认不限）、`status`（active / paused / done / blocked / usage_limited / rounds_exhausted）、`current_round`、`created_by`、`created_at`、`finished_at`、`last_error` | 目标驱动执行：目标归属于某个会话，每轮推进就是同一会话下的一个新 Run（`runs.goal_id` 关联）。累计上限 50 次运行 / 24 小时。 |
 | `run_files` | `run_id`、`category` (`source`/`artifact`/`input`/`build`)、`path`、`change_type`、存储键、预览类型与元数据 | 保存运行文件清单和当前项目文件，不包含版本 ID 或版本恢复语义。 |
 | `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`thinking_delta`/`tool_activity`/`compaction`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 与 `thinking_delta` 在 worker 侧各自按 100ms 窗口合并（`RunRecorder`），切换类型或非增量事件到来时先 flush 保证顺序 |
 
@@ -140,7 +143,7 @@ stateDiagram-v2
     running --> failed : aborted / budget_exceeded / 运行错误
     running --> timed_out : 超过 RUN_TIMEOUT_SEC
     running --> canceled : cancel_requested_at
-    publishing --> succeeded : 构建校验通过并入库版本
+    publishing --> succeeded : 构建校验通过并设为当前预览
     publishing --> failed : 构建校验失败 / 发布错误
     succeeded --> [*]
     failed --> [*]
@@ -149,7 +152,7 @@ stateDiagram-v2
 ```
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
-- **两种运行**（`runs.kind`）：`generate` 调模型生成；`restore` 把历史版本的 `source.zip` 重放回工作区并重新发布，不调模型。两者共用同一套状态机与队列，由 `runs_one_active_per_project` 保证一个项目同一时刻只有一条——所以 restore 与生成天然互斥。restore 的 `provider / model / credential_id` 为空，`cost_usd` 与 token 恒为 0。
+- **运行只有生成一种**：历史版本的 `restore` 路径已随版本树一起移除（迁移 `0015_conversation_workbench.sql`）。Run 由 `claimNextRun` 抢占，`runs_one_active_per_project` 保证一个项目同一时刻只有一条活跃 Run；`provider / model` 必填，用量写回 `runs`，`cost_usd` 对自定义端点为 0。
 - **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
 - **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有成功 Run 引用的 `previews/<pid>/<runId>/`、`storage/runs/<pid>/<runId>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
@@ -175,7 +178,7 @@ RETURNING ...;
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `preview_shares` | `project_id`、`version_id`、`token_hash` UNIQUE、`token_enc`、`password_hash`、`expires_at`、`revoked_at`、`failed_attempts` / `locked_until`、`visit_count` / `last_visited_at`、`created_by` | `/s/<token>` 的元数据。token 为 32 字节随机 base64url：SHA-256 用于请求时索引，AES-256-GCM 密文用于列表里再次复制链接，不明文存库。数字密码用 scrypt + 随机盐；连续错 5 次锁 10 分钟。`revoked_at` / `expires_at` 每次 forward_auth 都查，撤销与过期立即生效。 |
-| `preview_share_visits` | `(share_id, day)` 复合主键、`visits`、`updated_at` | 按北京时间自然日聚合的页面访问次数。只在请求版本根文档时计数，JS/CSS/图片等静态资源不计；不保存 IP / UA。 |
+| `preview_share_visits` | `(share_id, day)` 复合主键、`visits`、`updated_at` | 按北京时间自然日聚合的页面访问次数。只在请求预览 Run 的根文档时计数，JS/CSS/图片等静态资源不计；不保存 IP / UA。 |
 
 ## 数据目录布局
 
@@ -207,7 +210,7 @@ data/
 2. `prepareProjectWorkspace`（首次用 runner 镜像里的 `/opt/site-template` 播种 `workspaces/<pid>/site`）→ 同步 `inputs/` → `syncSkills` 按 `project_skills` 与 `project_skill_files` 重建 `skills/`，同时 `syncPlatformSkills` 按平台表重建 `platform-skills/`（写盘前都再次防路径穿越）→ 写临时 `agent/`（`settings.json`、`auth.json` 或 `models.json`、`APPEND_SYSTEM.md`；技能不再放这里）→ `chown 1000:1000`（含 `inputs/`、`skills/`、`platform-skills/`、`.pi-sessions/`）。
 3. `runs.status = running`，`docker run` 启动 Pi 容器（只读根、drop ALL caps、无特权提升、内存/CPU/pids 限额；需要出站网络调用模型 API，域名白名单见 TODO），`pi --mode rpc --agent-dir /workspace/.pi-run/agent --session-dir /workspace/.pi-sessions --session-id <当前会话> --provider ... --model ... -e /opt/pi-resources/extensions/phalanx-guard.ts --skill /workspace/platform-skills --skill /workspace/skills --no-approve`。技能目录都经 `--skill` 整目录加载：平台 > 项目（pi 重名时先加载者胜；不再有内置保留名），pi 把技能索引注入系统消息的 `sections.skills`，模型再用 `read` 读取对应 `SKILL.md` 正文与目录里的脚本 / 参考文档 / 素材；两个目录都在受守卫保护的 `.pi-run/` 之外，且 `/workspace/skills` 与 `/workspace/platform-skills` 不在守卫可写的 `site/` 内。守卫扩展（随 runner 镜像分发）在 pi 进程内拦截：`read/write/edit` 触碰 `.pi-run/**`（解密后的 Key）与 `.pi-sessions/**`、写入 `site/` 与 `/tmp` 之外、`bash` 引用受保护目录 / 联网工具 / 下载安装 / `git push`、写入内容含密钥形态；工具输出里的密钥形态先脱敏再进模型上下文。拦截与脱敏以 `phalanx.audit` 自定义条目落进会话 JSONL。这是纵深防御的一层，不是安全边界——出站仍需容器网络白名单。
 4. RPC `prompt` 下发提示词；stdout JSONL 事件经 `PiEventNormalizer` 归一化写入 `run_events`（流式正文 / 思考增量、工具动作及脱敏后的关键参数、上下文压缩等），累计 tokens / cost / turns / tool calls（含自动压缩摘要调用的 usage），并记录最后一条 assistant 消息的 `stopReason`。
-5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `project_conversations.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功版本发布。
+5. 等 `agent_settled`（与 RPC 流关闭竞速：pi 早退立即 `failed/pi_exited`，不等超时；报错前短暂等待子进程 `exit` 事件以带上退出码/信号）；把用量写回 `runs`，并通过 `get_session_stats` 更新 `project_conversations.session_stats`（统计失败只记日志，不把生成判死）。按中止原因落终态。**发布前三道检查**：最后 `stopReason === "error"` → `failed/agent_error`（模型调用失败不等于生成完成）；没有任何模型响应 → `failed/no_response`；运行前后 `site/` 内容指纹一致（`fingerprintSite`，排除 `node_modules`/`dist`，write/edit 或 bash 改文件都算）→ `failed/no_changes`。三者都会阻止把未改动的模板占位页当成成功预览发布。
 6. `publishCurrentPreview`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<runId>/` → `zip` 源码到 `storage/runs/<pid>/<runId>/source.zip` → 保存 Run 文件清单并在事务内更新 `projects.current_preview_run_id` 与 Run 状态，不创建版本记录。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
@@ -220,6 +223,14 @@ data/
 **个人长期记忆**：`users.personal_memory_enabled` 默认 false；`personal_memories` 每条带 scope。worker 用 `loadPersonalMemoryState(run.userId, projectId)` 过滤：自己是 owner 时 private + shared，参与他人项目时仅 shared。`combinedMemoryPrompt` 把项目记忆放前、个人偏好放后；个人记忆不是团队约定，不能外泄到页面、注释或项目记忆建议。关闭时提示模型不得假设偏好。API 把 private 提升为 shared 时要求 `confirmShared: true`，并在所有权检查后再查开关，避免通过 404/409 差异探测他人记忆 ID。
 
 **项目长期记忆**（`memory.ts` / `memory-prompt.ts`）：worker 每轮读取 `projects.memory_enabled` 与正式 `project_memories`，把确认内容追加到本次 APPEND_SYSTEM；待确认建议不注入。关闭时系统提示明确禁止读取 / 更新。runner 守卫注册 `suggest_project_memory` JSON-schema 工具，校验长度、开关与 DLP；worker 配对工具 start/end，仅成功事件写入 pending 建议并防重。成员在 API 采纳 / 拒绝后，下一次任务才使用新记忆。 |
+
+**追问建议**（`follow-ups.ts` / `follow-up-suggestions.ts` + 守卫 `suggest_follow_ups`）：`APPEND_SYSTEM.md` 要求 Agent 在最终回复后提交最多 3 条用户可能继续追问的建议（用户口吻、不自行执行）。守卫用与 worker 共享的 `follow-up-rules.ts` 做形状校验（字符串、去空白、≤ 80 字、去重、先丢弃含密钥条目再截断到 3 条），丢弃时写 `phalanx.audit`；worker 配对 `tool_execution_start/end`，仅在 `isError=false` 时事务内整组替换该 Run 的建议（回灌重做后以最终回复为准），落库前再过一次 DLP。只在 `succeeded` 的 Run 上展示。
+
+**提示词优化**（`routes/prompt-optimize.ts` + `lib/chat-completion.ts` + `@phalanx/shared` 的 `prompt-optimizer.ts`）：个人中心「模型与 Key」里的 `PromptOptimizeCard` 开关（按人，默认关），创作区出现「优化提示词」ghost 按钮；点击后 API 用该用户自己的默认 Key 在进程内做一次聊天补全（与连通性测试同一安全等级，Key 即用即弃），返回优化后文案。前端弹窗并排对比原文与优化后，用户选择是否替换。每日上限 20 次（`LIMITS.maxPromptOptimizePerDay`，北京时间自然日），超出 429；含高危密钥的提示词直接 400。原文与结果都落库 `prompt_optimizations`，自定义端点 cost=0。
+
+**Skill 自进化建议**（`routes/skill-evolution.ts` + `worker/skill-evolution.ts` + 守卫 `suggest_skill`）：项目技能弹窗里加「技能自进化建议」开关（按项目，默认关）。开启后 Agent 在 Run 收尾时分析可复用经验，通过 `suggest_skill` 工具提交建议（name / description / reason / draft）；worker 配对工具 start/end 落库 `skill_suggestions`（仅成功事件、防重放、DLP）。成员在项目技能弹窗里查看建议列表，采纳后前端新建会话起草完整方案（走现有 `POST /projects/:id/conversations` + `POST /conversations/:id/runs`），起草完成后由前端走现有技能上传接口入库（同一套 `validateSkillUpload` 校验）。30 天未采纳自动过期（`expires_at`，列表接口推导 + worker 启动时落库）。
+
+**目标驱动执行**（`routes/goals.ts` + `worker/goals.ts` + 守卫 `report_goal_status`）：工作台头部新增「目标」图标按钮（`Target`）。创建目标时填名称、描述、最大轮数（默认不限），目标归属于某个会话；每轮推进就是同一会话下的一个新 Run（`runs.goal_id` 关联）。Run 成功结束后 worker 检查 Agent 通过 `report_goal_status` 上报的状态：done → 完成、blocked → 阻塞、in_progress → 继续推进（创建下一个 Run）。手动暂停 / 继续经 `POST /goals/:id/pause|resume`；`PATCH /goals/:id` 只允许改 `max_rounds`。目标级累计兜底：50 次运行 / 24 小时（「不限」时唯一的安全网）。每个 Run 的费用 / Token / 轮次闸照旧生效。
 
 **出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
 

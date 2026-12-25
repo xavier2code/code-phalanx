@@ -191,7 +191,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                   <span
                     key={`${month.col}-${month.label}`}
                     style={{ gridColumn: month.col + 2, gridRow: 1 }}
-                    className="pb-1.5 text-[11px] leading-none whitespace-nowrap text-muted-foreground"
+                    className="pb-1.5 text-xs leading-none whitespace-nowrap text-muted-foreground"
                   >
                     {month.label}
                   </span>
@@ -207,7 +207,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                   <Fragment key={weekday}>
                     <span
                       aria-hidden="true"
-                      className="flex h-[var(--heat-cell)] items-center justify-end text-[10px] leading-none text-muted-foreground"
+                      className="flex h-[var(--heat-cell)] items-center justify-end text-xs leading-none text-muted-foreground"
                     >
                       {label}
                     </span>
@@ -282,7 +282,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
         createPortal(
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-lg border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-overlay) backdrop-blur-xl"
+            className="popover-enter pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85"
             style={{
               left: hot.left,
               top: hot.top,

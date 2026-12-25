@@ -22,10 +22,10 @@ function SuggestionRow({ suggestion, canEdit, onAccept, onReject, pending }: {
 }) {
   const [content, setContent] = useState(suggestion.content);
   return (
-    <li className="space-y-2 rounded-md border border-primary/20 bg-primary/5 p-2">
-      <div className="flex items-center gap-2"><Badge variant="outline">Agent 建议</Badge><span className="text-[10px] text-muted-foreground">{new Date(suggestion.createdAt).toLocaleString("zh-CN")}</span></div>
-      <Textarea value={content} onChange={(e) => setContent(e.target.value)} readOnly={!canEdit} rows={2} maxLength={2000} className="bg-background text-xs" />
-      {suggestion.reason && <p className="text-[11px] text-muted-foreground">理由：{suggestion.reason}</p>}
+    <li className="space-y-2 rounded-lg border border-primary/30 bg-primary/5 p-3">
+      <div className="flex items-center gap-2"><Badge variant="outline">Agent 建议</Badge><span className="text-xs text-muted-foreground">{new Date(suggestion.createdAt).toLocaleString("zh-CN")}</span></div>
+      <Textarea value={content} onChange={(e) => setContent(e.target.value)} readOnly={!canEdit} rows={2} maxLength={2000} className="bg-muted/60 text-xs" />
+      {suggestion.reason && <p className="text-xs text-muted-foreground">理由：{suggestion.reason}</p>}
       {canEdit && <div className="flex gap-1.5"><Button type="button" size="xs" disabled={pending || !content.trim()} onClick={() => onAccept(suggestion.id, content.trim())}>采纳</Button><Button type="button" variant="ghost" size="xs" disabled={pending} onClick={() => onReject(suggestion.id)}>拒绝</Button></div>}
     </li>
   );
@@ -84,10 +84,10 @@ export function ProjectMemoryDialog({ projectId, canEdit, archived, onClose }: P
           <DialogDescription>团队共享 · 下一次任务生效；Agent 建议需要成员采纳后才会写入正式记忆。</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg bg-muted/60 px-3 py-2">
             <Checkbox id={`memory-enabled-${projectId}`} checked={data?.enabled ?? true} disabled={!canManage || toggle.isPending} onCheckedChange={(v) => toggle.mutate(v === true)} />
             <label htmlFor={`memory-enabled-${projectId}`} className="text-xs font-medium">启用项目记忆</label>
-            <span className="text-[11px] text-muted-foreground">{data?.enabled ? "读取已确认记忆并接收建议" : "不读取，也不更新"}</span>
+            <span className="text-xs text-muted-foreground">{data?.enabled ? "读取已确认记忆并接收建议" : "不读取，也不更新"}</span>
             {data && (
               <span className="ml-auto flex flex-wrap items-center gap-1.5">
                 <Badge variant="outline">{memories.length} 条已确认</Badge>
@@ -104,10 +104,10 @@ export function ProjectMemoryDialog({ projectId, canEdit, archived, onClose }: P
               {memories.length > 0 && (
                 <ul className="max-h-64 space-y-1.5 overflow-y-auto">
                   {memories.map((memory) => (
-                    <li key={memory.id} className="rounded-md bg-muted/30 p-2">
-                      <div className="flex items-center gap-2"><Badge variant="outline">{memory.source === "agent" ? "Agent 建议" : "手动添加"}</Badge><span className="ml-auto text-[10px] text-muted-foreground">{new Date(memory.updatedAt).toLocaleDateString("zh-CN")}</span></div>
+                    <li key={memory.id} className="rounded-lg bg-muted/60 p-3">
+                      <div className="flex items-center gap-2"><Badge variant="outline">{memory.source === "agent" ? "Agent 建议" : "手动添加"}</Badge><span className="ml-auto text-xs text-muted-foreground">{new Date(memory.updatedAt).toLocaleDateString("zh-CN")}</span></div>
                       <p className="mt-1 whitespace-pre-wrap break-words text-xs">{memory.content}</p>
-                      {editable && <div className="mt-1 flex gap-1"><Button type="button" variant="ghost" size="xs" onClick={() => startEdit(memory)}>编辑</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="xs">删除</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除项目记忆</AlertDialogTitle><AlertDialogDescription>删除后后续任务不再读取这条记忆，历史运行不受影响。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove.mutate(memory.id)}>删除记忆</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>}
+                      {editable && <div className="mt-1 flex gap-1"><Button type="button" variant="ghost" size="xs" onClick={() => startEdit(memory)}>编辑</Button><AlertDialog><AlertDialogTrigger asChild><Button type="button" variant="ghost" size="xs" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive">删除</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除项目记忆</AlertDialogTitle><AlertDialogDescription>删除后后续任务不再读取这条记忆，历史运行不受影响。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove.mutate(memory.id)}>删除记忆</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog></div>}
                     </li>
                   ))}
                 </ul>

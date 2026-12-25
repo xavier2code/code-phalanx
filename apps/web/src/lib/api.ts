@@ -29,8 +29,12 @@ export async function apiFetch<T>(
     }
   }
   if (!res.ok) {
-    const err = (data ?? {}) as { error?: string; message?: string };
-    throw new ApiError(res.status, err.error ?? "request_failed", err.message ?? `请求失败 (${res.status})`);
+    const err = (data ?? {}) as { error?: string; code?: string; message?: string };
+    throw new ApiError(
+      res.status,
+      err.error ?? err.code ?? "request_failed",
+      err.message ?? `请求失败 (${res.status})`,
+    );
   }
   return data as T;
 }
@@ -146,4 +150,43 @@ export async function signInWithPassword(
 
 export async function signOut(): Promise<void> {
   await apiFetch("/api/auth/sign-out", { method: "POST", json: {} });
+}
+
+const AUTH_ERROR_MESSAGES: Record<string, string> = {
+  INVALID_PASSWORD: "当前密码不正确",
+  PASSWORD_TOO_SHORT: "新密码至少 10 位",
+  PASSWORD_TOO_LONG: "新密码最多 128 位",
+  CREDENTIAL_ACCOUNT_NOT_FOUND: "当前账号不支持密码登录",
+  UNAUTHORIZED: "登录已过期，请重新登录",
+};
+
+function translateAuthError(err: unknown): unknown {
+  if (err instanceof ApiError) {
+    const message = AUTH_ERROR_MESSAGES[err.code];
+    if (message) return new ApiError(err.status, err.code, message);
+  }
+  return err;
+}
+
+export async function changePassword(
+  currentPassword: string,
+  newPassword: string,
+  revokeOtherSessions: boolean,
+): Promise<void> {
+  try {
+    await apiFetch("/api/auth/change-password", {
+      method: "POST",
+      json: { currentPassword, newPassword, revokeOtherSessions },
+    });
+  } catch (err) {
+    throw translateAuthError(err);
+  }
+}
+
+export async function revokeOtherSessions(): Promise<void> {
+  try {
+    await apiFetch("/api/auth/revoke-other-sessions", { method: "POST", json: {} });
+  } catch (err) {
+    throw translateAuthError(err);
+  }
 }

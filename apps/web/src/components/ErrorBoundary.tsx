@@ -106,7 +106,7 @@ export class ErrorBoundary extends Component<Props, State> {
         <AlertCircle className="h-8 w-8 text-destructive/70" />
         <p className="text-sm font-medium">{title}</p>
         <p className="max-w-md text-xs text-muted-foreground">{message}</p>
-        <p className="text-[11px] text-muted-foreground/70">错误码 {errorId}</p>
+        <p className="text-xs text-muted-foreground/70">错误码 {errorId}</p>
         <div className="flex flex-wrap items-center justify-center gap-2">
           {!chunk && !root && (
             <Button size="sm" onClick={this.handleReset}>

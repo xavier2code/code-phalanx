@@ -172,9 +172,9 @@ export function MaterialUploader({ projectId, disabled = false }: MaterialUpload
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border px-4 py-4 text-center transition-colors hover:bg-muted/60",
+          "flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-border/70 px-4 py-4 text-center transition-colors hover:bg-muted/50",
           "has-[:focus-visible]:border-ring has-[:focus-visible]:ring-[3px] has-[:focus-visible]:ring-ring/40",
-          dragOver && "border-primary bg-primary/5",
+          dragOver && "border-primary/60 bg-primary/10",
         )}
       >
         <span className="text-sm font-medium">点击选择，或把文件拖到这里上传</span>
