@@ -16,6 +16,7 @@ import { realpath } from "node:fs/promises";
 import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dlpRedact, dlpScan } from "./dlp-rules.ts";
+import { normalizeFollowUpItems } from "./follow-up-rules.ts";
 
 // ---------- 路径规则 ----------
 
@@ -205,6 +206,45 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       return {
         content: [{ type: "text" as const, text: "建议已提交，等待项目成员确认；确认前不会作为项目记忆使用。" }],
         details: { pending: true },
+      };
+    },
+  });
+
+  // 追问建议：只校验形状与 DLP，落库由 worker 配对 tool_execution_start / end 完成；建议只给用户看，不自动发起任务。
+  pi.registerTool({
+    name: "suggest_follow_ups",
+    label: "追问建议",
+    description: "在最终回复后提交最多 3 条用户接下来可能想继续追问或迭代的建议，以用户口吻、简体中文、每条不超过 80 字。建议是给用户看的选项，不要自己执行。",
+    parameters: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          minItems: 1,
+          maxItems: 3,
+          items: { type: "string", description: "一条建议，用户口吻，不超过 80 字" },
+        },
+      },
+      required: ["items"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: { items?: unknown }) {
+      const items = normalizeFollowUpItems(params, { reject: (text) => dlpScan(text, "high").length > 0 });
+      const raw = Array.isArray(params?.items) ? params.items : [];
+      const dropped = raw.filter((entry) => typeof entry === "string" && entry.trim() && entry.trim().length <= 80 && dlpScan(entry.trim(), "high").length > 0).length;
+      if (dropped > 0) {
+        audit(pi, { rule_id: "follow-up-dlp", tool: "suggest_follow_ups", direction: "tool_call", action: "observe", detail: `${dropped} 条追问建议疑似含密钥，已丢弃` });
+      }
+      if (items.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: "追问建议为空、超长或疑似包含密钥，未提交。请提交 1~3 条简短、具体、不含敏感信息的建议。" }],
+          details: { accepted: 0 },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: `已提交 ${items.length} 条追问建议，用户可选择是否继续。` }],
+        details: { accepted: items.length },
       };
     },
   });

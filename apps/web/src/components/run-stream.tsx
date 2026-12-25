@@ -68,10 +68,20 @@ interface Props {
   onDone: (status: string) => void;
   /** 运行过程卡片的外层纵向滚动容器；时间线不再有自己的纵向滚动 */
   scrollRef: RefObject<HTMLDivElement | null>;
+  /** 成功 Run 的追问建议（来自 /runs/:id/details）：只填入创作区，不自动发起 */
+  suggestions?: FollowUpSuggestion[];
+  onUseSuggestion?: (text: string) => void;
+  /** 「在新会话中继续」：从本 Run 派生新会话并预填建议 */
+  onContinueInNewConversation?: (text: string) => void;
+}
+
+export interface FollowUpSuggestion {
+  idx: number;
+  text: string;
 }
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone, scrollRef }: Props) {
+export function RunStream({ run, onDone, scrollRef, suggestions = [], onUseSuggestion, onContinueInNewConversation }: Props) {
   const [status, setStatus] = useState(run.status);
   const [stage, setStage] = useState<{ label: string } | null>(null);
   const [compaction, setCompaction] = useState<string | null>(null);
@@ -353,6 +363,22 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
             <section className="rounded-lg bg-success/10 p-3" aria-label="最终回复">
               <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground"><CircleCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />最终回复</p>
               <div className="text-xs"><Markdown>{finalResponse}</Markdown></div>
+            </section>
+          )}
+          {/* 追问建议：只在 Run 成功后显示；点击只填入创作区，由用户决定是否发送（不自动发起） */}
+          {finalResponse && status === "succeeded" && suggestions.length > 0 && (
+            <section className="rounded-lg bg-muted/60 p-3" aria-label="追问建议">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">接下来可以继续</p>
+              <ul className="space-y-1.5">
+                {suggestions.map((suggestion) => (
+                  <li key={suggestion.idx} className="flex flex-wrap items-center gap-1.5">
+                    <Button type="button" variant="outline" size="xs" className="h-auto max-w-full whitespace-normal py-1 text-left font-normal" disabled={!onUseSuggestion} onClick={() => onUseSuggestion?.(suggestion.text)}>{suggestion.text}</Button>
+                    {onContinueInNewConversation && (
+                      <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onContinueInNewConversation(suggestion.text)}>在新会话中继续</Button>
+                    )}
+                  </li>
+                ))}
+              </ul>
             </section>
           )}
         </div>

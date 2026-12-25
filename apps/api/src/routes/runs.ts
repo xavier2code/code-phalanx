@@ -9,6 +9,7 @@ import {
   providerCredentials,
   runEvents,
   runFiles,
+  runFollowUpSuggestions,
   runSessionEntries,
   runs,
   sessionOperations,
@@ -215,7 +216,7 @@ export async function runRoutes(app: FastifyInstance) {
     const user = await requireUser(req);
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadVisibleRun(user, runId);
-    const [entries, files, finalMessage] = await Promise.all([
+    const [entries, files, finalMessage, suggestions] = await Promise.all([
       db.select().from(runSessionEntries).where(eq(runSessionEntries.runId, run.id)).orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
       db.select().from(runFiles).where(eq(runFiles.runId, run.id)).orderBy(asc(runFiles.category), asc(runFiles.path)),
       db.select({ payload: runEvents.payload })
@@ -223,8 +224,12 @@ export async function runRoutes(app: FastifyInstance) {
         .where(and(eq(runEvents.runId, run.id), eq(runEvents.kind, "message")))
         .orderBy(desc(runEvents.seq))
         .limit(1),
+      // 追问建议只对成功的 Run 展示：失败 / 中止的 Run 里的半成品建议不显示
+      run.status === "succeeded"
+        ? db.select({ idx: runFollowUpSuggestions.idx, text: runFollowUpSuggestions.text }).from(runFollowUpSuggestions).where(eq(runFollowUpSuggestions.runId, run.id)).orderBy(asc(runFollowUpSuggestions.idx))
+        : Promise.resolve([]),
     ]);
-    return { run, entries, files: files.map(presentRunFile), finalResponse: finalMessageText(finalMessage[0]?.payload) };
+    return { run, entries, files: files.map(presentRunFile), finalResponse: finalMessageText(finalMessage[0]?.payload), suggestions };
   });
 
   app.get("/runs/:runId", async (req) => {

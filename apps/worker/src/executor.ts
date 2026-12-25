@@ -14,6 +14,7 @@ import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
 import { rmContainerForce, startPiContainer } from "./sandbox";
 import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
+import { FollowUpToolTracker } from "./follow-ups";
 import { combinedMemoryPrompt } from "./memory-prompt";
 import {
   fingerprintRunOutputs,
@@ -203,8 +204,10 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const rpc = new PiRpc(procChild.stdin, procChild.stdout);
     const normalizer = new PiEventNormalizer(recorder);
     const memoryTracker = new ProjectMemoryToolTracker();
+    const followUpTracker = new FollowUpToolTracker();
     rpc.onRecord((record) => {
       void memoryTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] memory suggestion error:", err));
+      void followUpTracker.handle(run.id, record).catch((err) => console.error("[worker] follow-up suggestion error:", err));
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
     const sessionTracker = new RunSessionTracker(run, rpc);

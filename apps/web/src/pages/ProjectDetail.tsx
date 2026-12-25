@@ -283,6 +283,21 @@ export default function ProjectDetail() {
     setPromptPreset({ prompt, materialIds, nonce: Date.now() });
     setPanelParam("create");
   };
+  // 追问建议：只填入创作区，不自动发起；已有草稿时追加而不是覆盖
+  const withDraft = (text: string) => {
+    const base = currentPrompt.trim();
+    return base ? `${base}\n${text}` : text;
+  };
+  const useSuggestion = (text: string) => {
+    const appended = currentPrompt.trim().length > 0;
+    applyPrompt(withDraft(text));
+    if (appended) toast.message("已追加到创作区现有内容之后");
+  };
+  const continueInNewConversation = (text: string) => {
+    if (!selectedRun) return;
+    const prompt = withDraft(text);
+    deriveConversation.mutate(selectedRun.id, { onSuccess: () => setPromptPreset({ prompt, nonce: Date.now() }) });
+  };
 
   const left = conversations.isLoading ? (
     <div className="space-y-2 p-3"><Skeleton className="h-10 w-full" /><Skeleton className="h-32 w-full" /></div>
@@ -326,7 +341,7 @@ export default function ProjectDetail() {
             <p className="mt-1 line-clamp-2 text-xs break-words text-muted-foreground">{selectedRun.prompt}</p>
           </header>
           <div ref={runScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-            <div className="p-4"><RunStream key={currentRun.id} run={currentRun} onDone={invalidateWorkbench} scrollRef={runScrollRef} /></div>
+            <div className="p-4"><RunStream key={currentRun.id} run={currentRun} onDone={invalidateWorkbench} scrollRef={runScrollRef} suggestions={runDetails?.suggestions} onUseSuggestion={canEdit && !archived ? useSuggestion : undefined} onContinueInNewConversation={canEdit && !archived ? continueInNewConversation : undefined} /></div>
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
             {details.isError && <p className="px-4 pb-4 text-xs text-muted-foreground">详细文件清单暂不可用：{errorMessage(details.error)}</p>}

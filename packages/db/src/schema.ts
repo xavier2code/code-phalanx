@@ -596,6 +596,23 @@ export const projectMemorySuggestions = pgTable(
   ],
 );
 
+/** 追问建议：Agent 经 suggest_follow_ups 工具在 Run 收尾时提交；一个 Run 只保留最后一次成功调用的那组。 */
+export const runFollowUpSuggestions = pgTable(
+  "run_follow_up_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    runId: uuid("run_id").notNull().references(() => runs.id, { onDelete: "cascade" }),
+    toolCallId: text("tool_call_id").notNull(),
+    idx: integer("idx").notNull(),
+    text: text("text").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("run_follow_up_suggestions_unique").on(t.runId, t.toolCallId, t.idx),
+    index("run_follow_up_suggestions_run_idx").on(t.runId, t.idx),
+  ],
+);
+
 export const egressAllowlistState = pgTable("egress_allowlist_state", {
   id: smallint("id").primaryKey().default(1),
   hosts: jsonb("hosts").$type<string[]>().notNull().default(sql`'[]'::jsonb`),

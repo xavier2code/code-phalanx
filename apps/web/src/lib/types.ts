@@ -237,6 +237,8 @@ export interface RunDetails {
   entries: RunSessionEntry[];
   files: RunFile[];
   finalResponse: string | null;
+  /** 成功 Run 的追问建议；其他状态的 Run 为空数组 */
+  suggestions: Array<{ idx: number; text: string }>;
 }
 
 export interface ProjectShare {
