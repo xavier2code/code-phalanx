@@ -77,7 +77,8 @@ shadows:
   soft: var(--shadow-soft)                   # 浮雕卡片默认阴影：浅色为定向双色（右下深影 + 左上高光，新拟态）；暗色为顶部 1px 高光 + 极细内缘 + 深投影
   lift: var(--shadow-lift)                   # 仅可点击卡片 hover（项目卡 / 登录卡）；浅色为 soft 的加深版（深影更大，高光不变）
   overlay: var(--shadow-overlay)             # 弹窗与浮层专用：浅色为定向深影 + 近距接触影、无左上高光（遮罩上会发光）；暗色同 lift
-  inset: var(--shadow-inset)                 # 「凹陷 = 控件」：顶栏导航选中胶囊；浅色为反向内阴影，暗色归零（靠底色对比）
+  inset: var(--shadow-inset)                 # 「凹陷 = 控件」：顶栏导航选中胶囊、SegmentedTabs 轨道；浅色为反向内阴影，暗色归零（靠底色对比）
+  soft-sm: var(--shadow-soft-sm)             # 小尺寸凸起（SegmentedTabs 滑块）：浅色定向收紧不溢出轨道；暗色同 shadow-xs
 
 motion:
   fast: 120ms
@@ -277,6 +278,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上低不透明度、小偏移的白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；高光只能是「倒角」不能是「受光面」——卡片比背景白，高光太亮会像从卡片里渗出来的光、把左上边缘吃掉。暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
 - **凸起 = 内容，凹陷 = 控件**：顶栏导航选中胶囊挂 `--shadow-inset`（左上内阴影深、右下内阴影亮，方向与卡片相反），和卡片形成「按下去」的反差；暗色下 inset 归零，靠底色对比。不要给 `Card` 或其他内容块用 inset。
+- **`SegmentedTabs` 是凹陷轨道 + 凸起滑块**：轨道 `bg-muted` + `shadow-(--shadow-inset)`，滑块 `bg-card` + `shadow-(--shadow-soft-sm)`（定向但收紧的小阴影，不溢出轨道；暗色滑块仍为 `bg-accent` + 与 `shadow-xs` 同值）。滑块不要做成凹陷——它在移动，凹陷会读成「被按下去」。
 - `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边。
 - 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-overlay)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
 - 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-overlay)`）只用于：Dialog、AlertDialog、Select / Tooltip 内容、`ActiveRunsIndicator` 下拉与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。

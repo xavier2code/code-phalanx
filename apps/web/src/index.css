@@ -104,6 +104,8 @@
   /* 暗色不做凹陷胶囊：选中态靠 accent 底色与深底的对比；用 Tailwind 的空阴影占位而非 none，
      否则会污染 box-shadow 合成列表，让 focus-visible 环失效 */
   --shadow-inset: 0 0 #0000;
+  /* 暗色小滑块：与 Tailwind shadow-xs 同值，SegmentedTabs 暗色外观不变 */
+  --shadow-soft-sm: 0 1px rgb(0 0 0 / 0.05);
   --ring: oklch(0.72 0.16 262);
   --chart-1: oklch(0.72 0.16 262);
   --chart-2: oklch(0.72 0.13 205);
@@ -207,6 +209,10 @@
   --shadow-inset:
     inset 3px 3px 6px color-mix(in oklab, var(--foreground) 10%, transparent),
     inset -3px -3px 6px rgb(255 255 255 / 0.8);
+  /* soft-sm = 小尺寸控件（SegmentedTabs 滑块）的凸起：定向但收紧，放在凹陷轨道里不会溢到轨道外 */
+  --shadow-soft-sm:
+    0 1px 2px rgb(0 0 0 / 0.06),
+    3px 3px 8px color-mix(in oklab, var(--foreground) 10%, transparent);
 }
 
 /* 分步进度条：进行中步骤的不定光带（reduced-motion 下由组件改用静态半宽段） */
