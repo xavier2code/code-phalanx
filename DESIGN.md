@@ -137,6 +137,8 @@ components:
   alert:
     component: Alert
     default: "bg-muted/60 text-card-foreground（替代卡中卡式 bg-card 边框）"
+    role: "默认 role=\"alert\"（连接 / 排队 / 压缩等状态提示）；静态说明块显式传 role=\"status\"，避免读屏打断式播报"
+    note: "无调用点的 AlertTitle 已移除，只保留 Alert + AlertDescription"
   empty-state:
     component: EmptyState
     fields: "title + description? + steps? + action?"
@@ -220,7 +222,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 - `--primary` 靛蓝（hue 262）：主操作按钮、当前标记、品牌图标、`PageHeader` 左侧竖条、焦点环、用量条形图；暗色下提亮，浅色下沉稳。
 - 用量热力图色阶 `--heat-0` … `--heat-4`：`--heat-0` 为无消耗格的中性底，1–4 档沿 `--primary` 靛蓝色相由浅到深；只表达相对强度，不映射固定数值阈值。`UsageHeatmap` 按当前范围本人单日最高值开方分 4 档，切换范围即重算。
-- `--secondary`：中性填充底（文件选择按钮、弱标签）；`--accent`：ghost hover、选中行与导航选中态底色（浅色下比 `--background` 低约 0.04 明度并带靛蓝色相，页面底变动时要跟着调；暗色下为略亮的靛紫灰）。
+- `--secondary`：中性填充底（secondary 按钮、文件选择按钮、弱标签；浅色 L .935 与 `--muted`（L .93）同亮度并略偏靛蓝，比页面底 L .955 深，在白卡片与页面底上都可辨；暗色下比卡片略亮）；`--accent`：ghost hover、选中行与导航选中态底色（浅色下比 `--background` 低约 0.04 明度并带靛蓝色相，页面底变动时要跟着调；暗色下为略亮的靛紫灰）。
 - 主色不做大面积背景。仅有的两处品牌色氛围：`AuthShell` 登录 / 注册页的全屏品牌背景（恒定 `--brand-ink` 叠 `assets/auth-bg.jpg` 靛蓝方阵光纹，已压暗一档避免比工作区更艳）；系统内 `Layout` 根节点 `.app-shell` 顶部极淡的径向品牌氛围光（`--ambient-1` / `--ambient-2`，不干扰阅读）。
 
 ### Surface
@@ -230,11 +232,12 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 | `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`；浅色为 L .955 的浅灰，比白卡片低一档，让卡片的左上高光可见——不要再调回接近纯白，否则浅色浮雕失效） |
 | `--card` | 卡片底（浮雕主体，比背景抬升一档） |
 | `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，可叠玻璃） |
-| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；暗色下比卡片更沉） |
+| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；浅色 L .93 比页面底与白卡片都深，暗色下比卡片更沉） |
+| `--secondary` | 中性填充底（secondary 按钮 / 弱标签；浅色 L .935 与 `--muted` 同亮度、略偏靛蓝，暗色下比卡片略亮） |
 
 暗色面层级固定为 `background < card < popover`，全部带同一靛蓝色相；不要在页面里写死深浅色值。浮层玻璃统一用 `bg-popover/95`（暗色 `dark:bg-popover/85`）+ `backdrop-blur-xl`。
 
-- 浅色 `--border` / `--input` 为 L .90（比历史值 .93 更深一档）：白卡片上 `/70` 分隔线仍可辨认；不要调回接近背景的浅灰，也不要在白底上依赖 `--muted` 的 `/20–/40` 低浓度填充（会看不见）。嵌套块、输入底等浅色填充至少 `bg-muted/60`，代码块 / pre 一律实色 `bg-muted`。
+- 浅色 `--muted` 为 L .93、`--secondary` 为 L .935：两者都比页面底（L .955）与白卡片深，`bg-muted/60` 嵌套块、页面底 / 工作台托盘上的凹槽与 secondary Badge / 按钮都能读出来（旧 `--muted` .965 比页面底还亮、旧 `--secondary` .96 与页面底几乎相同，都会在页面底上消失），不要调回接近白的浅灰。浅色 `--border` 为 L .90（比历史值 .93 更深一档）：白卡片上 `/70` 分隔线仍可辨认；`--input` 保留 L .93，比 `--border` 轻一档，输入框边框不应成为屏幕上最重的线。也不要在白底上依赖 `--muted` 的 `/20–/40` 低浓度填充（会看不见）；嵌套块、输入底等浅色填充至少 `bg-muted/60`，代码块 / pre 一律实色 `bg-muted`。
 
 ### Text
 
@@ -292,7 +295,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - **浮雕卡片**：`Card` 无显式描边，默认挂 `--shadow-soft`、不挂 hover。浅色下 `--shadow-soft` 是定向双色阴影（右下深影由 `--foreground` 经 `color-mix` 派生 + 左上低不透明度、小偏移的白色高光），配合 L .955 的页面底形成新拟态（neumorphism）的凸起感；高光只能是「倒角」不能是「受光面」——卡片比背景白，高光太亮会像从卡片里渗出来的光、把左上边缘吃掉。暗色下是「顶部 1px 高光 + 极细内缘 + 深色环境投影」，让卡片从深靛蓝暗场中浮起。深色底上不做左上白光（会读成发光）。
 - **凸起 = 内容，凹陷 = 控件**：顶栏导航选中项挂 `--shadow-inset`（左上内阴影深、右下内阴影亮，方向与卡片相反），和卡片形成「按下去」的反差；暗色下 inset 归零，靠底色对比。不要给 `Card` 或其他内容块用 inset。
 - **`SegmentedTabs` 是凹陷轨道 + 凸起滑块**：轨道 `bg-muted` + `shadow-(--shadow-inset)`，滑块 `bg-card` + `shadow-(--shadow-soft-sm)`（定向但收紧的小阴影，不溢出轨道；暗色滑块仍为 `bg-accent` + 与 `shadow-xs` 同值）。滑块不要做成凹陷——它在移动，凹陷会读成「被按下去」。
-- `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边；浮层统一 `rounded-xl`。
+- `--shadow-lift` 只用于真正可点击的整卡链接（`Projects` 项目卡，且必须同时给可见的 `focus-visible` 环）与登录卡；Dialog / AlertDialog / Select / Tooltip / 下拉 / 热力图详情浮层一律用 `--shadow-overlay`——浅色下它只有定向深影、没有左上高光，避免在黑色遮罩上出现白边；浮层统一 `rounded-xl`（Tooltip 例外，见 Shapes：用 `rounded-md` 避免胶囊化）。
 - 新组件一律 `shadow-(--shadow-soft)`（浮层用 `shadow-(--shadow-overlay)`）；**禁止自写 shadow 值、禁止给 Card 加 border**。
 - **工作台结构（ProjectDetail）**：`ResizableWorkbench` 外层托盘是工作区唯一保留描边的大容器（`rounded-xl border border-border/70 bg-background`，移动端分区同款）；中间列两张面板——运行过程与 Composer——按「内容是浮雕」规则做成无描边 `rounded-xl bg-card shadow-(--shadow-soft)`；空占位用虚线 `rounded-xl border border-dashed border-border/70 bg-muted/40` 且不挂卡片阴影；Composer 聚焦时容器触发 `ring-[3px] ring-ring/40`。左栏会话列表与右栏预览面板作为托盘分区，沿用 `border-b border-border/70` 分隔，不再给每栏各自再套 Card 或叠圆角描边。其余弹窗 / 面板内的信息子块一律按「嵌套块 = `rounded-lg bg-muted/60`」处理，不再用细边框小盒；可点击的选择卡（任务类型、模板、仓库候选）保留 `border-border/70 hover:bg-accent`，选中 `border-primary/60 bg-primary/10`，调用提示（callout / 成功 / 新建提示）保留 `border-primary/30 bg-primary/5`；虚线框只用于空态 / 拖拽上传区。
 - 玻璃材质（`bg-popover/95 dark:bg-popover/85` + `backdrop-blur-xl` + `border-border/80` + `shadow-(--shadow-overlay)`）只用于：Dialog、AlertDialog、Select / Tooltip / `DropdownMenu` 内容、`ActiveRunsIndicator` 下拉、热力图详情浮层与顶栏；普通卡片与页面区块不使用 `backdrop-filter`。
@@ -302,7 +305,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 | Token | 用途 |
 | --- | --- |
-| `--radius`（0.875rem） | 卡片 / 弹层（`rounded-xl`）；`Tooltip` / `DropdownMenu` / 热力图浮层与 Dialog / Select 同用 `rounded-xl` |
+| `--radius`（0.875rem） | 卡片 / 弹层（`rounded-xl`）；`DropdownMenu` / 热力图浮层与 Dialog / Select 同用 `rounded-xl`；`Tooltip` 例外用 `rounded-md`（约 30px 高时 `rounded-xl`（14px）接近胶囊） |
 | `rounded-lg` | 嵌套块（`bg-muted/60`）、列表行、代码块 / pre / Diff、选择卡、上传队列项、表单内子面板 |
 | `--radius-md` | 控件：按钮、输入框、Textarea、Select 触发器、Composer 内联工具按钮 / 模型 Select / 开始生成、步骤切换 tab；**不使用胶囊形 `rounded-full`** |
 | `rounded-full` | 仅 Badge、进度条（含 `.bar-fill` 轨道条）、头像位、开关滑块 |
@@ -314,7 +317,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
 - 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
 - 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉、`DropdownMenu` 内容与热力图详情浮层用同一玻璃浮层 + `rounded-xl` + `.popover-enter`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉、`DropdownMenu` 内容与热力图详情浮层用同一玻璃浮层 + `rounded-xl` + `.popover-enter`；`Tooltip` 用同一玻璃浮层 + `rounded-md`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差与前后层次、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
@@ -359,7 +362,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ### Inputs & Forms
 
-- 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。两者聚焦公式统一为 `border-ring + ring-[3px] ring-ring/40` + 可选低浓度外发光（经成对 token，不在组件里写死颜色）；不要只保留单一 `ring/50` 而与 `Input` 分叉。
+- 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。两者聚焦公式统一为 `border-ring + ring-[3px] ring-ring/40`，无外发光（历史外发光已移除，无对应 token）；不要只保留单一 `ring/50` 而与 `Input` 分叉。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。工作台会话列表的搜索也复用 `SearchInput`（紧凑宽 `className="w-full"`），不要手写带前缀图标的 `Input`。
 - 文件源码预览用 `CodeBlock` + `prism-react-renderer`：按后缀映射 Prism 内置语言（TS / TSX / JS / JSON / CSS / HTML / Markdown / Python / SQL / YAML 等），显示行号、保留缩进与空行、长行横向滚动；暗色 / 浅色跟随 next-themes。组件经 React.lazy 独立 chunk 加载；超过 200k 字符 / 5000 行或未识别格式回退普通等宽 pre。只读高亮不使用 HTML 注入，不改变下载、复制和 Diff 的原文。代码 / pre / Diff 容器统一 `rounded-lg bg-muted p-3 font-mono text-[11px]`（行内 code 为 `rounded bg-muted`）；不再用 `bg-muted/40` 或 `bg-zinc-950` 硬编码深色终端底——工具卡里的 bash 命令块同样走 `rounded-lg bg-muted` + `text-foreground`，提示符 `$` 用 `text-muted-foreground`。Diff 新增行用 `bg-success/15` 配 `text-foreground` 与绿色 `+` 标记（不用绿色小字），删除行 `bg-destructive/10 text-destructive` + 红色 `-` 标记。
 - 文件上传区用虚线 `border-dashed border-border/70` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；hover `hover:bg-muted/50`，拖拽悬停 `border-primary/60 bg-primary/10`；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
@@ -415,7 +418,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ### Theme
 
 - **暗色是默认主题**：`ThemeProvider`（`next-themes`，`attribute="class"`，`defaultTheme="dark"`，`enableSystem={false}`，`storageKey="phalanx-theme"`）在 `main.tsx`；`index.html` 内联脚本在渲染前预置 `.dark` 防闪白——除显式 `light` 外一律视为暗色，旧版 `system` 等历史值归一为 `dark`。改 key 必须两处同改。
-- **浅色是同源备选**：与暗色共用靛蓝色相、圆角、镂空 / 浮雕规则；所有新增页面与组件必须同时在暗色（默认）与浅色下检查，不得只做一套。浅色下的浮雕成立条件是「浅灰页面底 + 白卡片 + 无边框 + 定向双色阴影 + 足够深的 `--border` 分隔线 + `--muted/60` 以上的实色嵌套底」；不要在白卡片上叠低浓度灰（`/20–/40`）或依赖浅灰细框来组织信息。
+- **浅色是同源备选**：与暗色共用靛蓝色相、圆角、镂空 / 浮雕规则；所有新增页面与组件必须同时在暗色（默认）与浅色下检查，不得只做一套。浅色下的浮雕成立条件是「浅灰页面底（L .955）+ 白卡片 + 无边框 + 定向双色阴影 + L .90 的 `--border` 分隔线 + L .93 的 `--muted`（嵌套块至少 `bg-muted/60`，在白卡片与页面底上都压深一档）」；不要在白卡片上叠低浓度灰（`/20–/40`）或依赖浅灰细框来组织信息。
 - **先定规则再双主题落地**：结构与语义类修复（去装饰图标、嵌套块实色化、危险操作公式、下拉玻璃、圆角 / 字号收敛、行高亮 `bg-accent/60`）同时作用于两套主题；浅色专属的 token 与可读性调整先在浅色下验收，暗色 token 调整待浅色定稿后再套用。任何一步都不得让暗色默认主题出现视觉回归。
 - 顶栏玻璃、浮层玻璃、`.app-shell` 顶部氛围光都通过 CSS 变量随主题切换，不在组件里写死 `dark:` 颜色（只有不透明度/玻璃浓度这类微调用 `dark:` 前缀）。
 - 切换入口是顶栏 `ThemeToggle`（内部调用 `runThemeTransition` 加 `.theme-transition` 过渡），页面不要自建切换按钮。
@@ -444,7 +447,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 浮层（Dialog / AlertDialog / Select / Tooltip / 下拉菜单 / toast）统一使用玻璃浮层公式；普通卡片保持实色浮雕。
 - 新增交互后同时检查暗色与浅色两套主题以及窄屏（`sm`/`lg` 断点）。
 - 新卡片 / 弹窗内需要分组时先试 `rounded-lg bg-muted/60`；只有可点击选择卡、调用提示、虚线空态与拖拽区才配边框，且分别用 `border-border/70`、`border-primary/30 bg-primary/5`、`border-dashed border-border/70`、`border-dashed border-primary/60 bg-primary/10`。
-- 新操作菜单用 `DropdownMenu` 封装、新浮层用 `rounded-xl` 玻璃；新行内危险操作按两种公式之一，并确认 `AlertDialogAction` 带 `variant="destructive"`。
+- 新操作菜单用 `DropdownMenu` 封装、新浮层用 `rounded-xl` 玻璃（`Tooltip` 例外用 `rounded-md`）；新行内危险操作按两种公式之一，并确认 `AlertDialogAction` 带 `variant="destructive"`。
 
 ### Don't
 
@@ -456,7 +459,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 用 `disabled` 按钮却不说明原因。
 - 随意加字号档位或加 `letter-spacing` 造层级。
 - 给带文字的按钮、导航、卡片 / 弹窗标题、面板标题行、筛选 tab、Badge、输入框前缀加装饰图标；图标只用于必须区分的场景（见 Icons）。
-- 把控件做成胶囊形（`rounded-full` 只留给 Badge、进度条、头像）；控件统一 `rounded-md`，嵌套块 / 列表行 / 代码块 / 选择卡 `rounded-lg`，卡片与浮层 `rounded-xl`。
+- 把控件做成胶囊形（`rounded-full` 只留给 Badge、进度条、头像）；控件统一 `rounded-md`，嵌套块 / 列表行 / 代码块 / 选择卡 `rounded-lg`，卡片与浮层 `rounded-xl`（`Tooltip` 用 `rounded-md` 避免胶囊化）。
 - 在嵌套块上继续叠 `border border-border/70` 小盒或 `bg-muted/20–/40` 的低浓度灰（浅色下不可见）；分隔线写成 `border-border/60`。
 - 新增 `text-[10px]` 或正文用途的 `text-[11px]`（仅 `font-mono` 代码 / 路径可用 `text-[11px]`）；用 `animate-pulse` 代替 `Skeleton`。
 - 引入外部图库 / 随机网络表情包 / 与靛蓝像素品牌无关的 GIF；把 `MarchDecor` 或其他动图放到标题、按钮文案、静态卡片或数据表格里。GIF 只用于空态 / 预览占位 / 进行中指示，且 reduced-motion 下必须有静态替代。
