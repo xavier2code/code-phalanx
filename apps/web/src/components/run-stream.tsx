@@ -43,21 +43,13 @@ function contentBlocks(content: unknown[]): Record<string, Block> {
 }
 
 function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
-  const [open, setOpen] = useState(active);
-  const manuallyClosed = useRef(false);
+  const [open, setOpen] = useState(false);
   const contentId = useId();
-  useEffect(() => {
-    if (active && !manuallyClosed.current) setOpen(true);
-  }, [active]);
   return (
     <div className="rounded-lg border border-border/60 bg-muted/40">
       <button
         type="button"
-        onClick={() => setOpen((value) => {
-          const next = !value;
-          manuallyClosed.current = !next;
-          return next;
-        })}
+        onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={contentId}
         className="flex w-full items-center gap-1.5 px-3 py-2 text-left text-xs text-muted-foreground"
@@ -334,7 +326,7 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
             let content = null;
             if (entry.type === "tool") {
               const tool = tools[entry.key.replace(/^tool:/, "")];
-              content = tool ? <ToolCallCard item={tool} streaming={active} /> : null;
+              content = tool ? <ToolCallCard item={tool} /> : null;
             } else {
               const message = messages[entry.key];
               if (message) {

@@ -1,5 +1,5 @@
 import { Check, ChevronDown, CircleAlert, FilePenLine, FilePlus2, FolderSearch, Loader2, BookOpen, Search, TerminalSquare } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
 import { DiffView } from "./diff-view";
@@ -49,9 +49,8 @@ function ToolIcon({ tool }: { tool: string }) {
   return <BookOpen />;
 }
 
-export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; streaming?: boolean }) {
+export function ToolCallCard({ item }: { item: ToolCallItem }) {
   const [open, setOpen] = useState(false);
-  const manuallyClosed = useRef(false);
   const contentId = useId();
   const running = item.state !== "end";
   const output = toolOutputText(item.output);
@@ -62,19 +61,11 @@ export function ToolCallCard({ item, streaming = false }: { item: ToolCallItem; 
   const newText = typeof input.newText === "string" ? input.newText : "";
   const hasSpecificContent = Boolean(command || writeContent || oldText || newText || Object.keys(input).length > 0);
 
-  useEffect(() => {
-    if (streaming && running && !manuallyClosed.current) setOpen(true);
-  }, [streaming, running, item.state]);
-
   return (
     <article className={cn("overflow-hidden rounded-lg border border-border/70 bg-muted/20", item.isError && "border-destructive/40")}>
       <button
         type="button"
-        onClick={() => setOpen((value) => {
-          const next = !value;
-          manuallyClosed.current = !next;
-          return next;
-        })}
+        onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={contentId}
         className="flex w-full min-w-0 items-center gap-2 px-3 py-2 text-left hover:bg-muted/50"
