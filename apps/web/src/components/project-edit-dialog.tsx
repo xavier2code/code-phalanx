@@ -4,6 +4,7 @@ import { Loader2 } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { PendingLabel } from "@/components/ui/text-swap";
 import {
   Dialog,
   DialogContent,
@@ -96,7 +97,7 @@ export function ProjectEditDialog({ project, onClose }: ProjectEditDialogProps) 
             </Button>
             <Button type="submit" disabled={save.isPending || !name.trim()}>
               {save.isPending && <Loader2 className="animate-spin" />}
-              {save.isPending ? "保存中…" : "保存修改"}
+              <PendingLabel pending={save.isPending} idle="保存修改" pendingText="保存中…" />
             </Button>
           </DialogFooter>
         </form>

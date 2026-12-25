@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { EmptyState } from "@/components/empty-state";
 import { SearchInput } from "@/components/search-input";
 import { Badge } from "@/components/ui/badge";
+import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
@@ -139,6 +140,7 @@ export function ConversationList(props: Props) {
                       className="grid size-7 shrink-0 place-items-center text-muted-foreground"
                       aria-label={expanded ? "折叠会话" : "展开会话"}
                       aria-expanded={expanded}
+                      aria-controls={`conversation-runs-${conversation.id}`}
                       onClick={() => props.onToggle(conversation.id)}
                     >
                       {expanded ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
@@ -176,8 +178,8 @@ export function ConversationList(props: Props) {
                     )}
                   </div>
 
-                  {expanded && (
-                    <ul className="mt-0.5 ml-3 space-y-0.5 border-l border-border/70 pl-2">
+                  <AnimatedDisclosure open={expanded} id={`conversation-runs-${conversation.id}`} className="mt-0.5 ml-3">
+                    <ul className="space-y-0.5 border-l border-border/70 pl-2">
                       {conversation.runs.length === 0 && (
                         <li className="px-2 py-3 text-xs text-muted-foreground">空会话，输入第一个任务开始创作</li>
                       )}
@@ -238,7 +240,7 @@ export function ConversationList(props: Props) {
                         );
                       })}
                     </ul>
-                  )}
+                  </AnimatedDisclosure>
                 </li>
               );
             })}

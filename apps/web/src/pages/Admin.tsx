@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { TextSwap, PendingLabel } from "@/components/ui/text-swap";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -40,6 +41,7 @@ import {
   TableRowsSkeleton,
 } from "@/components/ui/table";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import { useAuth } from "@/lib/auth-context";
 import { inviteState } from "@/lib/status";
 import type { AdminUsage, AdminUser, Invite } from "@/lib/types";
@@ -83,6 +85,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
   const [note, setNote] = useState("");
   const [expiresInDays, setExpiresInDays] = useState(7);
   const [lastUrl, setLastUrl] = useState<string | null>(null);
+  const { copiedKey, copy } = useCopyFeedback();
   const [usageDays, setUsageDays] = useState(30);
   const [tab, setTab] = useState<"members" | "invites" | "usage" | "resources">(
     section === "monitor" ? "usage" : "members",
@@ -141,14 +144,10 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
   };
 
   const copyUrl = (url: string) => {
-    if (!navigator.clipboard) {
-      toast.error("复制失败，请手动复制链接");
-      return;
-    }
-    navigator.clipboard
-      .writeText(url)
-      .then(() => toast.success("已复制邀请链接"))
-      .catch(() => toast.error("复制失败，请手动复制链接"));
+    void copy(url, url).then((ok) => {
+      if (ok) toast.success("已复制邀请链接");
+      else toast.error("复制失败，请手动复制链接");
+    });
   };
 
   if (user.role !== "admin") {
@@ -222,7 +221,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
               </SelectContent>
             </Select>
             <Button type="submit" disabled={create.isPending} rolling>
-              {create.isPending ? "生成中…" : "生成邀请链接"}
+              <PendingLabel pending={create.isPending} idle="生成邀请链接" pendingText="生成中…" />
             </Button>
             {create.isError && (
               <p role="alert" className="text-sm text-destructive sm:col-span-4">
@@ -239,7 +238,7 @@ export default function Admin({ section = "team" }: { section?: AdminSection }) 
               </span>
               <code className="min-w-0 flex-1 truncate font-mono text-xs">{lastUrl}</code>
               <Button type="button" variant="outline" size="xs" onClick={() => copyUrl(lastUrl)}>
-                复制
+                <TextSwap stateKey={copiedKey === lastUrl ? "copied" : "idle"}>{copiedKey === lastUrl ? "已复制" : "复制"}</TextSwap>
               </Button>
             </div>
           )}

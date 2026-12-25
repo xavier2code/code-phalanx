@@ -12,6 +12,7 @@ import { AlertCircle } from 'lucide-react'
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 
 import { Button } from './ui/button'
+import { TextSwap } from './ui/text-swap'
 
 /** 部署后旧 chunk 失效的典型错误(浏览器差异文案)。 */
 function isChunkLoadError(error: Error): boolean {
@@ -121,11 +122,13 @@ export class ErrorBoundary extends Component<Props, State> {
             刷新页面
           </Button>
           <Button size="sm" variant="ghost" onClick={this.handleCopy}>
-            {copyState === 'ok'
-              ? '已复制'
-              : copyState === 'fail'
-                ? '复制失败'
-                : '复制详情'}
+            <TextSwap stateKey={copyState}>
+              {copyState === 'ok'
+                ? '已复制'
+                : copyState === 'fail'
+                  ? '复制失败'
+                  : '复制详情'}
+            </TextSwap>
           </Button>
           {!root && (
             <Button size="sm" variant="ghost" asChild>

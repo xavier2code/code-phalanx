@@ -33,20 +33,13 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { TextSwap, PendingLabel } from "@/components/ui/text-swap";
 import { apiFetch, errorMessage } from "@/lib/api";
+import { useCopyFeedback } from "@/hooks/use-copy-feedback";
 import type { ProjectShare, ShareVisitDay } from "@/lib/types";
 
 function fmtDate(iso: string | null): string {
   return iso ? new Date(iso).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "—";
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success("链接已复制");
-  } catch {
-    toast.error("复制失败，请选中链接手动复制");
-  }
 }
 
 function ShareQr({ url }: { url: string }) {
@@ -103,9 +96,11 @@ interface ShareRowProps {
   canEdit: boolean;
   onRevoke: (id: string) => void;
   revoking: boolean;
+  copied: boolean;
+  onCopy: () => void;
 }
 
-function ShareRow({ share, projectId, canEdit, onRevoke, revoking }: ShareRowProps) {
+function ShareRow({ share, projectId, canEdit, onRevoke, revoking, copied, onCopy }: ShareRowProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const active = share.status === "active";
@@ -121,7 +116,7 @@ function ShareRow({ share, projectId, canEdit, onRevoke, revoking }: ShareRowPro
       </div>
       <div className="flex min-w-0 items-center gap-2">
         <Input readOnly value={share.url} className="h-8 min-w-0 flex-1 font-mono text-xs" onFocus={(e) => e.target.select()} />
-        <Button type="button" variant="outline" size="xs" onClick={() => void copyText(share.url)}>复制</Button>
+        <Button type="button" variant="outline" size="xs" onClick={onCopy}><TextSwap stateKey={copied ? "copied" : "idle"}>{copied ? "已复制" : "复制"}</TextSwap></Button>
       </div>
       <p className="text-xs text-muted-foreground">
         {active ? `${fmtDate(share.expiresAt)} 到期` : `创建于 ${fmtDate(share.createdAt)}`}
@@ -170,6 +165,11 @@ interface ShareDialogProps {
 }
 
 export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose }: ShareDialogProps) {
+  const { copiedKey, copy } = useCopyFeedback();
+  const copyShare = async (url: string, key: string) => {
+    if (await copy(url, key)) toast.success("链接已复制");
+    else toast.error("复制失败，请选中链接手动复制");
+  };
   const qc = useQueryClient();
   const [expiresInDays, setExpiresInDays] = useState("7");
   const [password, setPassword] = useState("");
@@ -231,7 +231,7 @@ export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose 
               <div className="flex gap-2">
                 <Input id="share-password" value={password} onChange={(e) => setPassword(e.target.value.replace(/\D/g, "").slice(0, 8))} inputMode="numeric" pattern="[0-9]{4,8}" placeholder="4~8 位数字" className="w-40" />
                 <Button type="submit" disabled={!hasPreview || create.isPending || (password.length > 0 && password.length < 4)}>
-                  {create.isPending ? "创建中…" : "创建链接"}
+                  <PendingLabel pending={create.isPending} idle="创建链接" pendingText="创建中…" />
                 </Button>
               </div>
               <p className="text-xs text-muted-foreground">密码请另外发给客户；连续输错 5 次会锁定 10 分钟。</p>
@@ -245,7 +245,7 @@ export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose 
             <div className="min-w-0 flex-1 space-y-2">
               <p className="text-sm font-medium">链接已就绪，可发给客户或让对方扫码</p>
               <Input readOnly value={created.url} className="font-mono text-xs" onFocus={(e) => e.target.select()} />
-              <Button type="button" size="sm" onClick={() => void copyText(created.url)}>复制链接</Button>
+              <Button type="button" size="sm" onClick={() => void copyShare(created.url, "created")}><TextSwap stateKey={copiedKey === "created" ? "copied" : "idle"}>{copiedKey === "created" ? "已复制" : "复制链接"}</TextSwap></Button>
             </div>
           </div>
         )}
@@ -256,7 +256,7 @@ export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose 
           {shares.isError && <ErrorState message={errorMessage(shares.error)} onRetry={() => void shares.refetch()} />}
           {shares.data && list.length === 0 && <EmptyState className="py-8" title="还没有分享链接" description="设置有效期，为当前项目预览创建第一条链接" />}
           {list.length > 0 && (
-            <ul className="space-y-2">{list.map((s) => <ShareRow key={s.id} share={s} projectId={projectId} canEdit={canEdit} onRevoke={(id) => revoke.mutate(id)} revoking={revoke.isPending} />)}</ul>
+            <ul className="space-y-2">{list.map((s) => <ShareRow key={s.id} share={s} projectId={projectId} canEdit={canEdit} copied={copiedKey === s.id} onCopy={() => void copyShare(s.url, s.id)} onRevoke={(id) => revoke.mutate(id)} revoking={revoke.isPending} />)}</ul>
           )}
         </section>
       </DialogContent>

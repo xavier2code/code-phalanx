@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MaterialUploader } from "@/components/material-uploader";
+import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
 import { ReasonTip } from "@/components/reason-tip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,6 +13,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { TextSwap } from "@/components/ui/text-swap";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
   AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
@@ -228,7 +230,7 @@ export function Composer({ project, materials, credentials, providers, active, p
             <ReasonTip reason={!prompt.trim() ? "请先输入提示词" : optimizePending ? "优化中" : "由你的默认模型改写提示词，会产生费用"}>
               <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" disabled={!prompt.trim() || optimizePending} onClick={() => void optimizePrompt()}>
                 {optimizePending && <Loader2 className="animate-spin" />}
-                {optimizePending ? "优化中" : "优化提示词"}
+                <TextSwap stateKey={optimizePending ? "pending" : "idle"}>{optimizePending ? "优化中" : "优化提示词"}</TextSwap>
               </Button>
             </ReasonTip>
           )}
@@ -264,7 +266,7 @@ export function Composer({ project, materials, credentials, providers, active, p
             ) : (
               <Button type="submit" size="sm" rolling disabled={pending || credentials.length === 0}>
                 {pending && <Loader2 className="animate-spin" />}
-                {pending ? "提交中" : "开始生成"}
+                <TextSwap stateKey={pending ? "pending" : "idle"}>{pending ? "提交中" : "开始生成"}</TextSwap>
               </Button>
             )}
           </div>
@@ -272,8 +274,7 @@ export function Composer({ project, materials, credentials, providers, active, p
 
         {Boolean(error) && <p role="alert" className="px-3 pb-2 text-xs break-words text-destructive">{errorMessage(error)}</p>}
 
-        {materialsOpen && (
-          <div id="composer-materials" className="border-t border-border/70 px-3 pb-3">
+        <AnimatedDisclosure open={materialsOpen} id="composer-materials" className="border-t border-border/70 px-3 pb-3">
             <p className="pt-3 text-xs text-muted-foreground">未勾选时使用全部已解析材料；支持 .docx / .md / .pdf。</p>
             {materials.length > 0 && (
               <ul className="no-scrollbar max-h-48 space-y-1 overflow-y-auto py-2">
@@ -316,8 +317,7 @@ export function Composer({ project, materials, credentials, providers, active, p
               </ul>
             )}
             <MaterialUploader key={project.id} projectId={project.id} disabled={archived} />
-          </div>
-        )}
+        </AnimatedDisclosure>
       </form>
 
       {/* 提示词优化结果：原文与优化后并排对比，用户决定是否替换；不直接覆盖 */}

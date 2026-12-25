@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AnimatePresence, motion } from "motion/react";
+import { ReducedMotionConfig, scale, spring, transition, useShouldReduceMotion, useTempoTransition } from "@animate-ui/react/utils/motion";
 import { MarchDecor } from "@/components/decor";
 import { useActiveRuns, type ActiveRunItem } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
+import { TextSwap } from "@/components/ui/text-swap";
 import { notifyRunFinished } from "@/lib/notify";
 import { runStatusMeta } from "@/lib/status";
 import type { Run } from "@/lib/types";
@@ -44,6 +47,9 @@ export function ActiveRunsIndicator() {
   const prevRef = useRef(new Map<string, ActiveRunItem>());
   const notifiedRef = useRef(new Set<string>());
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const reduce = useShouldReduceMotion();
+  const pop = useTempoTransition(spring.pop);
+  const dismiss = useTempoTransition(transition.dismiss);
 
   useEffect(() => {
     if (!data) return;
@@ -85,6 +91,7 @@ export function ActiveRunsIndicator() {
   if (runs.length === 0) return null;
 
   return (
+    <ReducedMotionConfig>
     <div className="relative" ref={boxRef}>
       <button
         type="button"
@@ -94,10 +101,19 @@ export function ActiveRunsIndicator() {
         className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
         <MarchDecor />
-        <span>进行中 {runs.length}</span>
+        <TextSwap stateKey={runs.length}>进行中 {runs.length}</TextSwap>
       </button>
+      <AnimatePresence>
       {open && (
-        <div className="popover-enter absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85">
+        <motion.div
+          initial={{ opacity: 0, transform: reduce ? "scale(1)" : `scale(${scale.popover}) translateY(-4px)` }}
+          animate={{ opacity: 1, transform: "scale(1) translateY(0)" }}
+          exit={{ opacity: 0, transform: reduce ? "scale(1)" : `scale(${scale.popover}) translateY(-4px)`, transition: dismiss }}
+          transition={pop}
+          style={{ transformOrigin: "top right" }}
+          inert={!open}
+          className="absolute right-0 z-50 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-border/80 bg-popover/95 p-1.5 shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85"
+        >
           <p className="px-2 py-1.5 text-xs text-muted-foreground">
             任务在后台继续执行，离开页面不会中断
             {data?.concurrency != null && (
@@ -139,8 +155,10 @@ export function ActiveRunsIndicator() {
               );
             })}
           </ul>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
     </div>
+    </ReducedMotionConfig>
   );
 }

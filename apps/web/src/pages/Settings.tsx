@@ -22,6 +22,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PendingLabel } from "@/components/ui/text-swap";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -584,7 +585,7 @@ export default function Settings() {
                   <Button type="button" variant="ghost" onClick={() => setCreateStep("credentials")} disabled={create.isPending}>上一步</Button>
                   <Button type="submit" disabled={create.isPending || !defaultModel.trim()} onClick={() => (submitActionRef.current = "test")} rolling>
                     {create.isPending && <Loader2 className="animate-spin" />}
-                    {create.isPending ? "保存中…" : "保存并测试连接"}
+                    <PendingLabel pending={create.isPending} idle="保存并测试连接" pendingText="保存中…" />
                   </Button>
                   <Button type="submit" variant="outline" disabled={create.isPending || !defaultModel.trim()} onClick={() => (submitActionRef.current = "save")}>仅保存</Button>
                 </>

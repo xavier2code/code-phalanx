@@ -6,6 +6,7 @@ import { ErrorState } from "@/components/empty-state";
 import { SkillRepoImportDialog } from "@/components/skill-repo-import-dialog";
 import { SkillUploader } from "@/components/skill-uploader";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -160,8 +161,7 @@ export function ProjectSkillsDialog({ projectId, canEdit, archived, onView, onCl
                     <Button type="button" variant="outline" size="xs" onClick={() => setSuggestionsOpen(!suggestionsOpen)}>
                       {suggestionsOpen ? "收起建议" : `查看建议（${suggestions.data?.suggestions.filter((s) => s.status === "pending").length ?? 0} 条待处理）`}
                     </Button>
-                    {suggestionsOpen && (
-                      <div className="mt-2 space-y-2">
+                    <AnimatedDisclosure open={suggestionsOpen} id="skill-suggestions-list" className="mt-2 space-y-2">
                         {suggestions.isLoading && <p className="text-xs text-muted-foreground">加载建议…</p>}
                         {suggestions.isError && <p className="text-xs text-destructive">{errorMessage(suggestions.error)}</p>}
                         {suggestions.data && suggestions.data.suggestions.filter((s) => s.status === "pending").length === 0 && (
@@ -182,8 +182,7 @@ export function ProjectSkillsDialog({ projectId, canEdit, archived, onView, onCl
                             </div>
                           </div>
                         ))}
-                      </div>
-                    )}
+                    </AnimatedDisclosure>
                   </div>
                 )}
               </div>

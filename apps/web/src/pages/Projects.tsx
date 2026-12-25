@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/page-header";
 import { SearchInput } from "@/components/search-input";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PendingLabel } from "@/components/ui/text-swap";
 import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
@@ -176,7 +177,7 @@ export default function Projects() {
                   )}
                   <DialogFooter>
                     <Button type="submit" disabled={create.isPending} rolling>
-                      {create.isPending ? "创建中…" : "创建并开始创作"}
+                      <PendingLabel pending={create.isPending} idle="创建并开始创作" pendingText="创建中…" />
                     </Button>
                   </DialogFooter>
                 </form>
@@ -339,7 +340,7 @@ export default function Projects() {
           {filtered.map((p) => (
             <Card
               key={p.id}
-              className="group h-full gap-0 p-5 transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1 hover:shadow-(--shadow-lift)"
+              className="group h-full gap-0 p-5 transition-[translate,box-shadow] duration-300 ease-spring [@media(hover:hover)_and_(pointer:fine)]:hover:-translate-y-1 [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-(--shadow-lift)"
             >
               <div className="flex items-center gap-2.5">
                 <span

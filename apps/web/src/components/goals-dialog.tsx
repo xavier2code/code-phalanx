@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { PendingLabel } from "@/components/ui/text-swap";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -133,7 +134,7 @@ export function GoalsDialog({ projectId, conversationId, onClose }: Props) {
             </div>
             <div className="flex gap-2">
               <Button type="submit" disabled={createGoal.isPending || !title.trim() || !description.trim()}>
-                {createGoal.isPending ? "创建中…" : "创建目标"}
+                <PendingLabel pending={createGoal.isPending} idle="创建目标" pendingText="创建中…" />
               </Button>
               <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>取消</Button>
             </div>

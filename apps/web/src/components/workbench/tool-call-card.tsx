@@ -1,6 +1,7 @@
 import { Check, ChevronDown, CircleAlert, FilePenLine, FilePlus2, FolderSearch, Loader2, BookOpen, Search, TerminalSquare } from "lucide-react";
 import { useId, useState } from "react";
 import { Badge } from "@/components/ui/badge";
+import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
 import { cn } from "@/lib/utils";
 import { DiffView } from "./diff-view";
 
@@ -77,8 +78,7 @@ export function ToolCallCard({ item }: { item: ToolCallItem }) {
         {running ? <Loader2 className="size-3.5 shrink-0 animate-spin text-info" /> : item.isError ? <CircleAlert className="size-3.5 shrink-0 text-destructive" /> : <Check className="size-3.5 shrink-0 text-success" />}
         <ChevronDown className={cn("size-3.5 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} />
       </button>
-      {open && (
-        <div id={contentId} className="space-y-3 border-t border-border/70 p-3 text-xs">
+      <AnimatedDisclosure open={open} id={contentId} className="space-y-3 border-t border-border/70 p-3 text-xs">
           {item.tool === "bash" && command && <pre className="overflow-x-auto rounded-lg bg-muted px-3 py-2 font-mono text-[11px] break-words whitespace-pre-wrap text-foreground"><span className="mr-2 text-muted-foreground">$</span>{command}</pre>}
           {item.turnSeq > 0 && <Badge variant="outline">Turn {item.turnSeq}</Badge>}
           {item.tool === "edit" && (oldText || newText) ? (
@@ -103,8 +103,7 @@ export function ToolCallCard({ item }: { item: ToolCallItem }) {
               <p className="mt-1 text-xs">状态：{item.isError ? "执行失败" : "执行完成"}{item.durationMs !== undefined ? ` · 耗时 ${item.durationMs}ms` : ""}</p>
             </div>
           )}
-        </div>
-      )}
+      </AnimatedDisclosure>
     </article>
   );
 }

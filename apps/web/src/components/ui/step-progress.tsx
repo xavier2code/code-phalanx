@@ -1,4 +1,6 @@
 import { cn } from "@/lib/utils";
+import { motion } from "motion/react";
+import { ReducedMotionConfig, spring, useTempoTransition } from "@animate-ui/react/utils/motion";
 
 export type StepProgressState = "pending" | "active" | "done" | "error";
 
@@ -35,8 +37,10 @@ const STATE_LABEL: Record<StepProgressState, string> = {
 /** 01/02/03 细分步进度条：已完成步骤整段点亮，进行中步骤用滑动光带提示。 */
 export function StepProgress({ steps, current, state, className }: StepProgressProps) {
   const activeIndex = Math.min(Math.max(current, 0), steps.length - 1);
+  const fill = useTempoTransition(spring.number);
 
   return (
+    <ReducedMotionConfig>
     <ol
       aria-label="进度"
       className={cn("grid auto-cols-fr grid-flow-col gap-3", className)}
@@ -60,7 +64,7 @@ export function StepProgress({ steps, current, state, className }: StepProgressP
             <div className="flex items-baseline gap-2">
               <span
                 className={cn(
-                  "text-2xl leading-none font-light tracking-tight tabular-nums transition-colors duration-500",
+                  "text-2xl leading-none font-light tracking-tight tabular-nums transition-colors duration-200",
                   NUMBER_CLASS[stepState],
                 )}
               >
@@ -68,7 +72,7 @@ export function StepProgress({ steps, current, state, className }: StepProgressP
               </span>
               <span
                 className={cn(
-                  "truncate text-xs transition-colors duration-500",
+                  "truncate text-xs transition-colors duration-200",
                   LABEL_CLASS[stepState],
                 )}
               >
@@ -77,9 +81,9 @@ export function StepProgress({ steps, current, state, className }: StepProgressP
               <span className="sr-only">（{STATE_LABEL[stepState]}）</span>
             </div>
             <span className="relative block h-0.5 overflow-hidden rounded-full bg-border">
-              {stepState === "done" && <span className="bar-grow absolute inset-0 bg-primary" />}
+              {stepState === "done" && <motion.span initial={{ transform: "translateX(-100%)" }} animate={{ transform: "translateX(0)" }} transition={fill} style={{ transformOrigin: "left center" }} className="absolute inset-0 bg-primary" />}
               {stepState === "error" && (
-                <span className="bar-grow absolute inset-0 bg-destructive" />
+                <motion.span initial={{ transform: "translateX(-100%)" }} animate={{ transform: "translateX(0)" }} transition={fill} style={{ transformOrigin: "left center" }} className="absolute inset-0 bg-destructive" />
               )}
               {stepState === "active" && (
                 <>
@@ -93,5 +97,6 @@ export function StepProgress({ steps, current, state, className }: StepProgressP
         );
       })}
     </ol>
+    </ReducedMotionConfig>
   );
 }

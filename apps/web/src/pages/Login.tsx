@@ -4,6 +4,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { AuthShell } from "@/components/auth-shell";
 import { Button } from "@/components/ui/button";
+import { PendingLabel } from "@/components/ui/text-swap";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -78,7 +79,7 @@ export default function Login() {
         )}
         <Button type="submit" size="lg" className="w-full" disabled={login.isPending} rolling>
           {login.isPending && <Loader2 className="animate-spin" />}
-          {login.isPending ? "登录中…" : "登录"}
+          <PendingLabel pending={login.isPending} idle="登录" pendingText="登录中…" />
         </Button>
         <p className="text-center text-sm text-muted-foreground">
           有邀请链接？

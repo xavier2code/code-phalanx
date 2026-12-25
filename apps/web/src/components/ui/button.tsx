@@ -1,10 +1,14 @@
 import * as React from 'react'
 import { cva, type VariantProps } from 'class-variance-authority'
+import { Button as AnimateUiButton } from '@animate-ui/react/primitives/buttons/button'
 import { cn } from '@/lib/utils'
-import { Slot } from 'radix-ui'
+
+// Animate UI 的 MotionProps 与 React 原生动画事件类型有少量冲突；运行时 API 相同，
+// 在组件边界收窄一次，调用方仍使用普通 button 属性。
+const MotionButton = AnimateUiButton as unknown as React.ComponentType<React.ComponentProps<'button'> & { asChild?: boolean }>
 
 const buttonVariants = cva(
-  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none active:scale-[0.97] motion-reduce:active:scale-100 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color,transform] outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
@@ -51,11 +55,11 @@ function Button({
     /** 悬停时文案上下滚动换字：仅主操作（普通 button）使用的展示型微交互 */
     rolling?: boolean
   }) {
-  const Comp = asChild ? Slot.Root : 'button'
   const roll = rolling && !asChild
 
   return (
-    <Comp
+    <MotionButton
+      asChild={asChild}
       data-slot="button"
       data-variant={variant}
       data-size={size}
@@ -64,12 +68,12 @@ function Button({
     >
       {roll ? (
         <span className="relative flex items-center justify-center overflow-hidden">
-          <span className="flex items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-editorial motion-safe:group-hover/roll:-translate-y-full">
+          <span className="flex items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-editorial motion-safe:group-hover/roll:-translate-y-full">
             {children}
           </span>
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 flex translate-y-full items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-500 motion-safe:ease-editorial motion-safe:group-hover/roll:translate-y-0"
+            className="pointer-events-none absolute inset-0 flex translate-y-full items-center justify-center gap-2 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-editorial motion-safe:group-hover/roll:translate-y-0"
           >
             {children}
           </span>
@@ -77,7 +81,7 @@ function Button({
       ) : (
         children
       )}
-    </Comp>
+    </MotionButton>
   )
 }
 

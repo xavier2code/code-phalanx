@@ -22,6 +22,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
+import { TextSwap } from "@/components/ui/text-swap";
 import { apiFetch, apiUpload, errorMessage } from "@/lib/api";
 import type { UserProfile, UserProfilePayload } from "@/lib/types";
 
@@ -301,7 +302,7 @@ export function ProfileSettingsPanel() {
             <CardContent>
               <p className="text-xs text-muted-foreground">近一年 Token 消耗</p>
               <p className="mt-1 text-2xl font-semibold break-all tabular-nums">
-                {fmtNum(year.totalTokens)}
+                <TextSwap stateKey={year.totalTokens}>{fmtNum(year.totalTokens)}</TextSwap>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 生成与会话整理合计，估算费用 {fmtUsd(year.costUsd)}
@@ -312,7 +313,7 @@ export function ProfileSettingsPanel() {
             <CardContent>
               <p className="text-xs text-muted-foreground">日峰值</p>
               <p className="mt-1 text-2xl font-semibold break-all tabular-nums">
-                {dailyPeak ? fmtNum(dailyPeak.tokens) : "—"}
+                <TextSwap stateKey={dailyPeak?.tokens ?? 0}>{dailyPeak ? fmtNum(dailyPeak.tokens) : "—"}</TextSwap>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {dailyPeak ? `${dailyPeak.date} 单日最高` : "近一年暂无 Token 消耗"}
@@ -323,8 +324,10 @@ export function ProfileSettingsPanel() {
             <CardContent>
               <p className="text-xs text-muted-foreground">连续活跃</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">
-                {streak.current}
-                <span className="ml-1 text-base font-medium text-muted-foreground">天</span>
+                <TextSwap stateKey={streak.current}>
+                  {streak.current}
+                  <span className="ml-1 text-base font-medium text-muted-foreground">天</span>
+                </TextSwap>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">{streakHint}</p>
             </CardContent>
@@ -333,8 +336,10 @@ export function ProfileSettingsPanel() {
             <CardContent>
               <p className="text-xs text-muted-foreground">累计活跃</p>
               <p className="mt-1 text-2xl font-semibold tabular-nums">
-                {totalActiveDays}
-                <span className="ml-1 text-base font-medium text-muted-foreground">天</span>
+                <TextSwap stateKey={totalActiveDays}>
+                  {totalActiveDays}
+                  <span className="ml-1 text-base font-medium text-muted-foreground">天</span>
+                </TextSwap>
               </p>
               <p className="mt-1 text-xs text-muted-foreground">
                 {streak.lastActiveDate ? `最近活跃 ${streak.lastActiveDate}` : "还没有活跃记录"}

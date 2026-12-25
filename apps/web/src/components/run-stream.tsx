@@ -8,6 +8,8 @@ import {
 import { Brain, ChevronDown, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
+import { TextSwap } from "@/components/ui/text-swap";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StepProgress } from "@/components/ui/step-progress";
@@ -60,7 +62,7 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
         <span>{active ? "思考中…" : `思考过程（${text.length} 字）`}</span>
         <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <div id={contentId} className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
+      <AnimatedDisclosure open={open} id={contentId} className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</AnimatedDisclosure>
     </div>
   );
 }
@@ -329,7 +331,7 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={meta.variant}>{meta.label}</Badge>
           {active && <MarchDecor className="opacity-90" />}
-          {active && stage && <span className="text-xs text-muted-foreground">{stage.label}</span>}
+          {active && stage && <TextSwap stateKey={stage.label} className="text-xs text-muted-foreground">{stage.label}</TextSwap>}
           <span className="ml-auto text-xs text-muted-foreground tabular-nums">{active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}</span>
         </div>
         {active && (conn === "reconnecting" || conn === "polling") && <Alert><AlertDescription>{conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}</AlertDescription></Alert>}

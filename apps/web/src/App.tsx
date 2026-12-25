@@ -1,5 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
+import { motion } from "motion/react";
+import { ReducedMotionConfig, spring, useTempoTransition } from "@animate-ui/react/utils/motion";
 import {
   NavLink,
   Navigate,
@@ -77,11 +79,12 @@ function Layout() {
   const qc = useQueryClient();
   const location = useLocation();
   const user = data?.user;
+  const selection = useTempoTransition(spring.selection);
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+    `relative isolate inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
       isActive
-        ? "bg-accent text-foreground shadow-(--shadow-inset)"
+        ? "text-foreground"
         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
     }`;
 
@@ -102,19 +105,36 @@ function Layout() {
               Code Phalanx
             </span>
           </NavLink>
+          <ReducedMotionConfig>
           <nav className="flex items-center gap-0.5 sm:gap-1">
             <NavLink to="/" end className={linkClass}>
-              项目
+              {({ isActive }) => (
+                <>
+                  {isActive && <motion.span aria-hidden="true" layoutId="top-nav-active" initial={false} transition={selection} className="absolute inset-0 rounded-md bg-accent shadow-(--shadow-inset)" />}
+                  <span className="relative z-10">项目</span>
+                </>
+              )}
             </NavLink>
             <NavLink to="/skills" className={linkClass}>
-              技能
+              {({ isActive }) => (
+                <>
+                  {isActive && <motion.span aria-hidden="true" layoutId="top-nav-active" initial={false} transition={selection} className="absolute inset-0 rounded-md bg-accent shadow-(--shadow-inset)" />}
+                  <span className="relative z-10">技能</span>
+                </>
+              )}
             </NavLink>
             {user?.role === "admin" && (
               <NavLink to="/admin" className={linkClass}>
-                管理
+                {({ isActive }) => (
+                  <>
+                    {isActive && <motion.span aria-hidden="true" layoutId="top-nav-active" initial={false} transition={selection} className="absolute inset-0 rounded-md bg-accent shadow-(--shadow-inset)" />}
+                    <span className="relative z-10">管理</span>
+                  </>
+                )}
               </NavLink>
             )}
           </nav>
+          </ReducedMotionConfig>
           <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <ActiveRunsIndicator />
             <NavLink

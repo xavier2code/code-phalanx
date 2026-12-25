@@ -85,7 +85,7 @@ motion:
   fast: 120ms
   base: 200ms
   slow: 300ms
-  roll: 500ms                                  # 滚动换字
+  roll: 300ms                                  # 滚动换字（主按钮 hover，缩短到交互可读的时间）
   ease: var(--ease-spring)
   ease-editorial: var(--ease-editorial)         # expo-out：滚动换字 / 进度光带
 
@@ -316,13 +316,14 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ## Motion
 
-- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 500ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）；列表错峰、弹层与标签滑块统一用 `--ease-spring`（`ease-spring`）。
+- 交互动效统一用 `@animate-ui/react` + `motion`：Radix 浮层经 `@animate-ui/react/primitives/radix-ui` 替换 import（保持原 props / data-slot），按钮按压用 `spring.press`，菜单用 `transition.menu`（220ms），折叠用 `transition.disclosure`（350ms），选中高亮用 `spring.selection`，文本 / 状态切换用 `transition.swap`（150ms + 2px 轻模糊）；不要自写一套平行动效参数。
+- 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 300ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）；列表错峰、弹层与标签滑块统一用 `--ease-spring`（`ease-spring`）。
 - 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。所有新增入场 / 位移动画只在 `@media (prefers-reduced-motion: no-preference)` 下挂类，base 样式即最终可见态。
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
-- 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
-- 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉、`DropdownMenu` 内容与热力图详情浮层用同一玻璃浮层 + `rounded-xl` + `.popover-enter`；`Tooltip` 用同一玻璃浮层 + `rounded-md`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`（暗色扫光高光用 `--foreground` 低透明度，不能继续用暗色 `--card`，否则会变成越扫越暗）；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
-- 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
+- 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：凹陷轨道 + 选中滑块用同一个 `motion.span layoutId` 在选项间滑动（`ReducedMotionConfig` 下直接落位），选项是 `button aria-pressed`；不要再用多个 `Button` 手工拼 tab，也不要回到手写 ResizeObserver 滑块。
+- 折叠面板统一用 `components/ui/animated-disclosure.tsx` 的 `AnimatedDisclosure`：高度 0 ↔ auto + 淡入 + 2px 轻模糊，退出同样播放；reduced-motion 下不移动高度，退出期间 `inert` 防止焦点落入不可见内容。触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` / `Select` / `DropdownMenu` / `Tooltip` 的 Radix 组件已换成 Animate UI primitives，遮罩保持 `bg-black/50 dark:bg-black/65 backdrop-blur-xs`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）；不要再叠 tw-animate 的 zoom / fade 类，进出场由 primitive 负责。`ActiveRunsIndicator` 的手写下拉用 `AnimatePresence` + `spring.pop` / `transition.dismiss`。各浮层沿用同一玻璃配方，不再使用 `.popover-enter` 叠加 primitive 动效。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`（暗色扫光高光用 `--foreground` 低透明度）；步骤进度的完成 / 失败段在裁剪轨道内用 `spring.number` 滑入，日用量条与资源条用 `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。按钮 pending / 成功 / 失败文案统一用 `TextSwap` / `PendingLabel`（原地淡入淡出 + 轻模糊，不缩放文字）；复制成功用 `useCopyFeedback` 做约 2 秒反馈并保留 toast。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差与前后层次、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
   - `EmptyDecor` 用于 `EmptyState`（默认 `variant="phalanx"`，预览空态传 `decor="preview"`，表格内 `TableEmptyRow` 传 `decor="none"` 保持紧凑，版本与运行列表的「暂无运行 / 暂无版本」、`/skills` 平台技能空态与生成向导左栏的项目模板空态也传 `decor="none"` 或改用紧凑文字空态，避免与右侧预览空态及顶栏品牌标识重复 GIF）：透明底 GIF 放在 `.decor-plate` 浅靛蓝托板上（暗色有单独底色），加 `.decor-float` 轻微浮动。
