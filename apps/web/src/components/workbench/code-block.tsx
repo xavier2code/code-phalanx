@@ -10,7 +10,7 @@ interface CodeBlockProps {
 /** 大文件 / 未识别格式不做 tokenize，保留原始排版并允许横向滚动。 */
 function PlainCode({ code }: { code: string }) {
   return (
-    <pre className="min-h-full w-max min-w-full rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed whitespace-pre">
+    <pre className="min-h-full w-max min-w-full rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed whitespace-pre">
       <code>{code}</code>
     </pre>
   );
@@ -29,7 +29,7 @@ export function CodeBlock({ code, filePath }: CodeBlockProps) {
   const displayCode = code.endsWith("\n") ? code.slice(0, -1) : code;
 
   return (
-    <div className="min-h-full min-w-0 overflow-x-auto rounded-lg bg-muted/40 p-3">
+    <div className="min-h-full min-w-0 overflow-x-auto rounded-lg bg-muted p-3">
       <Highlight code={displayCode} language={language} theme={isDark ? themes.vsDark : themes.vsLight}>
         {({ tokens, getLineProps, getTokenProps }) => (
           <pre className="w-max min-w-full font-mono text-[11px] leading-relaxed whitespace-pre">

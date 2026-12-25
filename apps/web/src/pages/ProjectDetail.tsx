@@ -1,9 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ConversationRun, type ProjectConversation, type ProviderPreset, type RunFile } from "@phalanx/shared";
-import { Activity, Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Square, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { DropdownMenu } from "radix-ui";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
@@ -19,6 +18,7 @@ import { RunStream } from "@/components/run-stream";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
@@ -312,15 +312,14 @@ export default function ProjectDetail() {
   const center = (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden p-3">
       {currentRun && selectedRun ? (
-        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border/70 bg-card" aria-label="运行过程">
+        <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-(--shadow-soft)" aria-label="运行过程">
           <header className="shrink-0 border-b border-border/70 px-4 py-3">
             <div className="flex items-center gap-2">
-              <Activity className="size-4 text-muted-foreground" />
               <h2 className="text-sm font-semibold">运行过程</h2>
-              {canEdit && <Button type="button" variant="ghost" size="xs" onClick={() => applyPrompt(selectedRun.prompt, runDetails?.run.materialIds)}><Pencil />修改需求</Button>}
+              {canEdit && <Button type="button" variant="ghost" size="xs" onClick={() => applyPrompt(selectedRun.prompt, runDetails?.run.materialIds)}>修改需求</Button>}
               {!isTerminalRunStatus(selectedRun.status) && (
-                <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground hover:text-destructive" disabled={cancelRun.isPending} onClick={() => cancelRun.mutate(selectedRun.id)}>
-                  {cancelRun.isPending ? <Loader2 className="animate-spin" /> : <Square />}取消运行
+                <Button type="button" variant="ghost" size="xs" className="ml-auto text-muted-foreground hover:bg-destructive/10 hover:text-destructive" disabled={cancelRun.isPending} onClick={() => cancelRun.mutate(selectedRun.id)}>
+                  {cancelRun.isPending && <Loader2 className="animate-spin" />}取消运行
                 </Button>
               )}
             </div>
@@ -334,9 +333,8 @@ export default function ProjectDetail() {
           </div>
         </section>
       ) : (
-        <section className="grid min-h-0 flex-1 place-items-center rounded-xl border border-dashed border-border/70 bg-card/40 p-6 text-center">
+        <section className="grid min-h-0 flex-1 place-items-center rounded-xl border border-dashed border-border/70 bg-muted/40 p-6 text-center">
           <div>
-            <MessageSquare className="mx-auto mb-3 size-7 text-muted-foreground" />
             <h2 className="text-sm font-semibold">{selectedConversation ? `在“${selectedConversation.name}”中开始新任务` : "新建或选择一个会话"}</h2>
             <p className="mt-1 text-xs text-muted-foreground">每次任务会形成一条运行记录，后续任务仍属于当前会话</p>
           </div>
@@ -400,18 +398,16 @@ export default function ProjectDetail() {
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目技能" onClick={() => setSkillsOpen(true)}><LibraryBig /></Button></TooltipTrigger><TooltipContent>项目技能</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目记忆" onClick={() => setMemoryOpen(true)}><Brain /></Button></TooltipTrigger><TooltipContent>项目记忆</TooltipContent></Tooltip>
             </div>
-            <DropdownMenu.Root>
-              <Tooltip><TooltipTrigger asChild><DropdownMenu.Trigger asChild><Button type="button" variant="outline" size="icon-sm" className="xl:hidden" aria-label="更多操作"><MoreHorizontal /></Button></DropdownMenu.Trigger></TooltipTrigger><TooltipContent>更多操作</TooltipContent></Tooltip>
-              <DropdownMenu.Portal>
-                <DropdownMenu.Content align="end" sideOffset={6} className="z-50 min-w-36 rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-md">
-                  <DropdownMenu.Item disabled={!selectedConversation} className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSessionOpen(true)}>会话</DropdownMenu.Item>
-                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setShareOpen(true)}>分享</DropdownMenu.Item>
-                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setMembersOpen(true)}>成员</DropdownMenu.Item>
-                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenu.Item>
-                  <DropdownMenu.Item className="cursor-pointer rounded-sm px-2 py-1.5 text-sm outline-none focus:bg-accent" onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenu.Item>
-                </DropdownMenu.Content>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Root>
+            <DropdownMenu>
+              <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon-sm" className="xl:hidden" aria-label="更多操作"><MoreHorizontal /></Button></DropdownMenuTrigger></TooltipTrigger><TooltipContent>更多操作</TooltipContent></Tooltip>
+              <DropdownMenuContent>
+                <DropdownMenuItem disabled={!selectedConversation} onSelect={() => setSessionOpen(true)}>会话</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setShareOpen(true)}>分享</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setMembersOpen(true)}>成员</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
             {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="编辑" onClick={() => setEditOpen(true)}><Pencil /></Button></TooltipTrigger><TooltipContent>编辑</TooltipContent></Tooltip>}
             {canManage && (archived ? (
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="恢复项目" disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}><ArchiveRestore /></Button></TooltipTrigger><TooltipContent>恢复项目</TooltipContent></Tooltip>
@@ -420,7 +416,7 @@ export default function ProjectDetail() {
                 <Tooltip><TooltipTrigger asChild><AlertDialogTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="归档项目"><Archive /></Button></AlertDialogTrigger></TooltipTrigger><TooltipContent>归档项目</TooltipContent></Tooltip>
                 <AlertDialogContent>
                   <AlertDialogHeader><AlertDialogTitle>归档项目</AlertDialogTitle><AlertDialogDescription>归档后所有成员都不能上传或生成；当前预览与源码下载仍保留。</AlertDialogDescription></AlertDialogHeader>
-                  <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction onClick={() => setArchived.mutate(true)}>归档</AlertDialogAction></AlertDialogFooter>
+                  <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => setArchived.mutate(true)}>归档</AlertDialogAction></AlertDialogFooter>
                 </AlertDialogContent>
               </AlertDialog>
             ))}

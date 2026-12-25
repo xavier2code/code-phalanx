@@ -44,14 +44,14 @@ const components: Components = {
     </li>
   ),
   blockquote: ({ children }) => (
-    <blockquote className="my-1.5 border-l-2 border-border pl-2.5 text-muted-foreground">
+    <blockquote className="my-1.5 border-l-2 border-border/70 pl-2.5 text-muted-foreground">
       {children}
     </blockquote>
   ),
-  hr: () => <hr className="my-2 border-border" />,
+  hr: () => <hr className="my-2 border-border/70" />,
   strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
   pre: ({ children }) => (
-    <pre className="my-2 overflow-x-auto rounded-md bg-background/70 p-2 font-mono text-[11px] leading-relaxed">
+    <pre className="my-2 overflow-x-auto rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed">
       {children}
     </pre>
   ),
@@ -63,23 +63,23 @@ const components: Components = {
       return <code className="font-mono text-[11px]">{children}</code>;
     }
     return (
-      <code className="rounded bg-background/70 px-1 py-0.5 font-mono text-[11px]">{children}</code>
+      <code className="rounded bg-muted px-1 py-0.5 font-mono text-[11px]">{children}</code>
     );
   },
   table: ({ children }) => (
     <div className="my-2 overflow-x-auto">
-      <table className="w-full border-collapse text-[11px]">{children}</table>
+      <table className="w-full border-collapse text-xs">{children}</table>
     </div>
   ),
   th: ({ children }) => (
-    <th className="border border-border px-1.5 py-1 text-left font-medium">{children}</th>
+    <th className="border border-border/70 px-1.5 py-1 text-left font-medium">{children}</th>
   ),
   td: ({ children }) => (
-    <td className="border border-border px-1.5 py-1 align-top">{children}</td>
+    <td className="border border-border/70 px-1.5 py-1 align-top">{children}</td>
   ),
   img: ({ src, alt }) =>
     typeof src === "string" ? (
-      <img src={src} alt={alt ?? ""} loading="lazy" className="my-1.5 max-w-full rounded-md" />
+      <img src={src} alt={alt ?? ""} loading="lazy" className="my-1.5 max-w-full rounded-lg" />
     ) : null,
 };
 

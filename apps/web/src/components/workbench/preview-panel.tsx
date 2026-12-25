@@ -1,5 +1,5 @@
 import type { RunFile } from "@phalanx/shared";
-import { Download, ExternalLink, FileCode2, FolderTree, GitBranch, Loader2, PackageCheck, X } from "lucide-react";
+import { Loader2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { SegmentedTabs } from "@/components/ui/segmented-tabs";
@@ -34,7 +34,6 @@ export function PreviewPanel({ project, selectedFile, files, canDerive, derivePe
     <section className="flex h-full min-h-0 flex-col" aria-label="项目预览与文件">
       <header className="shrink-0 space-y-2 border-b border-border/70 px-3 py-3">
         <div className="flex items-center gap-2">
-          {selectedFile ? <FileCode2 className="size-4 text-muted-foreground" /> : view === "files" ? <FolderTree className="size-4 text-muted-foreground" /> : <PackageCheck className="size-4 text-muted-foreground" />}
           <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">
             {selectedFile ? selectedFile.path : view === "files" ? "项目文件" : "项目预览"}
           </h2>
@@ -63,9 +62,9 @@ export function PreviewPanel({ project, selectedFile, files, canDerive, derivePe
         )
       ) : hasPreview ? (
         <>
-          <div className="flex shrink-0 flex-wrap gap-1 border-b border-border/60 p-2">
-            <Button asChild type="button" variant="outline" size="xs"><a href={previewUrl} target="_blank" rel="noreferrer"><ExternalLink />新窗口</a></Button>
-            <Button asChild type="button" variant="ghost" size="xs"><a href={`/api/projects/${project.id}/source.zip`}><Download />源码</a></Button>
+          <div className="flex shrink-0 flex-wrap gap-1 border-b border-border/70 p-2">
+            <Button asChild type="button" variant="outline" size="xs"><a href={previewUrl} target="_blank" rel="noreferrer">新窗口</a></Button>
+            <Button asChild type="button" variant="ghost" size="xs"><a href={`/api/projects/${project.id}/source.zip`}>源码</a></Button>
             <Button
               type="button"
               variant="ghost"
@@ -74,10 +73,10 @@ export function PreviewPanel({ project, selectedFile, files, canDerive, derivePe
               title={canDerive ? "从当前选中的运行记录派生新会话" : "请先选择一条有上下文终点的运行记录"}
               onClick={onDerive}
             >
-              {derivePending ? <Loader2 className="animate-spin" /> : <GitBranch />}分支创作
+              {derivePending && <Loader2 className="animate-spin" />}分支创作
             </Button>
           </div>
-          <div className="min-h-0 flex-1 bg-muted/30 p-2">
+          <div className="min-h-0 flex-1 bg-muted/60 p-2">
             <iframe
               key={project.currentPreviewRunId}
               title={`${project.name} 当前预览`}
@@ -86,7 +85,7 @@ export function PreviewPanel({ project, selectedFile, files, canDerive, derivePe
               className="h-full w-full rounded-lg border border-border/70 bg-white"
             />
           </div>
-          <footer className="shrink-0 border-t border-border/60 px-3 py-2 text-[10px] text-muted-foreground">
+          <footer className="shrink-0 border-t border-border/70 px-3 py-2 text-xs text-muted-foreground">
             当前预览 · {files.filter((file) => file.category === "build").length} 个构建文件
           </footer>
         </>

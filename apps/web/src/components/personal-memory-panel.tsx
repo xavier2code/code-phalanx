@@ -133,10 +133,10 @@ export function PersonalMemoryPanel() {
           {memories.length > 0 && (
             <ul className="space-y-2">
               {memories.map((memory) => (
-                <li key={memory.id} className="space-y-1.5 rounded-lg border border-border/70 bg-muted/20 p-3">
+                <li key={memory.id} className="space-y-1.5 rounded-lg bg-muted/60 p-3">
                   <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={memory.scope === "shared" ? "warning" : "secondary"}>{SCOPE_LABEL[memory.scope]}</Badge>
-                    <span className="ml-auto text-[11px] text-muted-foreground">更新于 {new Date(memory.updatedAt).toLocaleDateString("zh-CN")}</span>
+                    <span className="ml-auto text-xs text-muted-foreground">更新于 {new Date(memory.updatedAt).toLocaleDateString("zh-CN")}</span>
                   </div>
                   <p className="whitespace-pre-wrap break-words text-sm">{memory.content}</p>
                   <div className="flex gap-1">
@@ -173,7 +173,7 @@ export function PersonalMemoryPanel() {
 
           {draft && (
             <form
-              className="space-y-3 rounded-lg border border-border/70 p-3"
+              className="space-y-3 rounded-lg bg-muted/60 p-3"
               onSubmit={(e) => {
                 e.preventDefault();
                 if (draft.content.trim()) submit(draft);
@@ -200,7 +200,7 @@ export function PersonalMemoryPanel() {
                     </SelectContent>
                   </Select>
                 </div>
-                <span className="text-[11px] text-muted-foreground">
+                <span className="text-xs text-muted-foreground">
                   {draft.scope === "shared" ? "会用于你参与的所有项目，团队成员可能在运行记录中看到" : "只在你作为所有者的项目中使用"}
                 </span>
               </div>

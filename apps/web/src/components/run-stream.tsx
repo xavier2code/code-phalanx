@@ -4,7 +4,7 @@ import {
   isTerminalRunStatus,
   type CompactionPayload,
 } from "@phalanx/shared";
-import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
+import { Brain, ChevronDown, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +46,7 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
   const [open, setOpen] = useState(false);
   const contentId = useId();
   return (
-    <div className="rounded-lg border border-border/60 bg-muted/40">
+    <div className="rounded-lg border border-border/70 bg-muted/60">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
@@ -58,7 +58,7 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
         <span>{active ? "思考中…" : `思考过程（${text.length} 字）`}</span>
         <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      {open && <div id={contentId} className="border-t border-border/60 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
+      {open && <div id={contentId} className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</div>}
     </div>
   );
 }
@@ -337,21 +337,21 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
                 content = (
                   <div className="space-y-2">
                     {thinking.map((block) => <ThinkingBlock key={`${block.kind}:${block.index}`} text={block.text} active={active && thinkingActive && index === visibleEntries.length - 1} />)}
-                    {!isFinal && text.map((block) => <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/50 p-3 text-xs"><Markdown>{block.text}</Markdown></div>)}
+                    {!isFinal && text.map((block) => <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/60 p-3 text-xs"><Markdown>{block.text}</Markdown></div>)}
                   </div>
                 );
               }
             }
             return (
               <Fragment key={entry.key}>
-                {showTurn && <div className="flex items-center gap-2 pt-2 text-[10px] font-medium text-muted-foreground"><span className="h-px flex-1 bg-border" />Turn {entry.turnSeq}<span className="h-px flex-1 bg-border" /></div>}
+                {showTurn && <div className="flex items-center gap-2 pt-2 text-xs font-medium text-muted-foreground"><span className="h-px flex-1 bg-border/70" />Turn {entry.turnSeq}<span className="h-px flex-1 bg-border/70" /></div>}
                 {content}
               </Fragment>
             );
           })}
           {finalResponse && (
-            <section className="rounded-lg border border-success/30 bg-success/5 p-3" aria-label="最终回复">
-              <p className="mb-2 text-xs font-semibold text-success">最终回复</p>
+            <section className="rounded-lg bg-success/10 p-3" aria-label="最终回复">
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground"><CircleCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />最终回复</p>
               <div className="text-xs"><Markdown>{finalResponse}</Markdown></div>
             </section>
           )}
@@ -361,7 +361,7 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
       </div>
       {!stick && (
         <div className="pointer-events-none sticky bottom-2 z-10 flex justify-end">
-          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow" onClick={scrollToBottom}><ArrowDown />回到底部</Button>
+          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow-(--shadow-soft-sm)" onClick={scrollToBottom}>回到底部</Button>
         </div>
       )}
     </div>

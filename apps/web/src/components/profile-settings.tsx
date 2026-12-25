@@ -230,7 +230,7 @@ export function ProfileSettingsPanel() {
                   </AlertDialog>
                 )}
               </div>
-              <p className="text-center text-[11px] leading-tight text-muted-foreground">
+              <p className="text-center text-xs leading-tight text-muted-foreground">
                 PNG / JPEG / WebP
                 <br />
                 不超过 1MB

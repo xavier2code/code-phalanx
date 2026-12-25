@@ -384,7 +384,7 @@ export default function Projects() {
                 )}
                 <span>更新于 {formatRelativeTime(p.updatedAt)}</span>
               </div>
-              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/60 pt-3">
+              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-border/70 pt-3">
                 <Button asChild size="xs" rolling>
                   <Link to={`/projects/${p.id}`}>
                     {p.role === "viewer" ? "查看项目" : "继续创作"}

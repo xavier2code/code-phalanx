@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { LogOut } from "lucide-react";
 import { useEffect } from "react";
 import {
   NavLink,
@@ -83,7 +82,7 @@ function Layout() {
   const user = data?.user;
 
   const linkClass = ({ isActive }: { isActive: boolean }) =>
-    `inline-flex items-center whitespace-nowrap rounded-full px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
+    `inline-flex items-center whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors duration-200 focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 ${
       isActive
         ? "bg-accent text-foreground shadow-(--shadow-inset)"
         : "text-muted-foreground hover:bg-accent/60 hover:text-foreground"
@@ -101,14 +100,14 @@ function Layout() {
 
   return (
     <div className="app-shell flex min-h-svh flex-col text-foreground">
-      <header className="sticky top-0 z-40 border-b border-border/60 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
+      <header className="sticky top-0 z-40 border-b border-border/70 bg-background/70 backdrop-blur-xl backdrop-saturate-150">
         <div className="mx-auto flex h-16 w-full max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-6 lg:px-8">
           <NavLink
             to="/"
             className="flex shrink-0 items-center gap-2.5 rounded-md focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
           >
             <BrandBadge />
-            <span className="hidden text-[15px] font-semibold tracking-tight sm:inline">
+            <span className="hidden text-base font-semibold tracking-tight sm:inline">
               Code Phalanx
             </span>
           </NavLink>
@@ -130,14 +129,14 @@ function Layout() {
             <NavLink
               to="/account"
               title="个人中心"
-              className="flex min-w-0 items-center gap-2 rounded-full px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
               <span className="hidden min-w-0 text-right sm:block">
                 <span className="block truncate text-xs leading-tight font-medium">
                   {user?.name}
                 </span>
-                <span className="block truncate text-[11px] leading-tight text-muted-foreground">
+                <span className="block truncate text-xs leading-tight text-muted-foreground">
                   {user?.email}
                 </span>
               </span>
@@ -147,11 +146,9 @@ function Layout() {
               variant="ghost"
               size="sm"
               onClick={handleSignOut}
-              aria-label="退出登录"
               className="text-muted-foreground hover:text-foreground"
             >
-              <LogOut />
-              <span className="hidden sm:inline">退出</span>
+              退出
             </Button>
           </div>
         </div>

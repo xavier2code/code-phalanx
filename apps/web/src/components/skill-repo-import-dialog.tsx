@@ -97,7 +97,7 @@ export function SkillRepoImportDialog({ scope, projectId, onClose }: SkillRepoIm
         </form>
 
         {running && (
-          <div className="space-y-2 rounded-lg border border-border/70 p-3">
+          <div className="space-y-2 rounded-lg bg-muted/60 p-3">
             <p className="text-sm">{installId ? "正在下载、校验并安装技能…" : "正在读取仓库与技能列表…"}</p>
             <Skeleton className="h-3 w-3/4" /><Skeleton className="h-3 w-1/2" />
           </div>
@@ -110,7 +110,7 @@ export function SkillRepoImportDialog({ scope, projectId, onClose }: SkillRepoIm
             <ul className="max-h-72 space-y-2 overflow-y-auto">
               {candidates.map((skill: SkillImportCandidate) => (
                 <li key={`${skill.path}:${skill.name}`}>
-                  <button type="button" onClick={() => setSelected(skill.name)} className={`w-full rounded-lg border p-3 text-left transition-colors ${selected === skill.name ? "border-primary bg-primary/5" : "border-border/70 hover:bg-accent"}`}>
+                  <button type="button" onClick={() => setSelected(skill.name)} className={`w-full rounded-lg border p-3 text-left transition-colors focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none ${selected === skill.name ? "border-primary/60 bg-primary/10" : "border-border/70 hover:bg-accent"}`}>
                     <span className="block font-mono text-sm font-medium">{skill.name}</span>
                     <span className="mt-1 block text-xs text-muted-foreground">{skill.description}</span>
                     <span className="mt-1 block font-mono text-[11px] text-muted-foreground/70">{skill.path}</span>

@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 
 const SIZES = {
-  xs: "size-7 text-[11px]",
+  xs: "size-7 text-xs",
   sm: "size-8 text-xs",
   md: "size-10 text-sm",
   lg: "size-16 text-xl",

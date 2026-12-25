@@ -31,8 +31,10 @@
   --accent-foreground: oklch(0.41 0.13 265);
   --destructive: oklch(0.577 0.245 27.325);
   --destructive-foreground: oklch(0.985 0 0);
-  --border: oklch(0.93 0.008 275);
-  --input: oklch(0.93 0.008 275);
+  /* 浅色分隔线压到 L .90：白卡片与浅灰底上 /70 线仍可辨；不要调回接近背景的 .93，
+     也不要依赖 bg-muted/20–/40 的低浓度填充（嵌套块至少 /60） */
+  --border: oklch(0.9 0.01 275);
+  --input: oklch(0.9 0.01 275);
   --ring: oklch(0.52 0.19 262);
   /* 图表五色板：蓝 / 青 / 琥珀 / 翡翠 / 玫红 */
   --chart-1: oklch(0.55 0.19 262);

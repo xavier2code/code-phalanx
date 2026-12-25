@@ -86,12 +86,12 @@ export function EgressAllowlistCard() {
               {save.isPending ? "保存中…" : "保存白名单设置"}
             </Button>
 
-            <section className="space-y-2 rounded-lg border border-border/70 p-3 text-xs">
+            <section className="space-y-2 rounded-lg bg-muted/60 p-3 text-xs">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
                 <span>当前状态：{data.syncedAt === null ? "等待应用" : data.enabled ? `已生效，${data.ipCount} 个 IP` : "未启用"}</span>
                 {data.syncedAt && <span>最近同步 {new Date(data.syncedAt).toLocaleTimeString("zh-CN")}</span>}
               </div>
-              {data.lastError && <p className="break-words text-warning">部分域名解析失败，已保留上一次的规则：{data.lastError}</p>}
+              {data.lastError && <p className="break-words text-warning-strong">部分域名解析失败，已保留上一次的规则：{data.lastError}</p>}
               {data.enabled && (
                 <details>
                   <summary className="cursor-pointer text-muted-foreground">查看当前生效的 {data.effectiveHosts.length} 个域名</summary>

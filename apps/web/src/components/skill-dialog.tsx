@@ -152,13 +152,13 @@ function SkillEditor({ projectId, endpoint, listQueryKey, platform, skill, edita
         readOnly={!editable}
         spellCheck={false}
         rows={18}
-        className="max-h-[55vh] min-h-72 resize-y overflow-y-auto bg-muted/30 font-mono text-xs leading-relaxed"
+        className="max-h-[55vh] min-h-72 resize-y overflow-y-auto bg-muted/60 font-mono text-xs leading-relaxed"
       />
       <p className="text-xs leading-relaxed text-muted-foreground">
         开头必须是 --- 包起来的 frontmatter（含 name 与 description），后面是技能正文；name 只能包含小写字母、数字和连字符。
       </p>
       {skill.files.length > 0 && (
-        <div className="rounded-lg border border-border/70">
+        <div className="rounded-lg bg-muted/60">
           <p className="border-b border-border/70 px-3 py-2 text-xs text-muted-foreground">
             附带文件（{skill.files.length} 个，随技能目录提供给模型；当前仅支持上传与查看清单）
           </p>

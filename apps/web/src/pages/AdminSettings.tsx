@@ -87,12 +87,12 @@ export default function AdminSettings() {
         <Card>
           <CardHeader><CardTitle className="text-base">生成限制</CardTitle><CardDescription>两项默认都不启用。修改后不需要重启，但已经开始的任务继续使用启动时的规则；费用与轮次安全闸不受此设置影响。</CardDescription></CardHeader>
           <CardContent className="space-y-5">
-            <section className="space-y-3 rounded-lg border border-border/70 p-3">
+            <section className="space-y-3 rounded-lg bg-muted/60 p-3">
               <div className="flex items-center gap-2"><Checkbox id="timeout-enabled" checked={timeoutOn} onCheckedChange={(v) => setTimeoutEnabled(v === true)} /><Label htmlFor="timeout-enabled" className="font-medium">启用生成超时</Label><span className="ml-auto text-xs text-muted-foreground">{timeoutOn ? "已启用" : "不限制"}</span></div>
               <div className="space-y-1.5"><Label htmlFor="timeout-seconds">最长运行时间（秒）</Label><Input id="timeout-seconds" type="number" min={60} max={86400} step={60} disabled={!timeoutOn} value={timeoutDraft || String(settings.runTimeoutSec)} onChange={(e) => setTimeoutDraft(e.target.value)} className="w-40" /></div>
               <p className="text-xs text-muted-foreground">关闭时 Agent 可以持续运行，不会因 15 分钟默认计时器被中止。</p>
             </section>
-            <section className="space-y-3 rounded-lg border border-border/70 p-3">
+            <section className="space-y-3 rounded-lg bg-muted/60 p-3">
               <div className="flex items-center gap-2"><Checkbox id="tokens-enabled" checked={tokensOn} onCheckedChange={(v) => setTokensEnabled(v === true)} /><Label htmlFor="tokens-enabled" className="font-medium">启用 Token 上限</Label><span className="ml-auto text-xs text-muted-foreground">{tokensOn ? "已启用" : "不限制"}</span></div>
               <div className="space-y-1.5"><Label htmlFor="max-tokens">单次任务总 Token（输入 + 输出 + 缓存）</Label><Input id="max-tokens" type="number" min={1000} max={1000000000} step={1000} disabled={!tokensOn} value={tokensDraft || String(settings.runMaxTokens)} onChange={(e) => setTokensDraft(e.target.value)} className="w-48" /></div>
               <p className="text-xs text-muted-foreground">关闭时不因 Token 消耗中止任务；仍建议关注模型额度与费用。</p>

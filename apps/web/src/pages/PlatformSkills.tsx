@@ -88,7 +88,7 @@ export default function PlatformSkills() {
                   <Button type="button" variant="outline" size="sm" onClick={() => setSelected(skill.id)}>{isAdmin ? "查看 / 编辑" : "查看"}</Button>
                   {isAdmin && (
                     <AlertDialog>
-                      <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="text-destructive hover:bg-destructive/10 hover:text-destructive">删除</Button></AlertDialogTrigger>
+                      <AlertDialogTrigger asChild><Button type="button" variant="ghost" size="sm" className="text-muted-foreground hover:bg-destructive/10 hover:text-destructive">删除</Button></AlertDialogTrigger>
                       <AlertDialogContent><AlertDialogHeader><AlertDialogTitle>删除平台技能</AlertDialogTitle><AlertDialogDescription>删除「{skill.name}」后，所有项目从下一次生成开始都不会再加载它，附带文件也会一并删除。项目自己的同名技能将恢复生效。</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => remove.mutate(skill.id)}>删除平台技能</AlertDialogAction></AlertDialogFooter></AlertDialogContent>
                     </AlertDialog>
                   )}

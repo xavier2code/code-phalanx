@@ -172,7 +172,7 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
                       )}
                     >
                       <span className="block text-xs font-medium">{t.name}</span>
-                      <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">{t.description}</span>
+                      <span className="mt-0.5 block text-xs leading-snug text-muted-foreground">{t.description}</span>
                     </button>
                   );
                 })}
@@ -189,7 +189,7 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
               {templates.data && custom.length === 0 && (
                 <div className="rounded-lg border border-dashed border-border/70 px-3 py-4 text-center">
                   <p className="text-xs text-muted-foreground">还没有项目模板</p>
-                  <p className="mt-1 text-[11px] leading-snug text-muted-foreground">把常用提示词保存成模板，团队可以复用</p>
+                  <p className="mt-1 text-xs leading-snug text-muted-foreground">把常用提示词保存成模板，团队可以复用</p>
                 </div>
               )}
               {custom.length > 0 && (
@@ -208,7 +208,7 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
                           )}
                         >
                           <span className="block truncate text-xs font-medium">{t.name}</span>
-                          <span className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-[11px] leading-snug text-muted-foreground">{t.prompt}</span>
+                          <span className="mt-0.5 line-clamp-2 whitespace-pre-wrap break-words text-xs leading-snug text-muted-foreground">{t.prompt}</span>
                         </button>
                       </li>
                     );
@@ -262,7 +262,7 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
                     </div>
                   </div>
                 </div>
-                <div className="shrink-0 space-y-1.5 rounded-lg border border-border/70 bg-muted/30 p-3">
+                <div className="shrink-0 space-y-1.5 rounded-lg bg-muted/60 p-3">
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-xs font-medium">实时预览</span>
                     <span className="text-xs text-muted-foreground">由当前表单实时生成</span>
@@ -312,7 +312,7 @@ export function PromptLibraryDialog({ projectId, currentPrompt, canEdit, archive
                   readOnly
                   value={activeTemplate.prompt}
                   aria-label="模板提示词"
-                  className="no-scrollbar h-56 min-h-0 resize-none overflow-y-auto bg-muted/30 text-xs leading-relaxed field-sizing-fixed sm:h-auto sm:flex-1"
+                  className="no-scrollbar h-56 min-h-0 resize-none overflow-y-auto bg-muted/60 text-xs leading-relaxed field-sizing-fixed sm:h-auto sm:flex-1"
                 />
               </>
             )}

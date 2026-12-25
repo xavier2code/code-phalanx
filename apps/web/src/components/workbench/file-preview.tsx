@@ -3,6 +3,7 @@ import { Download, FileQuestion, Loader2 } from "lucide-react";
 import { useEffect, useState, lazy, Suspense } from "react";
 import { Markdown } from "@/components/markdown";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { DiffView } from "./diff-view";
 
 const CodeBlock = lazy(() => import("./code-block").then((module) => ({ default: module.CodeBlock })));
@@ -74,15 +75,20 @@ export function FilePreview({ file }: { file: RunFile }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/60 px-3 py-2">
+      <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-border/70 px-3 py-2">
         {file.available && <Button type="button" size="xs" variant={mode !== "diff" && revision === "after" ? "secondary" : "ghost"} onClick={() => { setMode("preview"); setRevision("after"); }}>当前</Button>}
         {canDiff && <Button type="button" size="xs" variant={mode === "diff" ? "secondary" : "ghost"} onClick={() => setMode("diff")}>对比</Button>}
         {file.beforeAvailable && <Button type="button" size="xs" variant={mode !== "diff" && revision === "before" ? "secondary" : "ghost"} onClick={() => { setMode("preview"); setRevision("before"); }}>修改前</Button>}
         {file.previewKind === "markdown" && mode !== "diff" && (
           <Button type="button" size="xs" variant="ghost" onClick={() => setMode((value) => value === "source" ? "preview" : "source")}>{mode === "source" ? "渲染" : "源码"}</Button>
         )}
-        <span className="ml-auto text-[10px] text-muted-foreground">{(file.sizeBytes / 1024).toFixed(1)} KB</span>
-        <Button asChild type="button" size="icon-xs" variant="ghost" aria-label="下载文件"><a href={fileUrl(file, downloadRevision, true)}><Download /></a></Button>
+        <span className="ml-auto text-xs text-muted-foreground">{(file.sizeBytes / 1024).toFixed(1)} KB</span>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button asChild type="button" size="icon-xs" variant="ghost" aria-label="下载文件"><a href={fileUrl(file, downloadRevision, true)}><Download /></a></Button>
+          </TooltipTrigger>
+          <TooltipContent>下载文件</TooltipContent>
+        </Tooltip>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-3">
         {loading ? (
@@ -111,7 +117,7 @@ export function FilePreview({ file }: { file: RunFile }) {
               </Suspense>
             ) : <div className="text-xs"><Markdown>{text}</Markdown></div>
           ) : (
-            <Suspense fallback={<pre className="min-h-full whitespace-pre-wrap break-words rounded-lg bg-muted/40 p-3 font-mono text-[11px] leading-relaxed"><code>{prettyJson}</code></pre>}>
+            <Suspense fallback={<pre className="min-h-full whitespace-pre-wrap break-words rounded-lg bg-muted p-3 font-mono text-[11px] leading-relaxed"><code>{prettyJson}</code></pre>}>
               <CodeBlock code={prettyJson} filePath={file.path} />
             </Suspense>
           )

@@ -83,7 +83,7 @@ function VisitDetails({ projectId, shareId }: { projectId: string; shareId: stri
   if (rows.length === 0) return <p className="text-xs text-muted-foreground">还没有访问记录</p>;
   const max = Math.max(...rows.map((r) => r.visits), 1);
   return (
-    <div className="space-y-1.5 rounded-lg bg-muted/40 p-3" aria-label="近 30 天访问统计">
+    <div className="space-y-1.5 rounded-lg bg-muted/60 p-3" aria-label="近 30 天访问统计">
       {rows.map((r) => (
         <div key={r.day} className="flex items-center gap-2 text-xs">
           <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{r.day.slice(5)}</span>
@@ -110,7 +110,7 @@ function ShareRow({ share, projectId, canEdit, onRevoke, revoking }: ShareRowPro
   const [qrOpen, setQrOpen] = useState(false);
   const active = share.status === "active";
   return (
-    <li className="space-y-2 rounded-lg border border-border/70 p-3">
+    <li className="space-y-2 rounded-lg bg-muted/60 p-3">
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">项目预览</span>
         <Badge variant={active ? "success" : share.status === "expired" ? "warning" : "secondary"}>
@@ -218,7 +218,7 @@ export function ShareDialog({ projectId, hasPreview, canEdit, archived, onClose 
         </DialogHeader>
 
         {canEdit && !archived && hasPreview && (
-          <form onSubmit={submit} className="space-y-3 rounded-lg border border-border/70 p-3">
+          <form onSubmit={submit} className="space-y-3 rounded-lg bg-muted/60 p-3">
             <div className="space-y-1.5">
               <Label>分享当前项目预览 · 有效期</Label>
               <Select value={expiresInDays} onValueChange={setExpiresInDays}>
