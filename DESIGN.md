@@ -232,12 +232,13 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 | `--background` | 页面底（暗色为深靛蓝暗场，明度低于 `--card`；浅色为 L .955 的浅灰，比白卡片低一档，让卡片的左上高光可见——不要再调回接近纯白，否则浅色浮雕失效） |
 | `--card` | 卡片底（浮雕主体，比背景抬升一档） |
 | `--popover` | 浮层底：下拉、Dialog、AlertDialog、Tooltip、toast（暗色下再抬升一档，可叠玻璃） |
-| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；浅色 L .93 比页面底与白卡片都深，暗色下比卡片更沉） |
-| `--secondary` | 中性填充底（secondary 按钮 / 弱标签；浅色 L .935 与 `--muted` 同亮度、略偏靛蓝，暗色下比卡片略亮） |
+| `--muted` | 弱化区块底（代码块、进度条轨道、嵌套块；浅色 L .93 比页面底与白卡片都深，暗色 L .25 比卡片 L .195 略亮、作为嵌套底与轨道抬升一档） |
+| `--secondary` | 中性填充底（secondary 按钮 / 弱标签；浅色 L .935 与 `--muted` 同亮度、略偏靛蓝，暗色 L .26 与 `--muted` 同一抬升层并略偏靛蓝） |
 
 暗色面层级固定为 `background < card < popover`，全部带同一靛蓝色相；不要在页面里写死深浅色值。浮层玻璃统一用 `bg-popover/95`（暗色 `dark:bg-popover/85`）+ `backdrop-blur-xl`。
 
 - 浅色 `--muted` 为 L .93、`--secondary` 为 L .935：两者都比页面底（L .955）与白卡片深，`bg-muted/60` 嵌套块、页面底 / 工作台托盘上的凹槽与 secondary Badge / 按钮都能读出来（旧 `--muted` .965 比页面底还亮、旧 `--secondary` .96 与页面底几乎相同，都会在页面底上消失），不要调回接近白的浅灰。浅色 `--border` 为 L .90（比历史值 .93 更深一档）：白卡片上 `/70` 分隔线仍可辨认；`--input` 保留 L .93，比 `--border` 轻一档，输入框边框不应成为屏幕上最重的线。也不要在白底上依赖 `--muted` 的 `/20–/40` 低浓度填充（会看不见）；嵌套块、输入底等浅色填充至少 `bg-muted/60`，代码块 / pre 一律实色 `bg-muted`。
+- 暗色沿用同一套「抬升」层级（`--background` .145 < `--card` .195 < `--popover` .225 < `--muted` .25 < `--secondary` .26 < `--accent` .285），嵌套块与 secondary 在卡片 / 页面底上都比底色亮，不要压暗。暗色分隔线 `--border` 为 10% 白、`--input` 为 8% 白，**输入框仍比 `--border` 轻一档**（旧值 15% 比卡片 / 面板分隔线还重，会变成屏幕上最重的线）；输入 / Select / Checkbox 的暗色填充统一 `bg-input/60`（约 4.8% 白，hover `bg-input/90` 约 7.2%），outline 按钮边框用 `dark:border-border/70`，不要把 `--input` 调回高于 `--border`。
 
 ### Text
 
@@ -256,7 +257,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 | 弱化 / 取消 / 归档 | `outline` | canceled、已归档、只读角色 |
 | 当前 / 默认标记 | `default` | 当前版本、默认 Key、所有者角色 |
 
-规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。普通背景上的警告文字 / 图标用 `text-warning-strong`（`--warning` 只作 warning Badge 底色）；成功 / 信息 / 破坏性 Badge 的底色在浅色下已压深到白字满足 AA，暗色下用亮底深字。
+规则：**同一状态全站同 variant**。新状态先改 `lib/status.ts` 与本表，再写页面。普通背景上的警告文字 / 图标用 `text-warning-strong`（`--warning` 只作 warning Badge 底色）；成功 / 警告 / 信息 / 破坏性 Badge 与对应按钮统一用 `*-foreground` 配对：浅色为深底白字（白字满足 AA），暗色为亮底深字（`--destructive-foreground` 在 `.dark` 也是深红；不要再给暗色 destructive 叠 `/60` 透明度配白字，否则与其它语义色不一致，`hover:bg-destructive/90` 也会被 `dark:bg-destructive/60` 覆盖而失效）。
 
 ### 状态语义权威表（`apps/web/src/lib/status.ts`）
 
@@ -317,7 +318,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
 - 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：`bg-muted p-1` 胶囊容器 + 选中背景 `span` 按 `offsetLeft/Top/Width/Height` 平滑滑动（`ResizeObserver` 跟踪换行与字号变化）；选项是 `button aria-pressed`，不要再用多个 `Button` 手工拼 tab。
 - 折叠面板统一用 `.collapse-grid`（`grid-template-rows: 0fr → 1fr` + 透明度，340ms spring）：外层 `data-open`，内层 `.min-h-0.overflow-hidden` 在收起时加 `inert`；触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉、`DropdownMenu` 内容与热力图详情浮层用同一玻璃浮层 + `rounded-xl` + `.popover-enter`；`Tooltip` 用同一玻璃浮层 + `rounded-md`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` 遮罩 `bg-black/50 dark:bg-black/65 backdrop-blur-xs duration-300 ease-spring`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）`duration-300 ease-spring`；`Select` 内容用同一玻璃浮层 + `rounded-xl duration-200 ease-spring`；`ActiveRunsIndicator` 下拉、`DropdownMenu` 内容与热力图详情浮层用同一玻璃浮层 + `rounded-xl` + `.popover-enter`；`Tooltip` 用同一玻璃浮层 + `rounded-md`。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`（暗色扫光高光用 `--foreground` 低透明度，不能继续用暗色 `--card`，否则会变成越扫越暗）；步骤进度、日用量条与资源条用 `.bar-grow` / `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差与前后层次、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` 使用：
@@ -362,17 +363,17 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ### Inputs & Forms
 
-- 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。两者聚焦公式统一为 `border-ring + ring-[3px] ring-ring/40`，无外发光（历史外发光已移除，无对应 token）；不要只保留单一 `ring/50` 而与 `Input` 分叉。
+- 文本 `Input`，多行 `Textarea`，标签用 `Label htmlFor` + `id`；搜索性 / 快捷输入无可见标签时用 `aria-label`。`Input`、`Textarea` 与 `Select` 触发器聚焦公式统一为 `border-ring + ring-[3px] ring-ring/40`，无外发光（历史外发光已移除，无对应 token）；不要只保留单一 `ring/50` 而与 `Input` 分叉。
 - 列表页搜索统一用 `SearchInput`（`/` 聚焦、`Esc` 清空并失焦）；搜索词与筛选状态用 `hooks/use-url-state.ts` 的 `useUrlState` 写进 URL（`replace: true`），刷新 / 前进后退可还原。工作台会话列表的搜索也复用 `SearchInput`（紧凑宽 `className="w-full"`），不要手写带前缀图标的 `Input`。
 - 文件源码预览用 `CodeBlock` + `prism-react-renderer`：按后缀映射 Prism 内置语言（TS / TSX / JS / JSON / CSS / HTML / Markdown / Python / SQL / YAML 等），显示行号、保留缩进与空行、长行横向滚动；暗色 / 浅色跟随 next-themes。组件经 React.lazy 独立 chunk 加载；超过 200k 字符 / 5000 行或未识别格式回退普通等宽 pre。只读高亮不使用 HTML 注入，不改变下载、复制和 Diff 的原文。代码 / pre / Diff 容器统一 `rounded-lg bg-muted p-3 font-mono text-[11px]`（行内 code 为 `rounded bg-muted`）；不再用 `bg-muted/40` 或 `bg-zinc-950` 硬编码深色终端底——工具卡里的 bash 命令块同样走 `rounded-lg bg-muted` + `text-foreground`，提示符 `$` 用 `text-muted-foreground`。Diff 新增行用 `bg-success/15` 配 `text-foreground` 与绿色 `+` 标记（不用绿色小字），删除行 `bg-destructive/10 text-destructive` + 红色 `-` 标记。
 - 文件上传区用虚线 `border-dashed border-border/70` 的 `<label>` 包隐藏 `<input type="file" multiple>`，支持点击与拖拽；hover `hover:bg-muted/50`，拖拽悬停 `border-primary/60 bg-primary/10`；上传队列逐项展示状态图标、进度条、失败原因与「重试 / 移除」，成功后短暂停留自动消失。项目技能上传（`SkillUploader`）复用同款虚线区，支持 `.md`（单个 SKILL.md）、`.zip`（技能包，可带唯一一层顶层目录）多选与拖拽（`accept=".md,.zip,text/markdown,application/zip"`），以及下方独立的「选择技能文件夹」按钮（隐藏 `webkitdirectory` 文件输入，保留相对路径，按规范化路径顺序以 `files` + `paths` 上传）：客户端复用 `@phalanx/shared/skills` 的 `normalizeSkillBundle` 预校验根 SKILL.md / 路径 / 文件数量 / 单文件与总大小（SKILL.md ≤ 64KB、单个附带文件 ≤ 2MB、技能总计 ≤ 5MB、最多 50 个文件含 SKILL.md、zip ≤ 6MB），说明文案写明格式与限制，成功项显示「已上传，下一次生成生效」；拖拽落在本区时阻止冒泡（拖拽仅处理文件，选整个文件夹用按钮）。
 - 添加模型 Key 的 Dialog 固定两步：顶部 Badge「1. 供应商与 Key → 2. 选择模型」。第一步只显示供应商、自定义端点字段与 API Key，主按钮「获取模型列表」；此时 Key 尚未保存。第二步显示在线模型 Select（空列表允许手填模型 ID）、可选高级项与「保存并测试连接 / 仅保存」，可返回上一步。`source=catalog` 或获取失败必须显示「未能在线验证」，不能把预置目录伪装成在线成功；关闭弹窗清空 Key 与步骤状态。
 - 平台设置页包含并发数与两个独立开关「生成超时 / Token 上限」；两项默认关闭并显示「不限制」，开启后才可编辑阈值。保存只影响新任务，文案必须说明费用与轮次安全闸仍保留。技能 `/skills` 所有成员可见，页面标题「技能」，不再显示技能数量标题与「加载顺序」说明卡（优先级规则在 AGENTS.md 与项目技能弹窗文案里维护）；admin 在页面头部右侧有两个图标按钮（Tooltip：「上传技能文件」打开 `SkillUploadDialog`、「从仓库安装」打开 `SkillRepoImportDialog`），卡片支持查看 / 编辑 / 删除；member 右上角显示「只读」Badge。项目技能在项目详情内管理。
 - 个人中心新增 `PersonalMemoryPanel`：默认关闭，启用后可添加 / 编辑 / 删除；每条作用域为「仅自己 / 所有项目」，前者 secondary Badge、后者 warning Badge。新建 private 可直接保存；新建 shared 或 private → shared 必须先弹 `AlertDialog` 说明「其他成员可能在运行记录、摘要或成果里看到」，确认后才带 `confirmShared: true` 提交。已是 shared 的正文编辑不重复确认。关闭后编辑 / 新增禁用，但删除旧数据保留。
-- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
+- 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示）。「模型与 Key」分区顶部是 `PromptOptimizeCard`（提示词优化开关，按人，默认关；开启后创作区出现「优化提示词」按钮，每人每日 20 次，使用该人的默认 Key，会产生费用）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
 - 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。操作菜单（会话「…」、运行「…」、项目详情头部「更多」等）统一用 `components/ui/dropdown-menu.tsx` 的 `DropdownMenu` 封装：内容为玻璃浮层 + `rounded-xl` + `.popover-enter`，项 `rounded-lg px-2.5 py-1.5`、高亮 `data-[highlighted]:bg-accent`，破坏性项 `text-destructive data-[highlighted]:bg-destructive/10 data-[highlighted]:text-destructive`；不要在页面里手写 `rounded-md border bg-popover shadow-md` 的旧式菜单，也不要用原生 `DropdownMenu` 原语直接拼样式。
-- Composer 内联工具（材料、模板、模型 Select、开始生成、进行中）统一 `rounded-md`，不使用胶囊形 `rounded-full`；模型 Select 用 `size="sm"`（h-8）+ `rounded-md bg-muted text-xs`，文本按钮去掉装饰图标（材料 / 模板），开始生成加 `rolling`，pending 仅保留 `Loader2`。「修改需求」「取消运行」同样不带装饰图标。
+- Composer 内联工具（材料、模板、优化提示词、模型 Select、开始生成、进行中）统一 `rounded-md`，不使用胶囊形 `rounded-full`；模型 Select 用 `size="sm"`（h-8）+ `rounded-md bg-muted text-xs`，文本按钮去掉装饰图标（材料 / 模板 / 优化提示词），开始生成加 `rolling`，pending 仅保留 `Loader2`。「优化提示词」仅在用户开启提示词优化后显示：ghost xs，无提示词时禁用并给 `ReasonTip`，pending 时 `Loader2` + 「优化中」，结果弹窗并排对比原文与优化后，用户选择是否替换（不直接覆盖）。
 - 勾选用 Radix `Checkbox` + `Label htmlFor`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
 - 表单网格：`grid gap-4 sm:grid-cols-2`；紧凑内联筛选 `grid gap-3 sm:grid-cols-[1fr_2fr_auto]`。

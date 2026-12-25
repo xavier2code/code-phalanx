@@ -58,7 +58,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`) | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
+| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`)、`personal_memory_enabled`（个人记忆，默认关）、`prompt_optimize_enabled`（提示词优化，默认关） | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
 | `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
 | `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。`session.expiresIn = 30 天`、`updateAge = 1 天`：勾选「记住我」时写 30 天持久 cookie；未勾选时 better-auth 写浏览器会话 cookie（无 `Max-Age`，服务端 1 天过期）并附带 `dont_remember` cookie。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
@@ -101,6 +101,7 @@ erDiagram
 | `platform_skills` | `name` UNIQUE（全局唯一）、`description`、`content`（SKILL.md 全文）、`uploaded_by`（ON DELETE SET NULL）、`created_at` / `updated_at` | 平台级自定义技能（管理员维护、对所有项目生效）。字段与校验同 `project_skills`（无内置保留名、SKILL.md ≤ 64KB、frontmatter 与 DLP），累计最多 20 个。上传入口、规范化与附属文件限制与项目技能共用 `apps/api/src/lib/skill-upload.ts` 同一套管线；与项目技能重名互不冲突（不同表，加载优先级为平台 > 项目）。前台 `/skills` 对所有登录成员展示平台技能，管理员上传 / 编辑 / 删除；worker 每轮把平台技能重建到项目独立的 `platform-skills/`，与项目技能一起真正加载进 pi |
 | `platform_skill_files` | `skill_id` FK ON DELETE CASCADE、`path`、`data`（bytea）、`size_bytes`、`created_at`，`UNIQUE(skill_id, path)` | 平台技能的附带文件，结构与 `project_skill_files` 相同；删除平台技能时级联删除。 |
 | `personal_memories` | `user_id`、`content`、`scope` (`private`/`shared`)、时间列 | 每人最多 50 条，只属于本人。`private` 仅在 run.user_id = project.owner_id 时注入；`shared` 才可用于参与的协作项目。users.personal_memory_enabled 默认 false。无 Agent 写入入口。 |
+| `prompt_optimizations` | `user_id`、`project_id`、`source_prompt`、`optimized_prompt`、`model`、`input_tokens` / `output_tokens`、`cost_usd`、`created_at` | 提示词优化记录：原文与结果都落库（先过 DLP，含高危密钥的请求直接 400 不落库）。按人隔离，每日上限 `LIMITS.maxPromptOptimizePerDay`（20 次，北京时间自然日）。自定义端点 cost=0。 |
 | `project_memories` | `project_id`、`content`、`source` (`manual`/`agent`)、`created_by` / `updated_by`、时间列 | 团队确认的长期记忆，最多 50 条。只有这里的内容会进入下一次系统提示；手动与 Agent 来源都可编辑 / 删除。 |
 | `project_memory_suggestions` | `project_id`、`run_id`、`tool_call_id`、`content`、`reason`、`status` (`pending`/`accepted`/`rejected`)、`memory_id`、`resolved_by` / `resolved_at` | Agent 工具产生的待确认建议，`(run_id, tool_call_id)` 唯一防重放。采纳时可修改正文并写正式记忆；拒绝只改变建议状态。关闭 `projects.memory_enabled` 时 worker 不记录新建议。 |
 | `run_follow_up_suggestions` | `run_id`、`tool_call_id`、`idx`、`text` | 成功 Run 的追问建议：Agent 在最终回复后经 `suggest_follow_ups` 工具提交（≤ 3 条、每条 ≤ 80 字、去重、DLP 丢弃含密钥条目并留审计），worker 配对工具 start/end 仅在执行成功时整组替换落库（门禁回灌后以最终回复为准），`(run_id, tool_call_id, idx)` 唯一防重放。`GET /api/runs/:id/details` 只对 `succeeded` 的 Run 返回；前端 chips 点击只填入创作区，不自动发起。 |
@@ -221,6 +222,8 @@ data/
 **项目长期记忆**（`memory.ts` / `memory-prompt.ts`）：worker 每轮读取 `projects.memory_enabled` 与正式 `project_memories`，把确认内容追加到本次 APPEND_SYSTEM；待确认建议不注入。关闭时系统提示明确禁止读取 / 更新。runner 守卫注册 `suggest_project_memory` JSON-schema 工具，校验长度、开关与 DLP；worker 配对工具 start/end，仅成功事件写入 pending 建议并防重。成员在 API 采纳 / 拒绝后，下一次任务才使用新记忆。 |
 
 **追问建议**（`follow-ups.ts` / `follow-up-suggestions.ts` + 守卫 `suggest_follow_ups`）：`APPEND_SYSTEM.md` 要求 Agent 在最终回复后提交最多 3 条用户可能继续追问的建议（用户口吻、不自行执行）。守卫用与 worker 共享的 `follow-up-rules.ts` 做形状校验（字符串、去空白、≤ 80 字、去重、先丢弃含密钥条目再截断到 3 条），丢弃时写 `phalanx.audit`；worker 配对 `tool_execution_start/end`，仅在 `isError=false` 时事务内整组替换该 Run 的建议（回灌重做后以最终回复为准），落库前再过一次 DLP。只在 `succeeded` 的 Run 上展示。
+
+**提示词优化**（`routes/prompt-optimize.ts` + `lib/chat-completion.ts` + `@phalanx/shared` 的 `prompt-optimizer.ts`）：个人中心「模型与 Key」里的 `PromptOptimizeCard` 开关（按人，默认关），创作区出现「优化提示词」ghost 按钮；点击后 API 用该用户自己的默认 Key 在进程内做一次聊天补全（与连通性测试同一安全等级，Key 即用即弃），返回优化后文案。前端弹窗并排对比原文与优化后，用户选择是否替换。每日上限 20 次（`LIMITS.maxPromptOptimizePerDay`，北京时间自然日），超出 429；含高危密钥的提示词直接 400。原文与结果都落库 `prompt_optimizations`，自定义端点 cost=0。
 
 **出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
 

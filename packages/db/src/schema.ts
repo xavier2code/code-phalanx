@@ -39,6 +39,8 @@ export const users = pgTable("users", {
   bio: text("bio").notNull().default(""),
   /** 全局个人记忆默认关闭；由用户在个人中心显式开启 */
   personalMemoryEnabled: boolean("personal_memory_enabled").notNull().default(false),
+  /** 提示词优化默认关闭；开启后创作区可一键优化提示词（会产生费用，使用该人的默认 Key） */
+  promptOptimizeEnabled: boolean("prompt_optimize_enabled").notNull().default(false),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
   createdAt: createdAt(),
@@ -597,6 +599,7 @@ export const projectMemorySuggestions = pgTable(
 );
 
 /** 追问建议：Agent 经 suggest_follow_ups 工具在 Run 收尾时提交；一个 Run 只保留最后一次成功调用的那组。 */
+/** 追问建议：Agent 经 suggest_follow_ups 工具在 Run 收尾时提交；一个 Run 只保留最后一次成功调用的那组。 */
 export const runFollowUpSuggestions = pgTable(
   "run_follow_up_suggestions",
   {
@@ -612,6 +615,22 @@ export const runFollowUpSuggestions = pgTable(
     index("run_follow_up_suggestions_run_idx").on(t.runId, t.idx),
   ],
 );
+
+/** 提示词优化记录：原文与结果都落库（先过 DLP，含高危密钥的请求直接 400 不落库） */
+export const promptOptimizations = pgTable("prompt_optimizations", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  projectId: uuid("project_id").references(() => projects.id, { onDelete: "set null" }),
+  sourcePrompt: text("source_prompt").notNull(),
+  optimizedPrompt: text("optimized_prompt").notNull(),
+  model: text("model").notNull(),
+  inputTokens: integer("input_tokens").notNull().default(0),
+  outputTokens: integer("output_tokens").notNull().default(0),
+  costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+  createdAt: createdAt(),
+}, (t) => [
+  index("prompt_optimizations_user_day_idx").on(t.userId, t.createdAt),
+]);
 
 export const egressAllowlistState = pgTable("egress_allowlist_state", {
   id: smallint("id").primaryKey().default(1),

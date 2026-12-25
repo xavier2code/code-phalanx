@@ -1,7 +1,7 @@
 import { LIMITS, type ProviderPreset } from "@phalanx/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Loader2, Trash2, TriangleAlert } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { MaterialUploader } from "@/components/material-uploader";
@@ -9,6 +9,7 @@ import { ReasonTip } from "@/components/reason-tip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -63,6 +64,12 @@ export function Composer({ project, materials, credentials, providers, active, p
   const [credentialId, setCredentialId] = useState("");
   const [selected, setSelected] = useState<Set<string>>(() => new Set(loadDraft(project.id).materialIds));
   const [materialsOpen, setMaterialsOpen] = useState(false);
+  const [optimizeEnabled, setOptimizeEnabled] = useState(false);
+  const [optimizePending, setOptimizePending] = useState(false);
+  const [optimizeResult, setOptimizeResult] = useState<{ id: string; optimized: string; remainingToday: number } | null>(null);
+  const [optimizeOpen, setOptimizeOpen] = useState(false);
+  const [optimizeError, setOptimizeError] = useState<string | null>(null);
+  const promptBeforeOptimize = useRef("");
   const archived = project.status === "archived";
   const ready = materials.filter((material) => material.status === "ready");
 
@@ -99,6 +106,36 @@ export function Composer({ project, materials, credentials, providers, active, p
     if (credentialId && credentials.some((credential) => credential.id === credentialId)) return;
     setCredentialId((credentials.find((credential) => credential.isDefault) ?? credentials[0])?.id ?? "");
   }, [credentials, credentialId]);
+
+  // 提示词优化开关：按人，关闭时不显示入口
+  useEffect(() => {
+    let cancelled = false;
+    void apiFetch<{ enabled: boolean }>("/api/settings/prompt-optimize").then((data) => {
+      if (!cancelled) setOptimizeEnabled(data.enabled);
+    }).catch(() => { /* 获取失败时保持关闭，不影响创作 */ });
+    return () => { cancelled = true; };
+  }, []);
+
+  const optimizePrompt = async () => {
+    const text = prompt.trim();
+    if (!text || optimizePending) return;
+    setOptimizePending(true);
+    setOptimizeError(null);
+    promptBeforeOptimize.current = prompt;
+    try {
+      const result = await apiFetch<{ id: string; optimized: string; remainingToday: number }>("/api/settings/prompt-optimize", {
+        method: "POST",
+        json: { prompt: text, projectId: project.id },
+      });
+      setOptimizeResult(result);
+      setOptimizeOpen(true);
+    } catch (err) {
+      setOptimizeError(errorMessage(err));
+      toast.error(errorMessage(err));
+    } finally {
+      setOptimizePending(false);
+    }
+  };
 
   useEffect(() => {
     if (!preset) return;
@@ -187,6 +224,14 @@ export function Composer({ project, materials, credentials, providers, active, p
           </Button>
           {selected.size > 0 && <Badge variant="secondary" className="px-2">已选 {selected.size}</Badge>}
           {onOpenPromptLibrary && <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={onOpenPromptLibrary}>模板</Button>}
+          {optimizeEnabled && (
+            <ReasonTip reason={!prompt.trim() ? "请先输入提示词" : optimizePending ? "优化中" : "由你的默认模型改写提示词，会产生费用"}>
+              <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" disabled={!prompt.trim() || optimizePending} onClick={() => void optimizePrompt()}>
+                {optimizePending && <Loader2 className="animate-spin" />}
+                {optimizePending ? "优化中" : "优化提示词"}
+              </Button>
+            </ReasonTip>
+          )}
 
           <div className="ml-auto flex min-w-0 items-center gap-1.5">
             {credentials.length > 0 && (
@@ -274,6 +319,35 @@ export function Composer({ project, materials, credentials, providers, active, p
           </div>
         )}
       </form>
+
+      {/* 提示词优化结果：原文与优化后并排对比，用户决定是否替换；不直接覆盖 */}
+      <Dialog open={optimizeOpen} onOpenChange={setOptimizeOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>优化后的提示词</DialogTitle>
+            <DialogDescription>对比后选择是否替换创作区内容；替换后可继续修改。本次优化使用你的默认模型 Key，会产生费用。</DialogDescription>
+          </DialogHeader>
+          {optimizeResult && (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">原文</p>
+                <div className="rounded-lg bg-muted/60 p-3 text-sm whitespace-pre-wrap max-h-64 overflow-y-auto">{promptBeforeOptimize.current}</div>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-xs font-medium text-muted-foreground">优化后</p>
+                <div className="rounded-lg bg-muted/60 p-3 text-sm whitespace-pre-wrap max-h-64 overflow-y-auto">{optimizeResult.optimized}</div>
+              </div>
+            </div>
+          )}
+          {optimizeResult && (
+            <p className="text-xs text-muted-foreground">今日还可优化 {optimizeResult.remainingToday} 次</p>
+          )}
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOptimizeOpen(false)}>保留原文</Button>
+            <Button type="button" onClick={() => { if (optimizeResult) { setPrompt(optimizeResult.optimized); setOptimizeOpen(false); toast.success("已替换创作区内容"); } }}>替换为优化后</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

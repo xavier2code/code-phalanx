@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { EmptyState, ErrorState } from "@/components/empty-state";
 import { PageHeader } from "@/components/page-header";
 import { PersonalMemoryPanel } from "@/components/personal-memory-panel";
+import { PromptOptimizeCard } from "@/components/prompt-optimize-card";
 import { ProfileSettingsPanel } from "@/components/profile-settings";
 import {
   AlertDialog,
@@ -267,6 +268,7 @@ export default function Settings() {
 
       {tab === "keys" && (
       <div className="tab-panel space-y-6">
+      <PromptOptimizeCard />
       <Card>
         <CardHeader>
           <CardTitle className="text-base">已配置的 Key</CardTitle>
