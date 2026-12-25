@@ -69,6 +69,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 - 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
 - 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
 - 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。
+- 新增 SQL 迁移：编号 = `packages/db/migrations` 现有最大编号 + 1（当前从 **0016** 起），文件名一旦上线不得改名（运行器按文件名在 `_migrations` 判重，改名会被当成新迁移重跑）。开分支前先 pull，合并时撞号就改编号；CI 会拒绝 0016 起的重复前缀（0002 / 0014 / 0015 各两份是历史遗留，豁免）。
 - 密钥、Token、服务器口令、服务器公网 IP、ssh 别名不进代码、文档、提交信息和对话；需要时走环境变量、服务器上的 `.env` 或本机 `docs/ops.local.md`（已 gitignore）。
 
 ## 部署速查

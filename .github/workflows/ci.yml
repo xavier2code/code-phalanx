@@ -31,6 +31,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # 迁移按文件名在 _migrations 判重，已应用的文件不能改名；两条分支并行各加一个同号迁移会静默撞车。
+      # 现有 0002 / 0014 / 0015 各两份是历史遗留，豁免；0016 起前缀必须唯一。
+      - name: 迁移编号不得重复（0016 起）
+        run: |
+          dup=$(ls packages/db/migrations/*.sql | xargs -n1 basename | grep -E '^[0-9]{4}_' | cut -c1-4 | awk '$0 + 0 >= 16' | sort | uniq -d)
+          if [ -n "$dup" ]; then echo "::error::迁移编号重复：$dup"; exit 1; fi
       - uses: pnpm/action-setup@v4 # 版本读 package.json 的 packageManager
       - uses: actions/setup-node@v4
         with:
