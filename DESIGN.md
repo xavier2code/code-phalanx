@@ -184,6 +184,9 @@ components:
   skill-upload-dialog:
     component: SkillUploadDialog
     usage: "技能上传弹窗：SkillUploader + Dialog 外壳（flush、allowFolder=false，只留一个上传区），由页面头部的「上传技能文件」图标按钮打开（平台技能页）；关闭即卸载，队列随之清空"
+  goals-dialog:
+    component: GoalsDialog
+    usage: "目标驱动执行弹窗：由项目详情页头部的「目标」图标按钮打开（owner / editor）；创建目标（名称 / 描述 / 最大轮数，默认不限）、目标列表（状态 Badge、已用轮数、最近摘要、暂停 / 继续）；目标归属于当前选中会话，每轮推进 = 同一会话下的新 Run"
   skill-dialog:
     component: SkillDialog
     usage: "查看 / 编辑单个技能弹窗：打开时拉取完整 SKILL.md，等宽字体 Textarea + 字节计数；有附带文件时在下方展示清单（路径 + 大小，当前仅支持上传与查看清单）；editor+ 且未归档可编辑保存，viewer 与归档项目只读（标题「查看技能」、仅关闭按钮）"
