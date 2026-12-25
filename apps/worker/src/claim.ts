@@ -4,7 +4,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
 import { cleanupOrphanArtifacts } from "./housekeeping";
-import { workspacesDir, skillImportsDir } from "./paths";
+import { workspacesDir, skillImportsDir, dependencyInstallsDir } from "./paths";
 import type { RunRow } from "./workspace";
 
 const execFileAsync = promisify(execFile);
@@ -14,6 +14,7 @@ export interface RestartCleanup {
   staleOperations: number;
   staleSkillImports: number;
   staleMaterials: number;
+  staleDependencyRequests: number;
   agentDirs: number;
   containers: number;
   /** 孤儿产物（没有 DB 行的文件）删除数，按类型 */
@@ -32,10 +33,12 @@ export async function cleanupAfterRestart(): Promise<RestartCleanup> {
   const staleOperations = await resetStaleSessionOperations();
   const staleSkillImports = await resetStaleSkillImports();
   const staleMaterials = await resetStaleMaterials();
+  const staleDependencyRequests = await resetStaleDependencyRequests();
+  await rm(dependencyInstallsDir, { recursive: true, force: true });
   const agentDirs = await removeStaleAgentDirs();
   const containers = await removeStaleContainers();
   const artifacts = await cleanupOrphanArtifacts();
-  return { staleRuns, staleOperations, staleSkillImports, staleMaterials, agentDirs, containers, artifacts: artifacts._counts };
+  return { staleRuns, staleOperations, staleSkillImports, staleMaterials, staleDependencyRequests, agentDirs, containers, artifacts: artifacts._counts };
 }
 
 async function resetStaleSessionOperations(): Promise<number> {
@@ -78,6 +81,18 @@ async function resetStaleMaterials(): Promise<number> {
   return rowCount ?? 0;
 }
 
+async function resetStaleDependencyRequests(): Promise<number> {
+  const { rowCount } = await pool.query(
+    `UPDATE dependency_requests
+        SET status = 'failed', error = 'worker 重启导致依赖安装中断', finished_at = now(), updated_at = now()
+      WHERE status = 'installing'
+         OR (status = 'approved' AND EXISTS (
+           SELECT 1 FROM runs r WHERE r.id = dependency_requests.run_id AND r.status = 'failed'
+         ))`,
+  );
+  return rowCount ?? 0;
+}
+
 async function removeStaleAgentDirs(): Promise<number> {
   let removed = 0;
   let entries;
@@ -104,7 +119,7 @@ async function removeStaleContainers(): Promise<number> {
   try {
     const { stdout } = await execFileAsync(
       "docker",
-      ["ps", "-aq", "--filter", "name=^phalanx-run-"],
+      ["ps", "-aq", "--filter", "name=^phalanx-"],
       { timeout: 15_000 },
     );
     const ids = String(stdout)
@@ -144,7 +159,7 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
            AND NOT EXISTS (
              SELECT 1 FROM runs r
               WHERE r.project_id = o.project_id
-                AND r.status IN ('queued', 'preparing', 'running', 'publishing')
+                AND r.status IN ('queued', 'preparing', 'running', 'publishing', 'waiting_approval')
            )
          ORDER BY o.created_at
          FOR UPDATE SKIP LOCKED LIMIT 1
@@ -171,7 +186,8 @@ export async function claimNextSessionOperation(): Promise<SessionOperationRow |
 export async function claimNextRun(workerId: string): Promise<RunRow | null> {
   const { rows } = await pool.query(
     `UPDATE runs
-        SET status = 'preparing', worker_id = $1, locked_at = now(), started_at = now(), updated_at = now()
+        SET status = 'preparing', worker_id = $1, locked_at = now(),
+            started_at = COALESCE(started_at, now()), execution_seq = execution_seq + 1, updated_at = now()
       WHERE id = (
         SELECT id FROM runs WHERE status = 'queued'
           AND NOT EXISTS (
@@ -182,7 +198,8 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
         FOR UPDATE SKIP LOCKED LIMIT 1
       ) AND status = 'queued'
       RETURNING id, project_id, user_id, conversation_id, prompt, material_ids, agent_session_id,
-                start_entry_id, end_entry_id, provider, model, thinking_level, credential_id`,
+                start_entry_id, end_entry_id, execution_seq, resume_dependency_request_id,
+                initial_output_hash, provider, model, thinking_level, credential_id`,
     [workerId],
   );
   const row = rows[0];
@@ -197,6 +214,9 @@ export async function claimNextRun(workerId: string): Promise<RunRow | null> {
     agentSessionId: row.agent_session_id,
     startEntryId: row.start_entry_id ?? null,
     endEntryId: row.end_entry_id ?? null,
+    executionSeq: Number(row.execution_seq ?? 1),
+    resumeDependencyRequestId: row.resume_dependency_request_id ?? null,
+    initialOutputHash: row.initial_output_hash ?? null,
     provider: row.provider,
     model: row.model,
     thinkingLevel: row.thinking_level,

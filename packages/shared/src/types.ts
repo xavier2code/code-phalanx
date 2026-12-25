@@ -85,6 +85,48 @@ export interface RunUsage {
   toolCallCount: number;
 }
 
+export type DependencyRequestStatus =
+  | "pending_approval"
+  | "approved"
+  | "denied"
+  | "installing"
+  | "succeeded"
+  | "failed";
+
+export type DependencyDecision = "deny" | "allow" | "allow_whitelist";
+
+export interface DependencyRequest {
+  id: string;
+  projectId: string;
+  conversationId: string;
+  runId: string;
+  toolCallId: string;
+  name: string;
+  version: string;
+  reason: string;
+  status: DependencyRequestStatus;
+  decision: DependencyDecision | null;
+  decidedBy: string | null;
+  decidedAt: string | null;
+  whitelistAdded: boolean;
+  error: string | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DependencyWhitelistEntry {
+  id: string;
+  name: string;
+  version: string;
+  enabled: boolean;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface RunSummary {
   id: string;
   projectId: string;

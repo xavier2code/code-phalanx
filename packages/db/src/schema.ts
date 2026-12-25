@@ -274,6 +274,11 @@ export const runs = pgTable(
     agentSessionId: uuid("agent_session_id"),
     startEntryId: text("start_entry_id"),
     endEntryId: text("end_entry_id"),
+    executionSeq: integer("execution_seq").notNull().default(0),
+    /** 审批后需要恢复的依赖申请；循环外键在 SQL 迁移里建立。 */
+    resumeDependencyRequestId: uuid("resume_dependency_request_id"),
+    /** 首次执行前的产物指纹，跨审批等待与恢复保持不变。 */
+    initialOutputHash: text("initial_output_hash"),
     provider: text("provider").notNull(),
     model: text("model").notNull(),
     thinkingLevel: text("thinking_level"),
@@ -303,13 +308,82 @@ export const runs = pgTable(
     // 每个项目同一时刻只允许一个未结束的运行
     uniqueIndex("runs_one_active_per_project")
       .on(t.projectId)
-      .where(sql`status IN ('queued', 'preparing', 'running', 'publishing')`),
+      .where(sql`status IN ('queued', 'preparing', 'running', 'publishing', 'waiting_approval')`),
     index("runs_claim_idx")
       .on(t.status, t.createdAt)
       .where(sql`status = 'queued'`),
     index("runs_project_idx").on(t.projectId, t.createdAt),
     index("runs_user_idx").on(t.userId, t.createdAt),
     index("runs_conversation_idx").on(t.conversationId, t.createdAt),
+  ],
+);
+
+export const runExecutionUsage = pgTable(
+  "run_execution_usage",
+  {
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    executionSeq: integer("execution_seq").notNull(),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    outputTokens: integer("output_tokens").notNull().default(0),
+    cacheReadTokens: integer("cache_read_tokens").notNull().default(0),
+    cacheWriteTokens: integer("cache_write_tokens").notNull().default(0),
+    costUsd: numeric("cost_usd", { precision: 12, scale: 6 }).notNull().default("0"),
+    turnCount: integer("turn_count").notNull().default(0),
+    toolCallCount: integer("tool_call_count").notNull().default(0),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.runId, t.executionSeq] })],
+);
+
+export const dependencyWhitelist = pgTable(
+  "dependency_whitelist",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    enabled: boolean("enabled").notNull().default(true),
+    note: text("note"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("dependency_whitelist_name_version").on(t.name, t.version)],
+);
+
+export const dependencyRequests = pgTable(
+  "dependency_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id")
+      .notNull()
+      .references(() => projects.id, { onDelete: "cascade" }),
+    conversationId: uuid("conversation_id")
+      .notNull()
+      .references(() => projectConversations.id, { onDelete: "cascade" }),
+    runId: uuid("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    toolCallId: text("tool_call_id").notNull(),
+    name: text("name").notNull(),
+    version: text("version").notNull(),
+    reason: text("reason").notNull(),
+    status: text("status").notNull().default("pending_approval"),
+    decision: text("decision"),
+    decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+    whitelistAdded: boolean("whitelist_added").notNull().default(false),
+    error: text("error"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [
+    uniqueIndex("dependency_requests_run_tool").on(t.runId, t.toolCallId),
+    index("dependency_requests_project_idx").on(t.projectId, t.createdAt),
+    index("dependency_requests_status_idx").on(t.status, t.createdAt),
   ],
 );
 

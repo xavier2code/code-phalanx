@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { EgressAllowlistCard } from "@/components/egress-allowlist-card";
+import { DependencyWhitelistCard } from "@/components/dependency-whitelist-card";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -101,6 +102,7 @@ export default function AdminSettings() {
           </CardContent>
         </Card>
       )}
+      <DependencyWhitelistCard />
       <EgressAllowlistCard />
     </div>
   );

@@ -125,11 +125,8 @@ async function collect(dir: string, root: string, out: Array<{ path: string; con
   }
 }
 
-/** 读取站点并执行门禁；违规抛出 SiteGateError（executor 会回灌修复） */
-export async function assertSiteGate(projectId: string): Promise<void> {
-  // paths 在加载时解析 process.env；纯函数测试不应触发，所以动态 import
-  const { siteDir } = await import("./paths");
-  const root = siteDir(projectId);
+/** 对任意站点目录执行门禁，供正式工作区与依赖安装暂存区共用。 */
+export async function assertSiteGateAt(root: string): Promise<void> {
   const files: Array<{ path: string; content: string }> = [];
   await collect(path.join(root, "src"), root, files);
   for (const name of ["index.html", "vite.config.ts", "package.json"]) {
@@ -141,4 +138,11 @@ export async function assertSiteGate(projectId: string): Promise<void> {
   }
   const issues = evaluateSiteFiles(files);
   if (issues.length > 0) throw new SiteGateError(issues);
+}
+
+/** 读取正式工作区并执行门禁；违规抛出 SiteGateError（executor 会回灌修复） */
+export async function assertSiteGate(projectId: string): Promise<void> {
+  // paths 在加载时解析 process.env；纯函数测试不应触发，所以动态 import
+  const { siteDir } = await import("./paths");
+  await assertSiteGateAt(siteDir(projectId));
 }

@@ -211,6 +211,8 @@ data/
 6. `publishCurrentPreview`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<runId>/` → `zip` 源码到 `storage/runs/<pid>/<runId>/source.zip` → 保存 Run 文件清单并在事务内更新 `projects.current_preview_run_id` 与 Run 状态，不创建版本记录。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
+**Agent 依赖安装**（`request_dependencies` → `dependency_requests`）：Agent 只提交 npm 包名、精确版本和用途，直接安装命令仍由守卫拦截。Worker 按系统级“包名 + 精确版本”白名单自动放行；非白名单申请由项目 owner/editor 选择拒绝或允许一次，管理员还可允许并加入白名单。批准后使用独立 `dependencyInstall` 一次性容器，只挂安装暂存区和缓存、无 Key / 会话 / 数据库凭据，固定官方 registry 并统一 `--ignore-scripts`；lockfile 来源与 integrity、断网构建和站点门禁全部通过后才接管到正式 `site/`，失败则回滚。审批等待时 Run 为 `waiting_approval`，Pi 容器与临时 Key 被释放；处理后从同一 Pi Session 回灌结果并继续，执行段用量分别入账后汇总。白名单管理位于平台设置。
+
 **派生会话**：API 只创建带来源 Run / entry 的空会话。首次任务由 Worker 打开来源 Session，执行 `navigateTree(sourceEntryId)` 与官方 `clone`，再经 `get_session_stats` 写回新 session ID。后续 Run 继续使用该独立 Session；所有会话共享项目当前 `site/` 与 `artifacts/`，派生和切换均不恢复源码。
 
 **手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载目标会话与临时凭据；pi 参数与生成一致（同样带 `--skill /workspace/platform-skills --skill /workspace/skills`，`skills/` 与 `platform-skills/` 都在每次会话操作前重新同步）。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `project_conversations.agent_session_id` 并清空 leaf；旧 JSONL 保留，项目文件与其他会话不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。

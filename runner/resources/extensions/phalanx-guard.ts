@@ -22,6 +22,8 @@ import { dlpRedact, dlpScan } from "./dlp-rules.ts";
 const PROTECTED_DIRS = [".pi-run", ".pi-sessions"];
 const WRITE_DIRS = ["site", "artifacts"];
 const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+const NPM_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const WRITE_ABS_EXTRA = ["/tmp"];
 
 function stripAt(p: unknown): string {
@@ -75,7 +77,7 @@ const BASH_RULES: Array<{ id: string; re: RegExp; reason: string }> = [
     re: new RegExp(
       `${CMD_PREFIX}(?:npm\\s+(?:install|i|add)\\b|pnpm\\s+(?:install|add|i|dlx)\\b|yarn\\s+(?:add|install)\\b|bun\\s+(?:add|install)\\b|bunx\\b|npx\\b|pip3?\\s+install\\b|apt(?:-get)?\\s+install\\b)`,
     ),
-    reason: "不要安装或下载依赖，只能使用模板已有依赖；构建请用 npm run build。",
+    reason: "直接安装命令已交由平台隔离流程处理；请使用 request_dependencies 提交 npm 官方 registry 的包名、精确版本和用途。",
   },
   {
     id: "git-push",
@@ -205,6 +207,42 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       return {
         content: [{ type: "text" as const, text: "建议已提交，等待项目成员确认；确认前不会作为项目记忆使用。" }],
         details: { pending: true },
+      };
+    },
+  });
+
+  pi.registerTool({
+    name: "request_dependencies",
+    label: "申请安装依赖",
+    description: "申请由平台隔离安装一个 npm 官方 registry 依赖。只提交包名、精确版本和用途；工具不会直接下载或修改文件，平台会校验白名单并在需要时请求人工处理。",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "npm 包名，可带 scope，例如 lodash-es 或 @scope/pkg" },
+        version: { type: "string", description: "精确版本，例如 4.17.21；不支持 latest、范围或标签" },
+        reason: { type: "string", description: "为什么当前任务需要它，以及现有依赖为什么不能满足，不超过 500 字" },
+      },
+      required: ["name", "version", "reason"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: { name?: unknown; version?: unknown; reason?: unknown }) {
+      const name = typeof params.name === "string" ? params.name.trim() : "";
+      const version = typeof params.version === "string" ? params.version.trim() : "";
+      const reason = typeof params.reason === "string" ? params.reason.trim() : "";
+      const invalid =
+        !name || name.length > 214 || !NPM_PACKAGE_RE.test(name) ||
+        !EXACT_VERSION_RE.test(version) ||
+        !reason || reason.length > 500 || dlpScan(reason, "high").length > 0;
+      if (invalid) {
+        return {
+          content: [{ type: "text" as const, text: "申请未提交：请提供有效 npm 包名、精确 x.y.z 版本和不含敏感信息的用途；不要填写 URL、路径或安装参数。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: `依赖申请已受理：${name}@${version}。平台会校验白名单并在需要时请求人工处理；安装或拒绝结果会返回当前会话。` }],
+        details: { pending: true, request: { name, version, reason } },
       };
     },
   });

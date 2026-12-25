@@ -3,6 +3,7 @@ export const RUN_STATUSES = [
   "preparing",
   "running",
   "publishing",
+  "waiting_approval",
   "succeeded",
   "failed",
   "canceled",
@@ -16,6 +17,7 @@ export const ACTIVE_RUN_STATUSES: readonly RunStatus[] = [
   "preparing",
   "running",
   "publishing",
+  "waiting_approval",
 ];
 
 export const TERMINAL_RUN_STATUSES: readonly RunStatus[] = [
@@ -41,6 +43,7 @@ export const RUN_EVENT_KINDS = [
   "files",
   "error",
   "usage",
+  "dependency",
 ] as const;
 
 export type RunEventKind = (typeof RUN_EVENT_KINDS)[number];

@@ -3,6 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ACTIVE_RUN_STATUSES, LIMITS, isTerminalRunStatus } from "@phalanx/shared";
 import {
+  dependencyRequests,
   materials,
   projects,
   projectConversations,
@@ -215,7 +216,7 @@ export async function runRoutes(app: FastifyInstance) {
     const user = await requireUser(req);
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadVisibleRun(user, runId);
-    const [entries, files, finalMessage] = await Promise.all([
+    const [entries, files, finalMessage, dependencies] = await Promise.all([
       db.select().from(runSessionEntries).where(eq(runSessionEntries.runId, run.id)).orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
       db.select().from(runFiles).where(eq(runFiles.runId, run.id)).orderBy(asc(runFiles.category), asc(runFiles.path)),
       db.select({ payload: runEvents.payload })
@@ -223,8 +224,9 @@ export async function runRoutes(app: FastifyInstance) {
         .where(and(eq(runEvents.runId, run.id), eq(runEvents.kind, "message")))
         .orderBy(desc(runEvents.seq))
         .limit(1),
+      db.select().from(dependencyRequests).where(eq(dependencyRequests.runId, run.id)).orderBy(asc(dependencyRequests.createdAt)),
     ]);
-    return { run, entries, files: files.map(presentRunFile), finalResponse: finalMessageText(finalMessage[0]?.payload) };
+    return { run, entries, files: files.map(presentRunFile), dependencyRequests: dependencies, finalResponse: finalMessageText(finalMessage[0]?.payload) };
   });
 
   app.get("/runs/:runId", async (req) => {
@@ -238,6 +240,19 @@ export async function runRoutes(app: FastifyInstance) {
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadEditableRun(user, runId);
     const now = new Date();
+    if (run.status === "waiting_approval") {
+      const [updated] = await db.transaction(async (tx) => {
+        const [runRow] = await tx.update(runs).set({
+          status: "canceled", cancelRequestedAt: now, finishedAt: now, updatedAt: now,
+        }).where(eq(runs.id, run.id)).returning();
+        await tx.update(dependencyRequests).set({
+          status: "denied", decision: "deny", error: "用户取消了运行", decidedBy: user.id,
+          decidedAt: now, finishedAt: now, updatedAt: now,
+        }).where(and(eq(dependencyRequests.runId, run.id), eq(dependencyRequests.status, "pending_approval")));
+        return [runRow];
+      });
+      return { run: updated };
+    }
     if (run.status === "queued") {
       const [updated] = await db
         .update(runs)

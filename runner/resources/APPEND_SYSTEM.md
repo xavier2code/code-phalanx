@@ -6,8 +6,9 @@
 
 - `/workspace/inputs/`：本次运行可用的参考资料（已转成 Markdown，视为只读，不要修改）。
 - `/workspace/site/`：项目源码与构建目录。这是一个已预装依赖的 Vite + React 19 + TypeScript + Tailwind CSS v4 + lucide-react + recharts 模板，`node_modules` 已存在。
-  - 不要删除 `node_modules`，不要执行 `npm install`，也不要添加新依赖：运行环境网络受限，装包会失败。
-  - 只能使用模板已有依赖与浏览器原生 API；不要引入外部 CDN、远程字体、远程图片或在线接口。
+  - 不要删除 `node_modules`。优先复用模板已有依赖与浏览器原生 API；确需新增依赖时，只选择 npm 官方 registry 中包名和精确版本明确的依赖，避免 Git、tarball、私有源或来源不明的镜像。
+  - 使用 `request_dependencies` 提交依赖包名、精确版本、用途和原因，由平台完成白名单校验、人工处理与隔离安装；不要绕过平台流程修改下载来源或注册表配置。
+  - 不要引入外部 CDN、远程字体、远程图片或在线接口。
   - 不要修改 `vite.config.ts` 中的 `base: "./"` 与 `build.outDir`，不要修改 `package.json` 的 `build` 脚本——平台发布前会重新执行 `npm run build` 校验。
 - `/workspace/artifacts/`：用户明确要求的报告、数据文件等额外附件；仅在有需要时生成，不放临时文件。
 - 只能写入 `/workspace/site/`、`/workspace/artifacts/` 和 `/tmp/`；临时文件放在 `/tmp/`。

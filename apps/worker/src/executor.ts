@@ -6,6 +6,8 @@ import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
 import { publishCurrentPreview, isRetryablePublishError } from "./publish";
+import { DependencyRequestTracker, actionableDependencyRequest, loadDependencyRequest } from "./dependency-requests";
+import { installDependencyRequest, dependencyResultPrompt } from "./dependency-install";
 import { RunSessionTracker, sessionIdForRunStart } from "./run-session";
 import { PiRpc } from "./rpc";
 import { captureSessionStats } from "./session";
@@ -69,14 +71,20 @@ async function loadReadyMaterials(run: RunRow): Promise<MaterialForRun[]> {
   return rows.map((r) => ({ id: r.id, filename: r.filename, mdKey: r.md_key }));
 }
 
-async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
+async function persistUsage(runId: string, executionSeq: number, usage: UsageTotals): Promise<void> {
   await pool.query(
-    `UPDATE runs
-        SET input_tokens = $2, output_tokens = $3, cache_read_tokens = $4, cache_write_tokens = $5,
-            cost_usd = $6, turn_count = $7, tool_call_count = $8, updated_at = now()
-      WHERE id = $1`,
+    `INSERT INTO run_execution_usage
+       (run_id, execution_seq, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
+        cost_usd, turn_count, tool_call_count)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+     ON CONFLICT (run_id, execution_seq) DO UPDATE SET
+       input_tokens = EXCLUDED.input_tokens, output_tokens = EXCLUDED.output_tokens,
+       cache_read_tokens = EXCLUDED.cache_read_tokens, cache_write_tokens = EXCLUDED.cache_write_tokens,
+       cost_usd = EXCLUDED.cost_usd, turn_count = EXCLUDED.turn_count,
+       tool_call_count = EXCLUDED.tool_call_count, updated_at = now()`,
     [
       runId,
+      executionSeq,
       usage.inputTokens,
       usage.outputTokens,
       usage.cacheReadTokens,
@@ -85,6 +93,26 @@ async function persistUsage(runId: string, usage: UsageTotals): Promise<void> {
       usage.turnCount,
       usage.toolCallCount,
     ],
+  );
+  await pool.query(
+    `UPDATE runs r
+        SET input_tokens = totals.input_tokens,
+            output_tokens = totals.output_tokens,
+            cache_read_tokens = totals.cache_read_tokens,
+            cache_write_tokens = totals.cache_write_tokens,
+            cost_usd = totals.cost_usd,
+            turn_count = totals.turn_count,
+            tool_call_count = totals.tool_call_count,
+            updated_at = now()
+      FROM (
+        SELECT run_id, sum(input_tokens)::int AS input_tokens, sum(output_tokens)::int AS output_tokens,
+               sum(cache_read_tokens)::int AS cache_read_tokens, sum(cache_write_tokens)::int AS cache_write_tokens,
+               sum(cost_usd) AS cost_usd, sum(turn_count)::int AS turn_count,
+               sum(tool_call_count)::int AS tool_call_count
+          FROM run_execution_usage WHERE run_id = $1 GROUP BY run_id
+      ) totals
+      WHERE r.id = totals.run_id`,
+    [runId],
   );
 }
 
@@ -117,6 +145,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
   let timeoutTimer: NodeJS.Timeout | undefined;
   let cancelTimer: NodeJS.Timeout | undefined;
   let budgetTimer: NodeJS.Timeout | undefined;
+  let preserveBaseline = false;
   const clearTimers = () => {
     if (timeoutTimer) clearTimeout(timeoutTimer);
     if (cancelTimer) clearInterval(cancelTimer);
@@ -145,6 +174,13 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     }
 
     await prepareProjectWorkspace(run.projectId);
+    let resumePrompt: string | null = null;
+    if (run.resumeDependencyRequestId) {
+      let request = await loadDependencyRequest(run.resumeDependencyRequestId);
+      if (!request) throw Object.assign(new Error("待恢复的依赖申请不存在"), { code: "dependency_request_missing" });
+      if (request.status === "approved") request = await installDependencyRequest(request, recorder);
+      resumePrompt = dependencyResultPrompt(request);
+    }
     const mats = await loadReadyMaterials(run);
     await syncInputs(run.projectId, mats);
     await syncSkills(run.projectId, await loadProjectSkills(run.projectId));
@@ -153,8 +189,11 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const personalMemory = await loadPersonalMemoryState(run.userId, run.projectId);
     await writeAgentDir(run, credential, combinedMemoryPrompt(projectMemory, personalMemory));
     await fixOwnership(run.projectId);
-    const beforeFingerprint = await fingerprintRunOutputs(run.projectId);
-    await createRunBaseline(run);
+    const beforeFingerprint = run.initialOutputHash ?? await fingerprintRunOutputs(run.projectId);
+    if (!run.initialOutputHash) {
+      await createRunBaseline(run);
+      await pool.query("UPDATE runs SET initial_output_hash = $2 WHERE id = $1", [run.id, beforeFingerprint]);
+    }
 
     await pool.query(
       "UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1",
@@ -203,7 +242,16 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const rpc = new PiRpc(procChild.stdin, procChild.stdout);
     const normalizer = new PiEventNormalizer(recorder);
     const memoryTracker = new ProjectMemoryToolTracker();
+    const dependencyTracker = new DependencyRequestTracker();
+    const dependencyTasks = new Set<Promise<void>>();
+    const drainDependencyTasks = async () => {
+      await Promise.all([...dependencyTasks]);
+    };
     rpc.onRecord((record) => {
+      const task = dependencyTracker.handle(run.projectId, run.conversationId, run.id, record, recorder)
+        .catch((err) => console.error("[worker] dependency request error:", err))
+        .finally(() => dependencyTasks.delete(task));
+      dependencyTasks.add(task);
       void memoryTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] memory suggestion error:", err));
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
@@ -277,7 +325,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       }
     }, 3000);
 
-    const accepted = await rpc.prompt(run.prompt);
+    const accepted = await rpc.prompt(resumePrompt ?? run.prompt);
     if (!accepted.success) {
       throw Object.assign(new Error(accepted.error ?? "Pi 拒绝了本次提示词"), {
         code: "prompt_rejected",
@@ -286,10 +334,13 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     if ((accepted.data as { disposition?: unknown } | undefined)?.disposition !== "started") {
       throw Object.assign(new Error("提示词被作为命令处理，未启动生成任务"), { code: "prompt_rejected" });
     }
+    if (run.resumeDependencyRequestId) {
+      await pool.query("UPDATE runs SET resume_dependency_request_id = NULL, updated_at = now() WHERE id = $1", [run.id]);
+    }
 
     const outcome = await waitForSettled();
     await sessionTracker.sync();
-    await persistUsage(run.id, normalizer.usage);
+    await persistUsage(run.id, run.executionSeq, normalizer.usage);
     // 统计展示失败不该把一次成功生成判死；只记录并继续发布链路
     try {
       await captureSessionStats(run.conversationId, rpc);
@@ -339,11 +390,48 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       return true;
     };
 
+    const processDependencyRequests = async (): Promise<"done" | "waiting" | "finished"> => {
+      for (let round = 0; round < 8; round += 1) {
+        await drainDependencyTasks();
+        const request = await actionableDependencyRequest(run.id);
+        if (!request) return "done";
+        if (request.status === "pending_approval") {
+          preserveBaseline = true;
+          await pool.query(
+            `UPDATE runs
+                SET status = 'waiting_approval', resume_dependency_request_id = $2, updated_at = now()
+              WHERE id = $1`,
+            [run.id, request.id],
+          );
+          await recorder.append("status", { status: "waiting_approval" });
+          return "waiting";
+        }
+        const result = await installDependencyRequest(request, recorder);
+        const follow = await rpc.prompt(dependencyResultPrompt(result));
+        if (!follow.success || (follow.data as { disposition?: unknown } | undefined)?.disposition !== "started") {
+          throw Object.assign(new Error(follow.error ?? "依赖结果回灌失败"), { code: "prompt_rejected" });
+        }
+        const retryOutcome = await waitForSettled();
+        await sessionTracker.sync();
+        await persistUsage(run.id, run.executionSeq, normalizer.usage);
+        try {
+          await captureSessionStats(run.conversationId, rpc);
+        } catch (statsErr) {
+          console.warn(`[worker] capture session stats after dependency ${run.id} failed:`, statsErr);
+        }
+        if (await finalizeAbortedOutcome(retryOutcome)) return "finished";
+        if (await failIfAgentError()) return "finished";
+      }
+      throw Object.assign(new Error("依赖申请轮次过多，请拆分任务"), { code: "dependency_round_limit" });
+    };
+
     if (await finalizeAbortedOutcome(outcome)) return;
 
     // 发布前三道检查：agent_settled{aborted:false} ≠ 成功。
     // 否则模型调用失败 / 没干活时，会把未改动的模板占位页当成「成功版本」发布出去。
     if (await failIfAgentError()) return;
+    const dependencyState = await processDependencyRequests();
+    if (dependencyState !== "done") return;
     if (normalizer.lastStopReason === null) {
       await finalizeRun(run.id, "failed", {
         errorCode: "no_response",
@@ -404,7 +492,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
 
         const retryOutcome = await waitForSettled();
         await sessionTracker.sync();
-        await persistUsage(run.id, normalizer.usage);
+        await persistUsage(run.id, run.executionSeq, normalizer.usage);
         try {
           await captureSessionStats(run.conversationId, rpc);
         } catch (statsErr) {
@@ -412,6 +500,8 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
         }
         if (await finalizeAbortedOutcome(retryOutcome)) return;
         if (await failIfAgentError()) return;
+        const retryDependencyState = await processDependencyRequests();
+        if (retryDependencyState !== "done") return;
       }
     }
   } catch (err) {
@@ -449,7 +539,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     } catch {
       // 进程可能已退出
     }
-    await cleanupRunBaseline(run.projectId);
+    if (!preserveBaseline) await cleanupRunBaseline(run.projectId, run.id);
     // agent 目录里有解密后的 Key，运行结束立即清除
     await rm(agentDir(run.projectId), { recursive: true, force: true });
   }

@@ -3,6 +3,7 @@ import {
   compactionStartLabel,
   isTerminalRunStatus,
   type CompactionPayload,
+  type DependencyRequest,
 } from "@phalanx/shared";
 import { ArrowDown, Brain, ChevronDown, Loader2, TriangleAlert } from "lucide-react";
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
@@ -13,6 +14,7 @@ import { StepProgress } from "@/components/ui/step-progress";
 import { Markdown } from "@/components/markdown";
 import { MarchDecor } from "@/components/decor";
 import { ToolCallCard, type ToolCallItem } from "@/components/workbench/tool-call-card";
+import { DependencyRequestCard } from "@/components/workbench/dependency-request-card";
 import { useActiveRuns } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
@@ -68,11 +70,16 @@ interface Props {
   onDone: (status: string) => void;
   /** 运行过程卡片的外层纵向滚动容器；时间线不再有自己的纵向滚动 */
   scrollRef: RefObject<HTMLDivElement | null>;
+  dependencyRequests?: DependencyRequest[];
+  canApproveDependencies?: boolean;
+  canWhitelistDependencies?: boolean;
+  onDependencyChanged?: () => void;
 }
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone, scrollRef }: Props) {
+export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, canWhitelistDependencies = false, onDependencyChanged }: Props) {
   const [status, setStatus] = useState(run.status);
+  useEffect(() => setStatus(run.status), [run.status]);
   const [stage, setStage] = useState<{ label: string } | null>(null);
   const [compaction, setCompaction] = useState<string | null>(null);
   const [compactionNote, setCompactionNote] = useState("");
@@ -89,6 +96,8 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
   const contentRef = useRef<HTMLDivElement>(null);
   const onDoneRef = useRef(onDone);
   onDoneRef.current = onDone;
+  const dependencyChangedRef = useRef(onDependencyChanged);
+  dependencyChangedRef.current = onDependencyChanged;
   const finishedRef = useRef(false);
 
   useEffect(() => {
@@ -189,6 +198,7 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
         setError((current) => ({ code: parsed.code ?? current?.code, message: current?.message || parsed.message || "生成失败" }));
       }
     });
+    source.addEventListener("dependency", () => dependencyChangedRef.current?.());
     source.addEventListener("done", (event) => {
       const data = parse(event);
       setThinkingActive(false);
@@ -319,7 +329,7 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
         {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
 
         <div className="space-y-3" aria-live="polite">
-          {visibleEntries.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">{active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}</p>}
+          {visibleEntries.length === 0 && dependencyRequests.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">{active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}</p>}
           {visibleEntries.map((entry, index) => {
             const previous = visibleEntries[index - 1];
             const showTurn = entry.turnSeq > 0 && entry.turnSeq !== previous?.turnSeq;
@@ -349,6 +359,15 @@ export function RunStream({ run, onDone, scrollRef }: Props) {
               </Fragment>
             );
           })}
+          {dependencyRequests.map((request) => (
+            <DependencyRequestCard
+              key={request.id}
+              request={request}
+              canApprove={canApproveDependencies}
+              canWhitelist={canWhitelistDependencies}
+              onChanged={() => dependencyChangedRef.current?.()}
+            />
+          ))}
           {finalResponse && (
             <section className="rounded-lg border border-success/30 bg-success/5 p-3" aria-label="最终回复">
               <p className="mb-2 text-xs font-semibold text-success">最终回复</p>

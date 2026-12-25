@@ -14,7 +14,6 @@ import { env } from "./env";
 import {
   artifactsDir,
   runStorageDir,
-  runTmpDir,
   siteDir,
 } from "./paths";
 import type { RunRow } from "./workspace";
@@ -148,19 +147,19 @@ export function previewForPath(filename: string): { mime: string | null; preview
   return { mime: "application/octet-stream", previewKind: "binary" };
 }
 
-function baselineDir(projectId: string): string {
-  return path.join(runTmpDir(projectId), "baseline");
+function baselineDir(projectId: string, runId: string): string {
+  return path.join(runStorageDir(projectId, runId), "baseline");
 }
 
 export async function createRunBaseline(run: RunRow): Promise<void> {
-  const root = baselineDir(run.projectId);
+  const root = baselineDir(run.projectId, run.id);
   await rm(root, { recursive: true, force: true });
   await copySnapshot(siteDir(run.projectId), path.join(root, "site"), SITE_EXCLUDES);
   await copySnapshot(artifactsDir(run.projectId), path.join(root, "artifacts"));
 }
 
-export async function cleanupRunBaseline(projectId: string): Promise<void> {
-  await rm(baselineDir(projectId), { recursive: true, force: true });
+export async function cleanupRunBaseline(projectId: string, runId: string): Promise<void> {
+  await rm(baselineDir(projectId, runId), { recursive: true, force: true });
 }
 
 function makeRow(
@@ -226,7 +225,7 @@ export async function persistRunFileSnapshots(
   run: RunRow,
   previewTarget: string,
 ): Promise<PendingRunFile[]> {
-  const baseline = baselineDir(run.projectId);
+  const baseline = baselineDir(run.projectId, run.id);
   const runRoot = runStorageDir(run.projectId, run.id);
   const sourceTarget = path.join(runRoot, "source");
   const artifactTarget = path.join(runRoot, "artifacts");

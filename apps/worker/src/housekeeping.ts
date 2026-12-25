@@ -117,7 +117,7 @@ async function loadRefs(): Promise<ValidRefs> {
   const successfulRuns = new Set(
     (await pool.query<{ id: string; project_id: string }>(
       `SELECT id, project_id FROM runs
-        WHERE status = 'succeeded'
+        WHERE status IN ('succeeded', 'waiting_approval')
            OR EXISTS (SELECT 1 FROM run_files f WHERE f.run_id = runs.id)`,
     )).rows.map((row) => `${row.project_id}/${row.id}`),
   );

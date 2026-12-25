@@ -108,7 +108,7 @@ async function main(): Promise<void> {
   await syncEgressRules(true);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
-      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials}` +
+      ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials} staleDependencyRequests=${cleaned.staleDependencyRequests}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );

@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID, hardenedArgs } from "./hardening";
 import { allocateEgressIp, egressNetworkArgs } from "./egress-ip";
+import { ensureDependencyInstallEgress } from "./dependency-egress";
 import { workspaceDir } from "./paths";
 
 const execFileAsync = promisify(execFile);
@@ -116,6 +117,49 @@ export async function seedSite(projectId: string): Promise<void> {
     ],
     { timeout: 60 * 1000 },
   );
+}
+
+/** 依赖安装 / 暂存构建专用容器：只挂暂存 site 与缓存，不接触 Pi 凭据或会话。 */
+export async function runDependencyContainer(opts: {
+  containerName: string;
+  stagingSiteDir: string;
+  cacheDir: string;
+  command: string[];
+  network: "registry" | "none";
+  timeoutMs?: number;
+}): Promise<{ stdout: string; stderr: string }> {
+  const networkArgs = opts.network === "registry"
+    ? (await ensureDependencyInstallEgress(), egressNetworkArgs(await allocateEgressIp("dependencyInstall")))
+    : [];
+  const args = [
+    "run", "--rm", "--name", opts.containerName,
+    ...networkArgs,
+    "--memory", "1024m", "--memory-swap", "1536m", "--cpus", String(env.RUN_CPUS),
+    ...hardenedArgs(opts.network === "registry" ? "dependencyInstall" : "oneShot"),
+    "--user", `${RUNNER_UID}:${RUNNER_GID}`,
+    "-e", "NPM_CONFIG_REGISTRY=https://registry.npmjs.org",
+    "-e", "NPM_CONFIG_IGNORE_SCRIPTS=true",
+    "-e", "NPM_CONFIG_AUDIT=false",
+    "-e", "NPM_CONFIG_FUND=false",
+    "-e", "NPM_CONFIG_UPDATE_NOTIFIER=false",
+    "-e", "NPM_CONFIG_CACHE=/cache",
+    "-e", "NPM_CONFIG_USERCONFIG=/tmp/phalanx-empty-npmrc",
+    "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=", "-e", "ALL_PROXY=",
+    "-v", `${opts.stagingSiteDir}:/workspace/site`,
+    "-v", `${opts.cacheDir}:/cache`,
+    "-w", "/workspace/site",
+    env.RUNNER_IMAGE,
+    ...opts.command,
+  ];
+  try {
+    const { stdout, stderr } = await execFileAsync("docker", args, {
+      timeout: opts.timeoutMs ?? 3 * 60 * 1000,
+      maxBuffer: 4 * 1024 * 1024,
+    });
+    return { stdout: String(stdout), stderr: String(stderr) };
+  } finally {
+    await rmContainerForce(opts.containerName);
+  }
 }
 
 export async function rmContainerForce(containerName: string): Promise<void> {

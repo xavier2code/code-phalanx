@@ -5,11 +5,11 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { COMPOSE_NETWORK, PI_IP_RANGE, SKILL_IMPORT_IP_RANGE } from "./egress-constants";
+import { COMPOSE_NETWORK, PI_IP_RANGE, SKILL_IMPORT_IP_RANGE, DEPENDENCY_INSTALL_IP_RANGE } from "./egress-constants";
 
 const execFileAsync = promisify(execFile);
 
-export type EgressIpPool = "pi" | "skillImport";
+export type EgressIpPool = "pi" | "skillImport" | "dependencyInstall";
 
 function toNumber(ip: string): number {
   return ip.split(".").reduce((acc, octet) => acc * 256 + Number(octet), 0);
@@ -20,7 +20,7 @@ function toIp(value: number): string {
 }
 
 export function ipRange(pool: EgressIpPool): [number, number] {
-  const [start, end] = pool === "pi" ? PI_IP_RANGE : SKILL_IMPORT_IP_RANGE;
+  const [start, end] = pool === "pi" ? PI_IP_RANGE : pool === "skillImport" ? SKILL_IMPORT_IP_RANGE : DEPENDENCY_INSTALL_IP_RANGE;
   return [toNumber(start), toNumber(end)];
 }
 

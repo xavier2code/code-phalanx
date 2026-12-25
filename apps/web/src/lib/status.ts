@@ -20,6 +20,7 @@ export const RUN_STATUS_META: Record<string, StatusMeta> = {
   preparing: { label: "准备中", variant: "info" },
   running: { label: "生成中", variant: "info" },
   publishing: { label: "正在发布", variant: "info" },
+  waiting_approval: { label: "等待依赖确认", variant: "warning" },
   succeeded: { label: "已完成", variant: "success" },
   failed: { label: "失败", variant: "destructive" },
   canceled: { label: "已取消", variant: "outline" },
@@ -42,6 +43,7 @@ export function runStatusStep(status: string): number | null {
     case "preparing":
       return 0;
     case "running":
+    case "waiting_approval":
     case "settled":
     case "aborted":
       return 1;
@@ -63,6 +65,7 @@ export function runProgress(
     case "preparing":
       return { current: 0, state: "active" };
     case "running":
+    case "waiting_approval":
     case "settled":
       return { current: 1, state: "active" };
     case "aborted":

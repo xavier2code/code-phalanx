@@ -31,6 +31,8 @@ const ids = {
   r2: "40000000-0000-4000-8000-000000000002",
   r3: "40000000-0000-4000-8000-000000000003",
   r4: "40000000-0000-4000-8000-000000000004",
+  r5: "40000000-0000-4000-8000-000000000005",
+  dependency: "70000000-0000-4000-8000-000000000001",
   c1: "60000000-0000-4000-8000-000000000001",
   c2: "60000000-0000-4000-8000-000000000002",
   c3: "60000000-0000-4000-8000-000000000003",
@@ -106,7 +108,7 @@ async function main() {
     );
     await client.query(
       `INSERT INTO project_conversations (id,project_id,user_id,name,agent_session_id,current_entry_id,updated_at)
-       VALUES ($1,$2,$3,'会员运营方案',$4,'r4-assistant',now())`,
+       VALUES ($1,$2,$3,'会员运营方案',$4,'r5-assistant',now())`,
       [ids.c1, ids.project, userId, ids.session],
     );
     const specs = [
@@ -114,6 +116,7 @@ async function main() {
       { id: ids.r2, status: "succeeded", prompt: "增加门店分层经营看板", start: "r2-user", end: "r2-assistant", parent: "r1-assistant", hours: 4 },
       { id: ids.r3, status: "failed", prompt: "尝试增加错误的数据筛选", start: "r3-user", end: "r3-assistant", parent: "r2-assistant", hours: 3 },
       { id: ids.r4, status: "succeeded", prompt: "修复筛选交互并完善经营复盘", start: "r4-user", end: "r4-assistant", parent: "r3-assistant", hours: 2 },
+      { id: ids.r5, status: "waiting_approval", prompt: "增加更精细的数据分组与去重", start: "r5-user", end: "r5-assistant", parent: "r4-assistant", hours: 1 },
     ];
     for (const run of specs) {
       const created = new Date(Date.now() - run.hours * 3600_000);
@@ -152,6 +155,14 @@ async function main() {
       let seq = 0;
       for (const [kind, payload] of events) await client.query("INSERT INTO run_events (run_id,seq,kind,payload) VALUES ($1,$2,$3,$4)", [run.id, ++seq, kind, JSON.stringify(payload)]);
     }
+
+    await client.query(
+      `INSERT INTO dependency_requests
+        (id,project_id,conversation_id,run_id,tool_call_id,name,version,reason,status)
+       VALUES ($1,$2,$3,$4,'call-demo-dependency','lodash-es','4.17.21',$5,'pending_approval')`,
+      [ids.dependency, ids.project, ids.c1, ids.r5, "需要对门店经营数据进行稳定分组和去重；现有模板依赖没有同等实现，选择 npm 官方精确版本。"],
+    );
+    await client.query("UPDATE runs SET resume_dependency_request_id = $2 WHERE id = $1", [ids.r5, ids.dependency]);
 
     for (const [id, name] of [[ids.c2, "门店经营看板 · 派生"], [ids.c3, "品牌视觉备选 · 派生"]] as const) {
       await client.query(

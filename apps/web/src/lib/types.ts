@@ -1,4 +1,4 @@
-import type { RunFile, RunSessionEntry, RunStatus, SessionStats } from "@phalanx/shared";
+import type { DependencyRequest, RunFile, RunSessionEntry, RunStatus, SessionStats } from "@phalanx/shared";
 export type { SessionStats } from "@phalanx/shared";
 
 export type ProjectRole = "owner" | "editor" | "viewer";
@@ -236,6 +236,7 @@ export interface RunDetails {
   run: Run;
   entries: RunSessionEntry[];
   files: RunFile[];
+  dependencyRequests: DependencyRequest[];
   finalResponse: string | null;
 }
 

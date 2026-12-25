@@ -264,7 +264,7 @@ export async function adminRoutes(app: FastifyInstance) {
         failed: sql<number>`count(*) filter (where ${runs.status} = 'failed')::int`,
         canceled: sql<number>`count(*) filter (where ${runs.status} = 'canceled')::int`,
         timedOut: sql<number>`count(*) filter (where ${runs.status} = 'timed_out')::int`,
-        active: sql<number>`count(*) filter (where ${runs.status} in ('queued', 'preparing', 'running', 'publishing'))::int`,
+        active: sql<number>`count(*) filter (where ${runs.status} in ('queued', 'preparing', 'running', 'publishing', 'waiting_approval'))::int`,
         inputTokens: sql<number>`coalesce(sum(${runs.inputTokens}), 0)::bigint`,
         outputTokens: sql<number>`coalesce(sum(${runs.outputTokens}), 0)::bigint`,
         cacheReadTokens: sql<number>`coalesce(sum(${runs.cacheReadTokens}), 0)::bigint`,

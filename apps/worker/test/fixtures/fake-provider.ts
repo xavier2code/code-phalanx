@@ -79,6 +79,13 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
     },
     { text: "已提交建议记忆，等待成员确认。", stopReason: "stop" },
   ],
+  dependency: [
+    {
+      calls: [{ name: "request_dependencies", args: { name: "lodash-es", version: "4.17.21", reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。" } }],
+      stopReason: "toolUse",
+    },
+    { text: "依赖申请已提交。", stopReason: "stop" },
+  ],
   stream: [
     {
       thinking: "先读取产品资料，再决定页面结构。",

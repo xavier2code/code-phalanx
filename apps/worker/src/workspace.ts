@@ -43,6 +43,9 @@ export interface RunRow {
   agentSessionId: string | null;
   startEntryId?: string | null;
   endEntryId?: string | null;
+  executionSeq: number;
+  resumeDependencyRequestId: string | null;
+  initialOutputHash: string | null;
   provider: string;
   model: string;
   thinkingLevel: string | null;

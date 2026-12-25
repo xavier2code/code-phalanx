@@ -327,7 +327,16 @@ export default function ProjectDetail() {
             <p className="mt-1 line-clamp-2 text-xs break-words text-muted-foreground">{selectedRun.prompt}</p>
           </header>
           <div ref={runScrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable]">
-            <div className="p-4"><RunStream key={currentRun.id} run={currentRun} onDone={invalidateWorkbench} scrollRef={runScrollRef} /></div>
+            <div className="p-4"><RunStream
+              key={currentRun.id}
+              run={currentRun}
+              onDone={invalidateWorkbench}
+              scrollRef={runScrollRef}
+              dependencyRequests={runDetails?.dependencyRequests ?? []}
+              canApproveDependencies={canEdit}
+              canWhitelistDependencies={role === "admin"}
+              onDependencyChanged={invalidateWorkbench}
+            /></div>
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
             {details.isError && <p className="px-4 pb-4 text-xs text-muted-foreground">详细文件清单暂不可用：{errorMessage(details.error)}</p>}

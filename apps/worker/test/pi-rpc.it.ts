@@ -101,7 +101,7 @@ interface Harness {
 
 function startPi(
   ws: string,
-  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills" | "memory"; memoryEnabled?: boolean; extraArgs?: string[] },
+  opts: { sessionId: string; scenario: "happy" | "error" | "compact" | "stream" | "skills" | "memory" | "dependency"; memoryEnabled?: boolean; extraArgs?: string[] },
 ): Harness {
   const nodeDir = path.dirname(process.execPath);
   // 允许 PI_BIN 直接指向 cli.js（Windows 本机验证）；Linux 默认仍是可执行文件。
@@ -668,6 +668,27 @@ async function scenarioMemoryTool(): Promise<void> {
   }
 }
 
+async function scenarioDependencyTool(): Promise<void> {
+  console.log("\n[I] 依赖申请：只提交官方包与精确版本，不直接下载");
+  const ws = await mkWorkspace("dependency-tool", {
+    defaultProvider: "fake", defaultModel: "fake-1", defaultProjectTrust: "never",
+    enableAnalytics: false, quietStartup: true, retry: { enabled: false },
+  });
+  const h = startPi(ws, { sessionId: "it-dependency", scenario: "dependency" });
+  try {
+    await h.rpc.prompt("申请一个数据处理依赖");
+    await Promise.race([h.settled, h.rpc.closed.then(() => { throw new Error(h.stderr()); })]);
+    const call = toolCalls(h.records).find((tool) => tool.tool === "request_dependencies");
+    check(call?.isError === false, "request_dependencies 使用 JSON schema 注册并执行成功", call);
+    check(call?.args.name === "lodash-es" && call?.args.version === "4.17.21", "工具保留包名和精确版本", call?.args);
+    check(call?.text.includes("依赖申请已受理"), "工具只受理申请并等待平台处理", call?.text);
+    check(!(await exists(path.join(ws, "site/node_modules/lodash-es"))), "Pi 容器没有直接下载依赖");
+    check(!h.records.some((record) => record.type === "extension_error"), "没有 extension_error");
+  } finally {
+    await h.close();
+  }
+}
+
 await rm(ROOT, { recursive: true, force: true });
 await mkdir(ROOT, { recursive: true });
 await scenarioHappy();
@@ -678,6 +699,7 @@ await scenarioTreeNavigation();
 await scenarioSessionManagement();
 await scenarioSkills();
 await scenarioMemoryTool();
+await scenarioDependencyTool();
 await scenarioEarlyExit();
 await rm(ROOT, { recursive: true, force: true });
 
