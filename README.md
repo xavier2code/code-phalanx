@@ -36,6 +36,7 @@ A self-hosted collaborative Agent development platform: teams work together in s
 | [docs/backend.md](docs/backend.md) | Backend developers, troubleshooting | Single source of truth for the backend: data model and state machine, storage layout, run lifecycle, preview auth, API overview |
 | [docs/architecture.svg](docs/architecture.svg) | Maintainers, new contributors | System architecture diagram (SVG): four layers, run & publish flows, preview isolation, egress boundaries |
 | [docs/evolution.md](docs/evolution.md) | Maintainers, architects | Evolution from static delivery to general code workspaces, single-host fullstack previews, and external distributed runtime environments |
+| [docs/feature-backlog.md](docs/feature-backlog.md) | Product, developers taking over new work | Handoff backlog for unplanned Agent features (follow-up suggestions, prompt optimization, goal-driven execution, skill self-evolution): status, reusable foundations, proposed design, acceptance criteria, open questions |
 | [docs/pi-agent/](docs/pi-agent/README.md) | Developers who need to understand Pi | Chinese reference for the third-party dependency Pi 1.10.0 (not a code doc for this project) |
 | `runner/resources/*.md` | Runtime injection for generated sites | Not project docs: system prompt and default design language; general delivery rules live here rather than in a built-in skill |
 
