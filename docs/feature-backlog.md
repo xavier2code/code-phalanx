@@ -16,7 +16,7 @@
 
 四项都没有设计、数据模型或路线图记录。
 
-### 已确认的产品决策（2026-12-23）
+### 已确认的产品决策（2026-12-23 / 2026-12-25）
 
 | 功能 | 决策 | 说明 |
 | --- | --- | --- |
@@ -24,8 +24,13 @@
 | 2 提示词优化 | **API 内一次性调用** | 复用 `provider-test.ts` 的 provider 抽象，不新开 worker 容器、不新增出网用途 |
 | 4 目标驱动执行 | **「阻塞」由 Agent 自报** | 通过工具 `report_goal_status` 上报，不做 worker 侧规则推断；目标级累计上限仍作为兜底 |
 | 5 Skill 自进化 | **只做项目级** | 平台级技能仍由管理员上传 / 仓库安装 |
+| 1 提示建议 | **两种继续方式都提供** | 点击建议 = 填入当前会话输入框（新 Run）；「在新会话中继续」= 从该 Run 派生新会话并预填建议；都不自动发送 |
+| 1 提示建议 | **回灌后成功的 Run 也出建议** | 只要 Run 最终 `succeeded` 且调用过 `suggest_follow_ups` 就显示 |
+| 2 提示词优化 | **每日次数上限 + 记录原文** | 默认 20 次 / 人 / 天；原文与优化结果都落库（先过 DLP，高危直接 400、不落库） |
+| 4 目标驱动执行 | **每轮不必更新预览；最大轮数默认不限** | 允许无产物的"思考轮"；`max_rounds` 默认 null，累计兜底是唯一安全网 |
+| 5 Skill 自进化 | **30 天未采纳自动过期** | `pending` 超过 30 天视为 `expired` |
 
-各功能小节中的其余「开放问题」仍待产品确认，开发前请先过一遍。
+所有开放问题均已确认；各小节里标注的数值是建议默认值，开发可按实现微调。
 
 ## 1. 开发前必读的硬约束
 
@@ -82,16 +87,19 @@ Agent 完成回复后，显示可继续追问的建议。
 
 **前端**
 - `run-stream.tsx` 在 Run **成功结束**后、过程区底部渲染建议 chips。
-- 点击 → 填入 `Composer`（`setPrompt`），**不自动发送**（规则 25）；创作区已有草稿时追加并提示，不要静默覆盖。用户发送时就是在当前会话下新建 Run（复用会话的 Pi Session，上下文天然连续），**不需要新的"续写"接口**。
+- 每个 chip 两个动作（已确认两种都提供）：**点击** → 填入当前会话的 `Composer`（`setPrompt`），发送时在当前会话下新建 Run（复用会话的 Pi Session，上下文天然连续）；**「在新会话中继续」**（chip 上的次级按钮）→ 调 `POST /api/runs/:runId/derive` 从该 Run 派生新会话（只 clone Pi 上下文），并把建议预填到新会话的创作区草稿。两者都**不自动发送**（规则 25）；创作区已有草稿时追加并提示，不要静默覆盖。
+- 只要 Run 最终 `succeeded` 就渲染建议，包括门禁失败后回灌修复成功的 Run；没有调用过工具则不显示，不做额外的模型调用兑底。
 
 ### 验收标准
 - [ ] 任务完成后出现 ≤ 3 条简体中文建议；点击填入输入框，不自动发起；发送后在同一会话下新建 Run 并接上上下文。
+- [ ] 「在新会话中继续」创建派生会话，建议作为草稿预填，不自动发起。
+- [ ] 门禁回灌后成功的 Run 也显示建议。
 - [ ] 建议含密钥 / 高危内容时被 DLP 拦下并留审计，运行不受影响。
 - [ ] `pi-rpc.it.ts` 新增场景：假 provider 调用 `suggest_follow_ups` → 落库；重放同一条被拒；运行失败时不显示建议。
 
-### 开放问题（需产品确认）
-- 建议只针对同一会话内追问（新 Run），还是也提供「在新会话中继续」（派生）？建议第一版只做同会话追问。
-- 门禁失败被回灌后成功的 Run 是否也出建议？
+### 开放问题（已全部确认）
+- ~~建议只针对同一会话内追问，还是也提供「在新会话中继续」~~ 已确认：两种都提供。
+- ~~门禁失败被回灌后成功的 Run 是否也出建议~~ 已确认：也出。
 
 ### 规模：S–M（约 1–2 天），无外部依赖。
 
@@ -111,9 +119,9 @@ Agent 完成回复后，显示可继续追问的建议。
 
 **开关（已确认：按人）**：放在**个人中心 → 模型与 Key**（按人开关 + 使用该人的默认 Key），因为费用与 Key 都按人隔离（规则 20）。关闭时 `Composer` 不显示入口。
 
-**数据**：`prompt_optimizations(id, user_id, project_id, model, input_tokens, output_tokens, cost_usd, created_at)`，用于用量与审计。是否保留原文由产品定（可能含敏感信息，可只存长度与哈希）。
+**数据**：`prompt_optimizations(id, user_id, project_id, source_prompt, optimized_prompt, model, input_tokens, output_tokens, cost_usd, created_at)`，用于用量、审计与用户的优化历史。原文与结果都落库（已确认）；落库前先过 DLP，含高危密钥的请求直接 400、不写库。
 
-**API**：`POST /api/settings/prompt/optimize`，入参 `prompt`（≤ 4000 字，与创作区上限一致）+ 可选 `context`（项目名 / 任务类型）；先过 DLP（与"提示词含高危密钥 → 400"同一规则）；返回优化后文案，**由用户决定是否替换**。
+**API**：`POST /api/settings/prompt/optimize`，入参 `prompt`（≤ 4000 字，与创作区上限一致）+ 可选 `context`（项目名 / 任务类型）；先过 DLP（与"提示词含高危密钥 → 400"同一规则）；返回优化后文案，**由用户决定是否替换**。限流：每人每日上限默认 20 次（`@phalanx/shared` 的 `LIMITS`，按北京时间自然日计，与用量统计同一口径），超出返回 429 `prompt_optimize_limit` 并附可读原因。
 
 **提示词**：优化指令做成 `@phalanx/shared` 里的纯函数（规则 31）：只输出改写后的提示词、不执行任务、**不扩写用户没提的需求**、保留原文中的约束与素材引用。
 
@@ -126,11 +134,11 @@ Agent 完成回复后，显示可继续追问的建议。
 - [ ] 供应商 / 网络失败给出可读中文原因，原文不受影响。
 - [ ] 超出每日次数上限时按钮禁用并给出原因（`ReasonTip`）。
 
-### 开放问题
+### 开放问题（已全部确认）
 - ~~开关粒度~~ 已确认按人。
 - ~~调用路径~~ 已确认 API 内一次性调用。
-- 每日次数上限（建议默认 20 次 / 人 / 天，可配）。
-- 是否记录原文（隐私）。
+- ~~每日次数上限~~ 已确认：有，默认 20 次 / 人 / 天（放 `LIMITS`，可配）。
+- ~~是否记录原文~~ 已确认：记录原文与优化结果（先过 DLP）。
 
 ### 规模：M（约 2–3 天，含用量记账与 UI）。
 
@@ -147,19 +155,19 @@ Agent 完成回复后，显示可继续追问的建议。
 ### 建议方案
 
 **数据**
-- `goals(id, project_id, conversation_id uuid → project_conversations, title, description, max_rounds int null, status, current_round int, created_by, created_at, finished_at, last_error)`：目标归属于某个会话，各轮推进复用该会话的 Pi Session。`status` 为自由文本（不加 CHECK，规则 14）：`active` / `paused` / `done` / `blocked` / `usage_limited` / `rounds_exhausted`。
+- `goals(id, project_id, conversation_id uuid → project_conversations, title, description, max_rounds int null, status, current_round int, created_by, created_at, finished_at, last_error)`：目标归属于某个会话，各轮推进复用该会话的 Pi Session。`max_rounds` 默认 null（**已确认：不限**），用户仍可填数字。`status` 为自由文本（不加 CHECK，规则 14）：`active` / `paused` / `done` / `blocked` / `usage_limited` / `rounds_exhausted`。
 - `runs.goal_id uuid null → goals`：**每一轮推进就是同一会话下的一个新 Run**，不引入新的执行单位。
 
 **推进循环（worker，在一个 Run 结束时判断）**
 1. 成功且 Agent 通过工具 `report_goal_status({ status: done | blocked | in_progress, summary })` 上报（**已确认：完成与阻塞都以 Agent 自报为准**，照 `suggest_project_memory` 的模式）→ `done` / `blocked`。
-2. 成功但未完成：`max_rounds` 为 null（不限）或 `current_round < max_rounds` → 在目标所属会话下创建下一个 Run（与用户手动发送走同一条服务端插入逻辑，即 `POST /api/conversations/:conversationId/runs` 的内部函数），提示里带目标、上一轮摘要与"继续推进"指令；**不要用 `follow_up`**（规则 18）；否则 → `rounds_exhausted`。
+2. 成功但未完成：`max_rounds` 为 null（不限）或 `current_round < max_rounds` → 在目标所属会话下创建下一个 Run（与用户手动发送走同一条服务端插入逻辑，即 `POST /api/conversations/:conversationId/runs` 的内部函数），提示里带目标、上一轮摘要与"继续推进"指令；**不要用 `follow_up`**（规则 18）；否则 → `rounds_exhausted`。**每一轮不要求更新当前预览**（已确认）：允许无产物变化的"思考轮"，只要 Run `succeeded` 且 Agent 上报 `in_progress` 就继续。
 3. 用量受限：沿用 `budgetExceededDetail` 与费用 / Token 闸 → `usage_limited`。
 4. 手动暂停：`POST /api/goals/:id/pause` → `paused`；worker 在每轮**开始前**检查状态，paused 不再开新轮（正在跑的一轮建议跑完，避免半成品）。
 5. **「不会改变当前目标」**：推进提示只能追加进度，不得改写 `goals.title / description`；只有 `PATCH` 能改 `max_rounds`。
 
 **与安全闸的关系**
 - 「不限」只去掉目标级轮数上限；**每一个 Run 的费用 / Token / 轮次闸照旧生效**（规则 7 / 22）。
-- 另加**目标级累计兜底**：累计费用 / 累计 Run 数 / 持续时长超限 → `usage_limited`。否则"不限"等于失控。
+- 另加**目标级累计兜底**（「不限」时唯一的安全网）：累计 Run 数或持续时长超限 → `usage_limited`。建议默认值 **50 个 Run / 24 小时**，放平台设置可调。不要以费用为兜底依据：自定义端点的 `cost` 为 0（规则 7），费用闸对它无效。
 
 **互斥**：复用 `runs_one_active_per_project`（`0000_init.sql:170`）与 `claim.ts` 的 `claimNextRun`（`apps/worker/src/claim.ts:171`）；目标推进只是"自动在该会话下创建下一个 Run"，**不引入新队列**；与 `session_operations` 的互斥规则不变（规则 24）。注意所有会话共享同一工作区（规则 21）：目标推进期间该项目其他会话的 Run 会被 `runs_one_active_per_project` 串行化，这是预期行为，前端要能解释"排队中"。
 
@@ -171,17 +179,18 @@ Agent 完成回复后，显示可继续追问的建议。
 - `RunStream` 的 Run 标注「目标第 N 轮」。
 
 ### 验收标准
-- [ ] 最大轮数 = N：成功推进至多 N 轮后停止并显示原因；「不限」时持续到完成 / 阻塞 / 用量受限 / 手动暂停。
+- [ ] 无产物变化的"思考轮"不视为失败，推进继续；累计 Run 数 / 时长触达上限时进入用量受限并显示原因。
+- [ ] 最大轮数 = N：成功推进至多 N 轮后停止并显示原因；「不限」（默认）时持续到完成 / 阻塞 / 用量受限 / 手动暂停。
 - [ ] 暂停后不再开新轮；继续后从下一轮恢复；全程目标描述不变。
 - [ ] 单次运行的费用 / Token / 轮次闸对每一轮仍然生效；目标级累计上限触发时进入用量受限。
 - [ ] `agent_settled` 与 `rpc.closed` 竞速、pi 早退、门禁回灌等既有路径不回归（现有 `pi-rpc.it.ts` 全绿）。
 - [ ] viewer 不能创建 / 暂停 / 修改目标；API 侧强制。
 - [ ] 新工具动作在 `TOOL_LABELS` 有人话翻译；`run_events` 不出现内部术语。
 
-### 开放问题
+### 开放问题（已全部确认）
 - ~~「阻塞」由谁判定~~ 已确认：Agent 自报（工具）。
-- 每轮是否都必须产生新的产物 / 更新当前预览（`projects.current_preview_run_id`），还是允许无产物的"思考轮"？
-- 最大轮数默认值、目标级累计上限的默认值（「不限」时唯一的安全网，必须有）。
+- ~~每轮是否都必须更新当前预览~~ 已确认：不必，允许无产物的"思考轮"。
+- ~~最大轮数默认值~~ 已确认：不限（null）。累计兜底建议默认 50 个 Run / 24 小时，放平台设置可调。
 
 ### 规模：L（约 1–2 周），四项里最大；依赖功能 1 打通的"工具提交 + 审计"模式与会话 / Run 模型，建议排在最后。
 
@@ -198,8 +207,8 @@ Agent 完成回复后，显示可继续追问的建议。
 
 **两阶段（与需求描述一致）**
 
-1. **建议**：一条 `run_message` 成功结束后，Agent 通过工具 `suggest_skill({ name, description, reason, draft })` 提交建议；worker 照 `memory.ts` 的模式写 `skill_suggestions(project_id, run_message_id, name, description, reason, draft, status, created_by, created_at)`，并做：名称合法性（`isValidSkillName`）、大小 / 文件数（`LIMITS`）、DLP、防重放、开关检查。**Agent 不能直接写技能表或技能目录**（守卫拦截 + 审计）。
-2. **采纳与确认**：成员在 UI 采纳 → 为该成员新建一个会话（`POST /api/projects/:id/conversations`）并发送起草提示词（该会话的第一个 Run），提示里包含建议全文与"产出完整 SKILL.md 方案"的要求；Agent 的产出经 `validateSkillUpload` 校验后，由 worker 在事务里写入 `project_skills` / `project_skill_files`（与仓库导入 `persistSkill` 同一写法），记录来源（`source = 'agent'`、`run_message_id`）。重名时走"更新"：展示 diff（名称 / 描述 / frontmatter），成员确认后覆盖。
+1. **建议**：一个 Run 成功结束后，Agent 通过工具 `suggest_skill({ name, description, reason, draft })` 提交建议；worker 照 `memory.ts` 的模式写 `skill_suggestions(project_id, run_id, name, description, reason, draft, status, created_by, created_at, created_at + interval '30 days' AS expires_at)`，并做：名称合法性（`isValidSkillName`）、大小 / 文件数（`LIMITS`）、DLP、防重放、开关检查。**Agent 不能直接写技能表或技能目录**（守卫拦截 + 审计）。**30 天未采纳自动过期**（已确认）：列表接口把 `pending` 且超过 `expires_at` 的行视为 `expired`，worker 启动时的清理顺带把过期行落成 `expired`（照 `housekeeping.ts` 只在启动时做，不加运行时周期任务）。
+2. **采纳与确认**：成员在 UI 采纳 → 为该成员新建一个会话（`POST /api/projects/:id/conversations`）并发送起草提示词（该会话的第一个 Run），提示里包含建议全文与"产出完整 SKILL.md 方案"的要求；Agent 的产出经 `validateSkillUpload` 校验后，由 worker 在事务里写入 `project_skills` / `project_skill_files`（与仓库导入 `persistSkill` 同一写法），记录来源（`source = 'agent'`、`run_id`）。重名时走"更新"：展示 diff（名称 / 描述 / frontmatter），成员确认后覆盖。
 
 **提示词**：会话收尾的「经验复盘」片段与「技能起草」片段都是独立纯函数（规则 31），**只在开关开启时注入**；关闭时既不读取也不生成（对照规则 28 对 `memory_enabled` 的要求）。
 
@@ -210,11 +219,12 @@ Agent 完成回复后，显示可继续追问的建议。
 - [ ] Agent 直接写技能目录被守卫拦截并留审计。
 - [ ] 草稿不合法（缺 frontmatter、路径穿越、超限、含密钥）时被拒并给出中文原因。
 - [ ] 采纳 → 新会话起草 → 校验 → 入库全链路可在 UI 完成；重名走更新并展示 diff。
+- [ ] 超过 30 天未采纳的建议不再出现在待处理列表，状态为已过期。
 - [ ] `pi-rpc.it.ts` 新增场景：建议提交 / 重放被拒 / 开关关闭不生成。
 
 ### 开放问题
 - ~~平台级技能是否也允许自进化~~ 已确认：只做项目级。
-- 建议是否自动过期（如 30 天未采纳自动 dismissed）。
+- ~~建议是否自动过期~~ 已确认：30 天未采纳自动过期。
 
 ### 规模：M–L（约 4–6 天），复用记忆建议与技能校验两套现成管线。
 
