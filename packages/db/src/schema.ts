@@ -167,6 +167,8 @@ export const projects = pgTable(
     currentPreviewRunId: uuid("current_preview_run_id"),
     archivedAt: timestamp("archived_at", { withTimezone: true }),
     memoryEnabled: boolean("memory_enabled").notNull().default(true),
+    /** Skill 自进化建议默认关闭；开启后 Agent 可在 Run 收尾时提交技能建议 */
+    skillEvolutionEnabled: boolean("skill_evolution_enabled").notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
@@ -631,6 +633,29 @@ export const promptOptimizations = pgTable("prompt_optimizations", {
 }, (t) => [
   index("prompt_optimizations_user_day_idx").on(t.userId, t.createdAt),
 ]);
+
+/** Skill 自进化建议：Agent 经 suggest_skill 工具提交；30 天未采纳自动过期。 */
+export const skillSuggestions = pgTable(
+  "skill_suggestions",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    runId: uuid("run_id").references(() => runs.id, { onDelete: "set null" }),
+    toolCallId: text("tool_call_id").notNull(),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    reason: text("reason").notNull(),
+    draft: text("draft").notNull(),
+    status: text("status").notNull().default("pending"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull().default(sql`(now() + interval '30 days')`),
+  },
+  (t) => [
+    uniqueIndex("skill_suggestions_tool_unique").on(t.runId, t.toolCallId),
+    index("skill_suggestions_project_idx").on(t.projectId, t.status, t.createdAt),
+  ],
+);
 
 export const egressAllowlistState = pgTable("egress_allowlist_state", {
   id: smallint("id").primaryKey().default(1),

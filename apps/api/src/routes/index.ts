@@ -10,6 +10,7 @@ import { projectMemoryRoutes } from "./memories";
 import { platformSkillRoutes } from "./platform-skills";
 import { personalMemoryRoutes } from "./personal-memory";
 import { promptOptimizeRoutes } from "./prompt-optimize";
+import { skillEvolutionRoutes } from "./skill-evolution";
 import { profileRoutes } from "./profile";
 import { projectRoutes } from "./projects";
 import { promptTemplateRoutes } from "./prompt-templates";
@@ -31,6 +32,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(profileRoutes);
   await app.register(personalMemoryRoutes);
   await app.register(promptOptimizeRoutes);
+  await app.register(skillEvolutionRoutes);
   await app.register(materialRoutes);
   await app.register(runRoutes);
   await app.register(shareRoutes);

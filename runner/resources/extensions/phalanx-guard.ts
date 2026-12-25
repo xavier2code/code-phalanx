@@ -17,6 +17,7 @@ import path from "node:path";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { dlpRedact, dlpScan } from "./dlp-rules.ts";
 import { normalizeFollowUpItems } from "./follow-up-rules.ts";
+import { normalizeSkillSuggestion } from "./skill-suggestion-rules.ts";
 
 // ---------- 路径规则 ----------
 
@@ -205,6 +206,47 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       }
       return {
         content: [{ type: "text" as const, text: "建议已提交，等待项目成员确认；确认前不会作为项目记忆使用。" }],
+        details: { pending: true },
+      };
+    },
+  });
+
+  // Skill 自进化建议：Run 收尾时分析可复用经验并推荐技能；采纳后在新会话中起草方案，校验后才入库。
+  // 只做项目级；关闭 projects.skill_evolution_enabled 时既不生成也不注入提示。
+  pi.registerTool({
+    name: "suggest_skill",
+    label: "技能建议",
+    description: "分析本次任务中值得复用的经验，推荐一个项目技能（Skill）建议。不会直接创建或更新技能；成员采纳后才会在新会话中起草完整方案。",
+    parameters: {
+      type: "object",
+      properties: {
+        name: { type: "string", description: "技能名（kebab-case，小写字母 / 数字 / 连字符，不超过 64 字）" },
+        description: { type: "string", description: "一句话说明这个技能做什么、什么时候用，不超过 1024 字" },
+        reason: { type: "string", description: "为什么这次任务里的做法值得沉淀为技能，不超过 500 字" },
+        draft: { type: "string", description: "技能草稿（SKILL.md 正文，含 frontmatter），不超过 64KB" },
+      },
+      required: ["name", "description", "reason", "draft"],
+      additionalProperties: false,
+    } as any,
+    async execute(_toolCallId, params: unknown) {
+      const input = normalizeSkillSuggestion(params);
+      if (!input) {
+        return {
+          content: [{ type: "text" as const, text: "技能建议缺少必要字段或超长，未提交。请提供 name / description / reason / draft。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      const dlpHits = dlpScan(input.draft, "high").length + dlpScan(input.description, "high").length + dlpScan(input.reason, "high").length;
+      if (dlpHits > 0) {
+        return {
+          content: [{ type: "text" as const, text: "技能建议疑似包含密钥，未提交。请改为通用做法，不要包含敏感信息。" }],
+          details: { pending: false },
+          isError: true,
+        };
+      }
+      return {
+        content: [{ type: "text" as const, text: "技能建议已提交，等待项目成员采纳；采纳前不会创建或更新任何技能。" }],
         details: { pending: true },
       };
     },

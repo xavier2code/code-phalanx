@@ -8,9 +8,22 @@ import { SkillUploader } from "@/components/skill-uploader";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 import { apiFetch, errorMessage } from "@/lib/api";
 import type { ProjectSkill } from "@/lib/types";
+
+interface SkillSuggestion {
+  id: string;
+  name: string;
+  description: string;
+  reason: string;
+  draft: string;
+  status: "pending" | "accepted" | "dismissed" | "expired";
+  createdAt: string;
+  expiresAt: string;
+}
 
 interface Props {
   projectId: string;
@@ -24,9 +37,40 @@ interface Props {
 export function ProjectSkillsDialog({ projectId, canEdit, archived, onView, onClose }: Props) {
   const qc = useQueryClient();
   const [repoOpen, setRepoOpen] = useState(false);
+  const [evolutionEnabled, setEvolutionEnabled] = useState(false);
+  const [suggestionsOpen, setSuggestionsOpen] = useState(false);
   const skills = useQuery({
     queryKey: ["skills", projectId],
     queryFn: () => apiFetch<{ skills: ProjectSkill[] }>(`/api/projects/${projectId}/skills`),
+  });
+  const suggestions = useQuery({
+    queryKey: ["skill-suggestions", projectId],
+    queryFn: () => apiFetch<{ suggestions: SkillSuggestion[] }>(`/api/projects/${projectId}/skill-suggestions`),
+    enabled: evolutionEnabled,
+  });
+  const acceptSuggestion = useMutation({
+    mutationFn: (suggestionId: string) => apiFetch(`/api/projects/${projectId}/skill-suggestions/${suggestionId}/accept`, { method: "POST", json: {} }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["skill-suggestions", projectId] });
+      toast.success("已采纳，将在新会话中起草完整方案");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  const dismissSuggestion = useMutation({
+    mutationFn: (suggestionId: string) => apiFetch(`/api/projects/${projectId}/skill-suggestions/${suggestionId}/dismiss`, { method: "POST", json: {} }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["skill-suggestions", projectId] });
+      toast.success("已忽略");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
+  });
+  const toggleEvolution = useMutation({
+    mutationFn: (enabled: boolean) => apiFetch(`/api/projects/${projectId}/skill-evolution`, { method: "PATCH", json: { enabled } }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["project", projectId] });
+      toast.success("技能自进化设置已更新");
+    },
+    onError: (err) => toast.error(errorMessage(err)),
   });
   const remove = useMutation({
     mutationFn: (skillId: string) => apiFetch(`/api/projects/${projectId}/skills/${skillId}`, { method: "DELETE" }),
@@ -88,6 +132,60 @@ export function ProjectSkillsDialog({ projectId, canEdit, archived, onView, onCl
               <div className="flex items-center justify-between gap-2">
                 <Button type="button" variant="outline" size="xs" onClick={() => setRepoOpen(true)}>从仓库安装</Button>
                 <span className="text-xs text-muted-foreground">支持公开 GitHub 仓库</span>
+              </div>
+            )}
+
+            {/* Skill 自进化建议开关与建议列表 */}
+            {canEdit && !archived && (
+              <div className="rounded-lg bg-muted/60 p-3 space-y-3">
+                <div className="flex items-start gap-2">
+                  <Checkbox
+                    id="skill-evolution-enabled"
+                    checked={evolutionEnabled}
+                    disabled={toggleEvolution.isPending}
+                    onCheckedChange={(v) => toggleEvolution.mutate(v === true)}
+                    className="mt-0.5"
+                  />
+                  <div className="space-y-0.5">
+                    <Label htmlFor="skill-evolution-enabled" className="text-sm font-medium">技能自进化建议</Label>
+                    <p className="text-xs text-muted-foreground">
+                      {evolutionEnabled
+                        ? "已开启。Agent 在任务收尾时分析可复用经验并推荐技能；采纳后在新会话中起草完整方案，校验后才入库。30 天未采纳自动过期。"
+                        : "默认关闭。开启后 Agent 可以在任务收尾时推荐可复用的技能建议。"}
+                    </p>
+                  </div>
+                </div>
+                {evolutionEnabled && (
+                  <div>
+                    <Button type="button" variant="outline" size="xs" onClick={() => setSuggestionsOpen(!suggestionsOpen)}>
+                      {suggestionsOpen ? "收起建议" : `查看建议（${suggestions.data?.suggestions.filter((s) => s.status === "pending").length ?? 0} 条待处理）`}
+                    </Button>
+                    {suggestionsOpen && (
+                      <div className="mt-2 space-y-2">
+                        {suggestions.isLoading && <p className="text-xs text-muted-foreground">加载建议…</p>}
+                        {suggestions.isError && <p className="text-xs text-destructive">{errorMessage(suggestions.error)}</p>}
+                        {suggestions.data && suggestions.data.suggestions.filter((s) => s.status === "pending").length === 0 && (
+                          <p className="text-xs text-muted-foreground">暂无待处理建议</p>
+                        )}
+                        {suggestions.data?.suggestions.filter((s) => s.status === "pending").map((s) => (
+                          <div key={s.id} className="rounded-lg bg-background p-3 space-y-2">
+                            <div className="flex items-start gap-2">
+                              <div className="min-w-0 flex-1">
+                                <p className="font-mono text-xs font-medium">{s.name}</p>
+                                <p className="mt-0.5 text-xs text-muted-foreground line-clamp-2">{s.description}</p>
+                                <p className="mt-0.5 text-xs text-muted-foreground">{s.reason}</p>
+                              </div>
+                            </div>
+                            <div className="flex gap-2">
+                              <Button type="button" variant="outline" size="xs" disabled={acceptSuggestion.isPending} onClick={() => acceptSuggestion.mutate(s.id)}>采纳并起草</Button>
+                              <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" disabled={dismissSuggestion.isPending} onClick={() => dismissSuggestion.mutate(s.id)}>忽略</Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             {canEdit && <SkillUploader key={projectId} projectId={projectId} disabled={archived} />}

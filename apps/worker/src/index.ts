@@ -5,6 +5,7 @@ import { env } from "./env";
 import { executeRun } from "./executor";
 import { executeSessionOperation } from "./session";
 import { claimNextSkillImport, executeSkillImport } from "./skill-import";
+import { expireStaleSkillSuggestions } from "./skill-evolution";
 import { readWorkerRuntimeSettings, type WorkerRuntimeSettings } from "./platform-settings";
 import { egressNeedsSync, syncEgressRules } from "./egress-sync";
 
@@ -104,12 +105,15 @@ async function main(): Promise<void> {
     process.exit(1);
   }
   const artifacts = Object.values(cleaned.artifacts).reduce((a, b) => a + b, 0);
+  // 启动时把过期 pending 技能建议落成 expired（30 天未采纳自动过期）
+  const expiredSkillSuggestions = await expireStaleSkillSuggestions();
   // 启动时强制同步一次：worker 重启后 iptables 规则可能已丢失，需按数据库里的开关恢复
   await syncEgressRules(true);
   console.log(
     `[worker] started id=${env.WORKER_ID} concurrency=${concurrency} (initial, from env)` +
       ` staleRuns=${cleaned.staleRuns} staleOperations=${cleaned.staleOperations} staleSkillImports=${cleaned.staleSkillImports} staleMaterials=${cleaned.staleMaterials}` +
       ` agentDirsRemoved=${cleaned.agentDirs} containersRemoved=${cleaned.containers}` +
+      (expiredSkillSuggestions > 0 ? ` expiredSkillSuggestions=${expiredSkillSuggestions}` : "") +
       (artifacts > 0 ? ` orphanArtifactsRemoved=${JSON.stringify(cleaned.artifacts)}` : ""),
   );
 
