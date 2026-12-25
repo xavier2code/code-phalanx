@@ -57,6 +57,9 @@ if ! git merge-base --is-ancestor "$BASE" "$TARGET"; then
 fi
 CHANGED=$(git diff --name-only "$BASE" "$TARGET" || true)
 echo "发布 $PREVIOUS_HEAD → $TARGET；构建基线 $BASE"
+# 构建缓存收敛（上半场）：上一轮发布刚构建的层在末尾 prune 时还被当作"使用中"而跳过，到下一次发布前已闲置。
+# 此时先清一次，再在末尾清一次，两头夹住缓存增长；保留 8G 让增量构建仍有加速。
+docker builder prune -af --max-used-space 8GB 2>&1 | tail -1 || true
 
 if grep -q '^runner/' <<< "$CHANGED"; then
   echo "[1/5] runner/ 有改动：重建并冒烟"
@@ -135,8 +138,8 @@ printf '%s\n' "$TARGET" > data/last-deployed-sha
 docker compose ps
 # 日志只保留最近 10 份
 find "$LOG_DIR" -maxdepth 1 -type f -name '*.log' -print0 | xargs -0 ls -1t | tail -n +11 | xargs -r rm -f
-# 构建缓存自动收敛：每次发布都重建镜像，BuildKit 缓存会无限增长（实测一个月 66G，把 80G 的盘占到 71%）。
-# 保留 8G 让增量构建仍有加速，其余回收；失败不影响发布结果。--max-used-space 是 Docker 29 buildx prune
-# 的参数（旧版叫 --keep-storage，已不再列出）。
+# 构建缓存收敛（下半场）：每次发布都重建镜像，BuildKit 缓存会无限增长（实测一个月 66G，把 80G 的盘占到 71%）。
+# 保留 8G 让增量构建仍有加速；刚构建的层此时仍算"使用中"，剩下的交给下一轮开头的 prune。失败不影响发布结果。
+# --max-used-space 是 Docker 29 buildx prune 的参数（旧版叫 --keep-storage，已不再列出）。
 docker builder prune -af --max-used-space 8GB 2>&1 | tail -1 || true
 echo "发布成功：$TARGET"
