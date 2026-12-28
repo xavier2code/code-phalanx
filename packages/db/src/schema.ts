@@ -4,6 +4,7 @@ import {
   bigserial,
   boolean,
   customType,
+  doublePrecision,
   index,
   integer,
   jsonb,
@@ -43,6 +44,10 @@ export const users = pgTable("users", {
   promptOptimizeEnabled: boolean("prompt_optimize_enabled").notNull().default(false),
   role: text("role").notNull().default("member"),
   status: text("status").notNull().default("active"),
+  /** 顶栏天气：成员在个人中心选定的唯一城市；未设置时三列均为 null */
+  weatherCity: text("weather_city"),
+  weatherLat: doublePrecision("weather_lat"),
+  weatherLon: doublePrecision("weather_lon"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 });
@@ -472,6 +477,13 @@ export const platformSettings = pgTable("platform_settings", {
   egressAllowlistEnabled: boolean("egress_allowlist_enabled").notNull().default(false),
   /** 管理员维护的额外允许域名；供应商 / GitHub / npm / pypi 内置在代码里，不写库 */
   egressAllowlist: jsonb("egress_allowlist").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+  /** 顶栏天气服务：默认关闭；凭据私钥只存密文，任何接口都不回传 */
+  weatherEnabled: boolean("weather_enabled").notNull().default(false),
+  weatherApiHost: text("weather_api_host"),
+  weatherKeyId: text("weather_key_id"),
+  weatherIssuer: text("weather_issuer"),
+  weatherProjectId: text("weather_project_id"),
+  weatherPrivateKeyEnc: bytea("weather_private_key_enc"),
   updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: updatedAt(),
 });

@@ -16,6 +16,7 @@ import { BrandBadge } from "@/components/brand-mark";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
+import { WeatherIndicator } from "@/components/weather-indicator";
 import { fetchSession } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
 import Admin from "@/pages/Admin";
@@ -137,6 +138,7 @@ function Layout() {
           </ReducedMotionConfig>
           <div className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             <ActiveRunsIndicator />
+            <WeatherIndicator />
             <NavLink
               to="/account"
               title="个人中心"

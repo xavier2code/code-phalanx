@@ -152,6 +152,10 @@ export interface UserProfile {
   bio: string;
   role: string;
   status: string;
+  /** 顶栏天气：成员选定的唯一城市；未设置时三项均为 null */
+  weatherCity: string | null;
+  weatherLat: number | null;
+  weatherLon: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -183,6 +187,19 @@ export interface UserStats {
 export interface UserProfilePayload {
   profile: UserProfile;
   stats: UserStats;
+}
+
+export type { CityCandidate, WeatherSnapshot } from "@phalanx/shared";
+
+/** 平台级天气服务配置（管理员可读；私钥只回「是否已配置」，永不回传原文或密文） */
+export interface WeatherServiceState {
+  enabled: boolean;
+  apiHost: string;
+  keyId: string;
+  issuer: string;
+  projectId: string;
+  hasPrivateKey: boolean;
+  ready: boolean;
 }
 
 export interface DlpHit {
