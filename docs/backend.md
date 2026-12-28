@@ -58,7 +58,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`)、`personal_memory_enabled`（个人记忆，默认关）、`prompt_optimize_enabled`（提示词优化，默认关） | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。 |
+| `users` | `id` PK、`email` UNIQUE、`name`（昵称）、`image`（头像地址，带版本 query）、`bio`（个人简介，默认空串）、`role` (`member`/`admin`)、`status` (`active`/`disabled`)、`personal_memory_enabled`（个人记忆，默认关）、`prompt_optimize_enabled`（提示词优化，默认关）、`weather_city` / `weather_lat` / `weather_lon`（顶栏天气自选城市，可空） | 额外字段 `role` / `status` / `bio` 在 better-auth 里声明为 `input: false`，注册时无法自填。`status != 'active'` 的会话在 `getSessionUser` 一律视为未登录。`image` 保存 `/api/users/<id>/avatar?v=…`，重新上传会换版本号避免缓存。天气城市只存成员选定的这一个地点（GeoAPI 数据不得批量缓存 / 建索引），由 `PUT/DELETE /api/settings/weather-city` 维护。 |
 | `user_avatars` | `user_id` PK FK CASCADE、`mime_type`（仅 `image/png` / `image/jpeg` / `image/webp`）、`data` (`bytea`)、`size_bytes`、`updated_at` | 头像二进制独立存表，不随 session / 用户列表查询带出；单张 ≤ 1MB，类型只按文件头识别（拒绝 SVG 与伪装 Content-Type）。删除头像时同行删除并置空 `users.image`。 |
 | `sessions` | `token` UNIQUE、`expires_at`、`user_id` FK CASCADE | better-auth 会话。`session.expiresIn = 30 天`、`updateAge = 1 天`：勾选「记住我」时写 30 天持久 cookie；未勾选时 better-auth 写浏览器会话 cookie（无 `Max-Age`，服务端 1 天过期）并附带 `dont_remember` cookie。 |
 | `accounts` | `provider_id`、`account_id`、`password` | 邮箱密码账号的哈希密码存在这里。 |
@@ -74,7 +74,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `platform_settings` | 单行（`id = 1`）、`concurrency`（1~8）、`run_timeout_enabled` / `run_timeout_sec`、`run_max_tokens_enabled` / `run_max_tokens`、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整。**超时和 Token 开关默认 false**，数值仅作为开启时的配置；worker 调度前读取，新 run 启动时快照，已有 run 不中途改变。行不存在时并发/数值回退 `.env`，开关仍为 false。 |
+| `platform_settings` | 单行（`id = 1`）、`concurrency`（1~8）、`run_timeout_enabled` / `run_timeout_sec`、`run_max_tokens_enabled` / `run_max_tokens`、`weather_enabled`（默认 false）、`weather_api_host` / `weather_key_id` / `weather_issuer` / `weather_project_id`、`weather_private_key_enc`（bytea）、`updated_by`、`updated_at` | 管理员在独立「平台设置」页调整。**超时和 Token 开关默认 false**，数值仅作为开启时的配置；worker 调度前读取，新 run 启动时快照，已有 run 不中途改变。行不存在时并发/数值回退 `.env`，开关仍为 false。天气服务（和风）同样默认关闭：`weather_private_key_enc` 只存 AES-GCM 密文（`CREDENTIALS_ENC_KEY`），任何接口都不回传，`readWeatherService` 用 SQL `IS NOT NULL` 判断 `hasPrivateKey` 而不把密文读进内存；`ready = enabled && apiHost && keyId && issuer && projectId && hasPrivateKey`，五项齐全顶栏才可能出现。 |
 
 ### 模型凭据（BYOK）
 
@@ -265,7 +265,7 @@ data/
 | `GET /api/settings/memory` | 已实现 | 仅本人：开关、上限与个人记忆列表。默认关闭，任何成员不能读取他人数据 |
 | `PATCH /api/settings/memory` | 已实现 | body `{ enabled }` 启停个人记忆；关闭后不读取，也不能新增 / 编辑，但仍允许删除旧数据 |
 | `POST /api/settings/memory`、`PATCH/DELETE .../memory/:memoryId` | 已实现 | 仅本人手动维护；正文 ≤ 2000 字、高危 DLP、每人 50 条。设为 shared 或 private → shared 必须 `{ confirmShared: true }`，否则 428；已是 shared 的正文编辑无需重复确认 |
-| `GET/PATCH /api/settings/profile` | 已实现 | 当前登录用户的个人资料与活跃用量。`GET` 返回 `{ profile, stats }`（`profile` 含 `id/name/email/image/bio/role/status`）；`PATCH` body `{ name?, bio? }`（至少一项，昵称 trim 后 1~40 字、简介 trim 后 ≤ 200 字），更新 `users` 后返回 `{ profile }`。`stats` 按北京时间自然日统计：`range`（含今天在内的近 365 天）、`year`（`runs` + `session_operations` 的输入 / 输出 / 缓存读 / 缓存写 token 与估算费用）、`daily`（近一年逐日 `{ date, tokens, costUsd }`，从 `range.from` 到 `range.to` 按日期升序补零，固定 365 项，供前端切片渲染热力图）、`dailyPeak`（近一年单日 Token 最高值 `{ date, tokens }`，无消耗为 `null`）、`streak`（`current` 连续活跃天数：从今天起算，今天尚未活跃则从昨天起算；`todayActive`；`lastActiveDate`）、`totalActiveDays`（全部历史有运行或会话操作的日期数）。活跃 = 当天存在 `runs` 或 `session_operations` 记录（不要求 token > 0） |
+| `GET/PATCH /api/settings/profile` | 已实现 | 当前登录用户的个人资料与活跃用量。`GET` 返回 `{ profile, stats }`（`profile` 含 `id/name/email/image/bio/role/status/weatherCity/weatherLat/weatherLon`）；`PATCH` body `{ name?, bio? }`（至少一项，昵称 trim 后 1~40 字、简介 trim 后 ≤ 200 字），更新 `users` 后返回 `{ profile }`。`stats` 按北京时间自然日统计：`range`（含今天在内的近 365 天）、`year`（`runs` + `session_operations` 的输入 / 输出 / 缓存读 / 缓存写 token 与估算费用）、`daily`（近一年逐日 `{ date, tokens, costUsd }`，从 `range.from` 到 `range.to` 按日期升序补零，固定 365 项，供前端切片渲染热力图）、`dailyPeak`（近一年单日 Token 最高值 `{ date, tokens }`，无消耗为 `null`）、`streak`（`current` 连续活跃天数：从今天起算，今天尚未活跃则从昨天起算；`todayActive`；`lastActiveDate`）、`totalActiveDays`（全部历史有运行或会话操作的日期数）。活跃 = 当天存在 `runs` 或 `session_operations` 记录（不要求 token > 0） |
 | `POST/DELETE /api/settings/avatar`、`GET /api/users/:id/avatar` | 已实现 | 头像上传 / 移除 / 读取（均需登录）。`POST` multipart 字段 `file`：≤ 1MB（413 `avatar_too_large`）、空文件 400 `empty_file`、只按文件头识别 PNG / JPEG / WebP（400 `unsupported_avatar_type`），写入 `user_avatars` 并把带版本号的地址写进 `users.image`，返回 `{ image }`；`DELETE` 幂等删除并置空 `image`；`GET` 返回图片字节，`Content-Type` 按存储值、`X-Content-Type-Options: nosniff`、`Cache-Control: private, max-age=3600`，不存在 404 `avatar_not_found` |
 | `GET/POST /api/settings/credentials`、`DELETE /api/settings/credentials/:id`、`POST .../default` | 已实现 | Key 加密落库，列表脱敏；删除默认 Key 自动提升最新的剩余 Key |
 | `POST /api/settings/credentials/:id/test` | 已实现 | 解密 Key 后按协议类型（anthropic-messages / openai-responses / openai-completions / google-generative-ai）发一次 `ping` 最小请求（20s 超时，401/403/404/429/5xx 归一为中文提示），结果写回 `last_test_status / last_test_error / last_tested_at` 并返回 `{ ok, error, latencyMs, model }`；模型取 `defaultModel`，没有则退到预设推荐模型 |
@@ -283,6 +283,13 @@ data/
 | `POST /api/projects/:id/memory/suggestions/:id/reject` | 已实现 | editor+；pending → rejected，不进入正式记忆 |
 | `GET /api/settings/egress` | 已实现 | 任意登录用户可读：开关、管理员域名、内置域名、当前生效域名、IP 数、最近同步时间与错误。`syncedAt === null` 表示已保存但尚未应用 |
 | `PATCH /api/admin/settings/egress` | 已实现 | 仅管理员。body `{ enabled?, hosts? }`（整体替换域名列表，每行一个主机名或 IPv4 / 网段）；格式无效 400 `invalid_egress_host`。落库前规范化，只改开关不丢域名；保存后置 `synced_at = NULL` 让 worker 立即同步 |
+| `GET /api/settings/weather` | 已实现 | 任意登录用户可读，只返回 `{ weather: { ready } }`（服务是否就绪）；凭据与 API Host 一律不出这个接口。前端据此决定是否渲染个人中心「天气城市」行 |
+| `GET /api/weather` | 已实现 | 顶栏天气数据。未设城市或服务未就绪返回 `{ weather: null }`（前端整块不渲染、不弹错误，查询 `meta.silentError`）；否则按选定经纬度并发调和风 current / daily(3 天) / alert 三个 v1 接口，归一化为 `{ place, now, days, alerts, attributions }`。上游用私钥签的 EdDSA JWT（`@phalanx/shared/weather-jwt`，`iat=now-30`、`exp+900`）作 Bearer，归一化纯函数在 `@phalanx/shared`（浏览器安全）。服务端缓存 10 分钟（失败缓存 60 秒）、同坐标 inflight 去重、上限 200 条；`attributions` 逐条原文合并，前端必须与数据同屏展示（和风许可要求） |
+| `GET /api/weather/cities?q=` | 已实现 | 任意登录用户；`q` trim 后 2~40 字。服务未就绪 503 `weather_unavailable`，上游失败 502 `weather_upstream_failed`。透传 GeoAPI v2 `city/lookup`（`number=10`、`lang=zh`），**不缓存 / 不落库**（和风许可禁止批量缓存 GeoAPI） |
+| `PUT /api/settings/weather-city` | 已实现 | 仅本人；body `{ name, lat, lon }`（name 1~80 字、lat ±90、lon ±180）。服务未就绪 503 `weather_unavailable`；写入 `users.weather_city/lat/lon`，返回 `{ city }` |
+| `DELETE /api/settings/weather-city` | 已实现 | 仅本人；幂等清空三个天气城市列，返回 `{ city: null }`（不要求服务就绪） |
+| `GET /api/admin/settings/weather` | 已实现 | 仅管理员；返回 `readWeatherService()` 投影（`enabled/apiHost/keyId/issuer/projectId/hasPrivateKey/ready`），**不含私钥密文** |
+| `PATCH /api/admin/settings/weather` | 已实现 | 仅管理员；部分更新 `{ enabled?, apiHost?, keyId?, issuer?, projectId?, privateKey? }`（至少一项）。`apiHost` 经 `normalizeWeatherHost` 校验（只接受主机名，拒绝协议 / 端口 / 路径 / 回环 / 云元数据），无效 400 `invalid_weather_host`；`privateKey` 只写不读、留空保持原值，落库前用 `createPrivateKey` 确认是 Ed25519（否则 400 `invalid_weather_key`）再 AES-GCM 加密；保存后 `clearWeatherCache()` 立即生效，响应只回投影字段 |
 | `POST /api/skills/imports/discover` | 已实现 | 异步解析公开仓库。body `{ scope, projectId?, sourceUrl }`；平台仅 admin，项目 editor+ 且未归档。返回 202 与 queued 任务，同一用户最多 3 个活跃导入 |
 | `POST /api/skills/imports` | 已实现 | 异步安装选中技能，额外 body `{ skillName }`；下载后经统一校验写库并返回来源元数据 |
 | `GET /api/skills/imports/:id` | 已实现 | 轮询任务状态 / 候选 / 结果。平台任务登录可读，项目任务按项目可见权限；前端每 1.5s 轮询活跃任务 |
