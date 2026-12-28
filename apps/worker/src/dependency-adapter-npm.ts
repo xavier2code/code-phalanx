@@ -27,7 +27,7 @@ async function npmContext(context: DependencyAdapterContext) {
     if (credential.authType === "bearer") lines.push(`${prefix}:_token=${credential.secret}`, `${prefix}:always-auth=true`);
     else lines.push(`${prefix}:_auth=${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`, `${prefix}:always-auth=true`);
   }
-  await writeFile(path.join(configDir, "npmrc"), lines.join("\n") + "\n", { mode: 0o644 });
+  await writeFile(path.join(configDir, "npmrc"), `${lines.join("\n")}\n`, { mode: 0o644 });
   const ca = await writeCaBundles(root, context.credentials);
   await chownRecursive(configDir);
   if (ca.dir) await chownRecursive(ca.dir);

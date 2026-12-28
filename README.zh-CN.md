@@ -209,6 +209,8 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 | 命令 | 作用 |
 |---|---|
 | `pnpm typecheck` | 全仓 `tsc --noEmit` |
+| `pnpm lint` | Biome 正确性与可达性检查 |
+| `pnpm format` | Biome 格式化；与功能改动分开提交 |
 | `pnpm db:migrate` | 应用未执行的 SQL 迁移（记录在 `_migrations`） |
 | `pnpm --filter @phalanx/db generate` | 改完 `schema.ts` 后用 drizzle-kit 生成新迁移 |
 | `pnpm build:runner` | 重建运行镜像 `phalanx/pi-runner:local` |
@@ -230,7 +232,7 @@ docker compose build --build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.
 - 运行镜像：Dockerfile（pi + markitdown + unzip + 模板依赖）、精简系统提示与可选设计参考（无内置技能或强制配色主题）、守卫扩展与 DLP 规则。
 - 工程：CI 四个验证 job（typecheck + web 打包 / worker RPC 集成 + 单测 / API 冒烟（postgres:16 service）/ runner 镜像构建 + 8 场景冒烟），全部通过后 main 自动部署生产；验证 job 零 secrets，`PI_OFFLINE=1` 禁止自动联网；`deploy/hardening.json` 是加固 flag 唯一来源，TS 与 Python 拼装结果逐字节一致有单测守着。
 
-**状态（2026-12-25）**：`pnpm typecheck` 全绿；API 测试 28/28、worker 单测（含追问建议与技能导入错误归一化）、pi RPC 集成测试（含手动 compact / new_session、`--skill` 技能加载、`suggest_follow_ups` 工具）、runner 冒烟（7 条路径）与 Caddyfile 校验均在 CI 通过。、worker 单测 60 条、pi RPC 集成测试（含手动 compact / new_session 与 `--skill` 技能加载）与 runner 8 场景冒烟、Caddyfile 校验在 CI 执行；其中自定义技能相关改动已在本地通过 typecheck、worker 单测、pi RPC 集成测试与 API 冒烟（未在本机跑 Docker 版 runner 冒烟）。服务器资源监控已通过 typecheck、API 测试与本地浏览器 UI 验证（5 秒自动刷新、立即刷新、暗色模式、窄屏）。项目技能查看与在线编辑已通过 typecheck、web 构建、API 冒烟与本地浏览器 UI 验证（头部技能弹窗、编辑保存后列表与详情同步、只读成员只读查看）。多文件技能包（文件夹 / `.zip` 上传、`project_skill_files` 存储、弹窗附带文件清单、`fileCount` 徽标、编辑 SKILL.md 保留附带文件、级联删除）已通过 typecheck、web 构建、worker 单测、pi RPC 集成测试、API 冒烟与本地浏览器 UI 验证。平台级技能（前台页面、管理员管理接口、worker 同步与无内置技能的平台 → 项目优先级）已通过 typecheck、API 冒烟、worker 单测与真实 pi 技能加载测试。真实模型的生成 → 迭代链路已通过 UI 验收；会话派生（Pi 上下文 clone）已通过真实 Pi RPC 集成测试与浏览器核心交互验证；个人记忆（作用域过滤、本人隔离与共享项目隐私）已通过 typecheck、web build、API 冒烟和 worker 单测。项目卡片默认图标与参与人数已通过 API / web typecheck、web build，以及桌面明暗主题和 390px 移动端 Playwright 检查，无横向溢出或页面错误。个人资料、头像与近一年活跃用量统计已通过 typecheck、web 构建、API 冒烟（含格式 / 大小限制与统计隔离）与本地浏览器 UI 验证；线上 `https://app.xavier2book.site/api/health` 返回 200。
+**状态（2026-12-25）**：`pnpm typecheck` 与 `pnpm lint` 全绿；API 测试 31/31、worker 单测、pi RPC 集成测试（含手动 compact / new_session、`--skill` 技能加载、`suggest_follow_ups` 工具）、runner 冒烟（7 条路径）与 Caddyfile 校验均在 CI 通过。
 
 **待办（按优先级）**：
 

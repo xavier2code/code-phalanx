@@ -39,7 +39,7 @@ assert.deepEqual(
   ],
   "含密钥的条目被丢弃",
 );
-assert.deepEqual(sanitizeFollowUpItems({ items: ["ghp_" + "a".repeat(36)] }), [], "全是密钥则为空，落库前直接返回");
+assert.deepEqual(sanitizeFollowUpItems({ items: [`ghp_${"a".repeat(36)}`] }), [], "全是密钥则为空，落库前直接返回");
 // 先过滤再截断：模型给了 4 条、其中 1 条含密钥，剩下 3 条合法的都能保留
 assert.deepEqual(
   sanitizeFollowUpItems({ items: ["AKIAIOSFODNN7EXAMPLE", "一", "二", "三"] }).map((item) => item.text),

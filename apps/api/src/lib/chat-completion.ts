@@ -91,7 +91,6 @@ function buildRequest(input: ChatCompletionInput): { url: string; init: RequestI
         },
       };
     }
-    case "openai-completions":
     default: {
       return {
         url: `${base}/chat/completions`,
@@ -114,7 +113,6 @@ function extractText(api: string, data: any): string {
     case "openai-responses":
       // responses 的输出在 output[].content[].text
       return (data?.output ?? []).flatMap((o: any) => (o?.content ?? []).filter((c: any) => c.type === "output_text").map((c: any) => c.text)).join("") || data?.output_text || "";
-    case "openai-completions":
     default:
       return data?.choices?.[0]?.message?.content ?? "";
   }
@@ -128,7 +126,6 @@ function extractUsage(api: string, data: any): { inputTokens: number; outputToke
       return data?.usageMetadata ? { inputTokens: data.usageMetadata.promptTokenCount ?? 0, outputTokens: data.usageMetadata.candidatesTokenCount ?? 0 } : null;
     case "openai-responses":
       return data?.usage ? { inputTokens: data.usage.input_tokens ?? 0, outputTokens: data.usage.output_tokens ?? 0 } : null;
-    case "openai-completions":
     default:
       return data?.usage ? { inputTokens: data.usage.prompt_tokens ?? 0, outputTokens: data.usage.completion_tokens ?? 0 } : null;
   }

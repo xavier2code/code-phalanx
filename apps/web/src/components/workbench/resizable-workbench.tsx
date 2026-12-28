@@ -68,7 +68,7 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
   ];
   return (
     <div className="workbench-scrollbar flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border/70 bg-background">
-      <div className="flex shrink-0 gap-1 border-b border-border/70 bg-muted/60 p-2" role="group" aria-label="工作台面板">
+      <fieldset className="flex min-w-0 shrink-0 gap-1 border-0 border-b border-border/70 bg-muted/60 p-2" aria-label="工作台面板">
         {tabs.map((tab) => (
           <Button
             key={tab.id}
@@ -82,7 +82,7 @@ export function ResizableWorkbench({ projectId, left, center, right, activePanel
             {tab.label}
           </Button>
         ))}
-      </div>
+      </fieldset>
       <div className="min-h-0 flex-1">
         <div className={cn("h-full min-h-0", activePanel !== "tree" && "hidden")}>{left}</div>
         <div className={cn("h-full min-h-0", activePanel !== "create" && "hidden")}>{center}</div>

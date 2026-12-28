@@ -35,6 +35,7 @@ function isTooLarge(err: unknown): boolean {
 }
 function cleanFilename(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 上传文件名必须清理控制字符，不能放宽
   return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 

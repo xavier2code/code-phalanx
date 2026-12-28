@@ -23,7 +23,7 @@ export async function dependencyRoutes(app: FastifyInstance) {
 
     const request = await db.transaction(async (tx) => {
       const [current] = await tx.select().from(dependencyRequests).where(eq(dependencyRequests.id, id)).for("update");
-      if (!current || current.status !== "pending_approval") {
+      if (current?.status !== "pending_approval") {
         throw new HttpError(409, "dependency_request_decided", "该依赖申请已经处理");
       }
       const now = new Date();

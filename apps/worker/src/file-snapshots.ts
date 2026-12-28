@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { Dirent } from "node:fs";
 import {
   copyFile,
   mkdir,
@@ -72,7 +73,7 @@ async function walkFiles(root: string, excludes: Set<string> = new Set()): Promi
   const out: FileInfo[] = [];
   let totalBytes = 0;
   async function walk(current: string): Promise<void> {
-    let entries;
+    let entries: Dirent[];
     try {
       entries = await readdir(current, { withFileTypes: true });
     } catch (err) {

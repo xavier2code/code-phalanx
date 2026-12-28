@@ -15,6 +15,7 @@ export function ReasonTip({
   return (
     <Tooltip>
       <TooltipTrigger asChild>
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: disabled 按钮不聚焦，用可聚焦容器让原因说明支持键盘访问 */}
         <span tabIndex={0} className="inline-flex">
           {children}
         </span>

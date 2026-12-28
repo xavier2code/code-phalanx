@@ -40,7 +40,7 @@ export function parseDirectDependency(ecosystem: string, value: unknown, reason:
     : /^[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+$/.test(name);
   const validVersion = ecosystem === "go"
     ? /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/.test(version)
-    : /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(version) && !/[\[\](),*+]/.test(version);
+    : /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(version) && !/[[\](),*+]/.test(version);
   if (!validName || !validVersion) throw new Error(`${ecosystem} 依赖坐标或精确版本无效：${name}@${version}`);
   return { name, version, reason };
 }

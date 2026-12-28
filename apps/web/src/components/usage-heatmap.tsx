@@ -197,10 +197,9 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                   </span>
                 ))}
               </div>
-              <div
-                className="grid"
+              <fieldset
+                className="grid min-w-0 border-0"
                 style={{ ...gridStyle, rowGap: "var(--heat-gap)" }}
-                role="group"
                 aria-label="每日 Token 消耗热力图"
               >
                 {WEEKDAY_LABELS.map((label, weekday) => (
@@ -252,7 +251,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                     })}
                   </Fragment>
                 ))}
-              </div>
+              </fieldset>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">

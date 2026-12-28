@@ -4,6 +4,7 @@
  * 本模块顶层不 import ./db 与 ./paths，纯函数可独立单测。
  */
 import { readdir, rm, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
 import path from "node:path";
 
 export interface ValidRefs {
@@ -89,7 +90,7 @@ async function listLeafDirs(root: string): Promise<Array<{ pid: string; mid: str
 async function listMaterialMd(root: string): Promise<Array<{ pid: string; mid: string; mtimeMs: number }>> {
   const out: Array<{ pid: string; mid: string; mtimeMs: number }> = [];
   for (const pid of await listDirs(root)) {
-    let entries;
+    let entries: Dirent[];
     try {
       entries = await readdir(path.join(root, pid), { withFileTypes: true });
     } catch (err) {

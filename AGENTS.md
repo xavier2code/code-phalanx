@@ -18,6 +18,8 @@
 ```bash
 pnpm install                                   # 已有 pnpm-lock.yaml，--frozen-lockfile 可过
 pnpm typecheck                                 # 全仓 tsc --noEmit；提交前必须绿
+pnpm lint                                      # Biome 正确性与可达性检查；CI 同跑
+pnpm format                                    # Biome 格式化（单独提交，不与功能改动混在一起）
 pnpm --filter @phalanx/worker test:it          # 真实 pi + 假 provider 的 RPC 集成测试；零 token，需本机装有 pi
 python3 deploy/smoke_runner.py                 # 服务器上：在加固容器里验证 runner 镜像（需 Docker 与已构建的镜像）
 pnpm build:runner                              # 重建 runner 镜像（国内加镜像源 build-arg，见 README「部署」）
@@ -66,6 +68,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 ## 代码约定
 
 - 提交：conventional commits，中文标题（`feat:` / `fix:` / `test:` / `docs:` / `build:` / `chore:`），正文写"为什么"和"怎么验证的"。
+- 规范工具链是 Biome（`biome.json`）：`pnpm lint` 必须与 typecheck 一起通过；`pnpm format` 只做格式化并单独提交。CI 暂不做全库格式检查，避免把历史样式差异变成阻塞项。
 - 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
 - 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
 - 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。

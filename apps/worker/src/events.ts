@@ -49,7 +49,8 @@ export class RunRecorder {
         if (this.pendingDelta && this.pendingDelta.key !== groupKey) {
           await this.flushDelta();
         }
-        const pending = this.pendingDelta ?? (this.pendingDelta = { kind, key: groupKey, meta, parts: [] });
+        const pending = this.pendingDelta ?? { kind, key: groupKey, meta, parts: [] };
+        this.pendingDelta = pending;
         pending.parts.push(delta);
         if (!this.deltaTimer) {
           this.deltaTimer = setTimeout(() => {

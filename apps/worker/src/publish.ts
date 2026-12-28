@@ -3,7 +3,7 @@ import { cp, mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
 import { pool } from "./db";
-import { persistRunFileSnapshots } from "./file-snapshots";
+import { persistRunFileSnapshots, type PendingRunFile } from "./file-snapshots";
 import { previewsDir, siteDir, storageDir } from "./paths";
 import { runOneShot } from "./sandbox";
 import { assertSiteGate } from "./site-gate";
@@ -62,7 +62,7 @@ export async function publishCurrentPreview(run: RunRow): Promise<{ runId: strin
     { cwd: site, timeout: 60 * 1000 },
   );
 
-  let runFiles;
+  let runFiles: PendingRunFile[];
   try {
     runFiles = await persistRunFileSnapshots(run, previewTarget);
   } catch (err) {

@@ -104,9 +104,15 @@ export function FilePreview({ file }: { file: RunFile }) {
         ) : file.previewKind === "html" && revisionAvailable ? (
           <iframe src={fileUrl(file, revision)} title={file.path} sandbox="allow-scripts" className="h-full min-h-[420px] w-full rounded-lg border bg-white" />
         ) : file.previewKind === "audio" && revisionAvailable ? (
-          <audio controls src={fileUrl(file, revision)} className="w-full" />
+          <>
+            {/* biome-ignore lint/a11y/useMediaCaption: 用户上传的音频没有可用字幕轨 */}
+            <audio controls src={fileUrl(file, revision)} className="w-full" />
+          </>
         ) : file.previewKind === "video" && revisionAvailable ? (
-          <video controls src={fileUrl(file, revision)} className="max-h-full w-full" />
+          <>
+            {/* biome-ignore lint/a11y/useMediaCaption: 用户上传的视频没有可用字幕轨 */}
+            <video controls src={fileUrl(file, revision)} className="max-h-full w-full" />
+          </>
         ) : file.previewKind === "binary" || !hasConverted ? (
           <div className="grid h-40 place-items-center text-center text-xs text-muted-foreground"><FileQuestion className="mx-auto mb-2 size-6" />此格式不支持内嵌预览，请下载查看。</div>
         ) : textual ? (

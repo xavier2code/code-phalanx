@@ -1,4 +1,4 @@
-import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { cp, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "./db";
 import { dependencyInstallDir, siteDir } from "./paths";
@@ -78,7 +78,7 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
 
 /** 在暂存区解析直接 / 传递依赖；source_only 解析完成后才进入人工审批。 */
 export async function resolveDependencyRequest(request: DependencyRequestRow, recorder: RunRecorder): Promise<DependencyRequestRow> {
-  let current = await updateRequest(request.id, "resolving", recorder);
+  const current = await updateRequest(request.id, "resolving", recorder);
   const { root } = await prepareStaging(request);
   try {
     const context = await contextFor(current, recorder);

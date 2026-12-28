@@ -42,6 +42,7 @@ export function inspectSkillEntryPath(raw: string): SkillEntryPathResult {
   if (p.endsWith("/")) return { kind: "skip" };
   while (p.startsWith("./")) p = p.slice(2);
   if (p.length === 0) return { kind: "skip" };
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 技能路径必须拒绝控制字符，规则有意如此
   if (/[\u0000-\u001f\u007f]/.test(p)) {
     return { kind: "invalid", code: "invalid_skill", error: "文件路径包含非法控制字符" };
   }

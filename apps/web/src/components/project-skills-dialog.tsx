@@ -67,7 +67,8 @@ export function ProjectSkillsDialog({ projectId, canEdit, archived, onView, onCl
   });
   const toggleEvolution = useMutation({
     mutationFn: (enabled: boolean) => apiFetch(`/api/projects/${projectId}/skill-evolution`, { method: "PATCH", json: { enabled } }),
-    onSuccess: () => {
+    onSuccess: (_, enabled) => {
+      setEvolutionEnabled(enabled);
       void qc.invalidateQueries({ queryKey: ["project", projectId] });
       toast.success("技能自进化设置已更新");
     },

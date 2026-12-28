@@ -107,7 +107,7 @@ export function DependencyRepositoriesCard() {
           <CardAction><Button type="button" onClick={() => setRepositoryOpen(true)}><Plus />新增仓库</Button></CardAction>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div ref={listRef} className="subtle-scrollbar h-80 overflow-y-auto rounded-lg border border-border/60 bg-muted/10" aria-label="依赖仓库列表">
+          <section ref={listRef} className="subtle-scrollbar h-80 overflow-y-auto rounded-lg border border-border/60 bg-muted/10" aria-label="依赖仓库列表">
             {repositories.isLoading ? (
               <div className="p-2"><Skeleton className="h-[296px] w-full" /></div>
             ) : repositories.isError ? (
@@ -152,7 +152,7 @@ export function DependencyRepositoriesCard() {
                 ))}
               </ul>
             )}
-          </div>
+          </section>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>共 {rows.length} 个仓库 · 第 {currentPage} / {pageCount} 页</span>
             <div className="flex gap-2">

@@ -89,7 +89,6 @@ function buildRequest(input: TestProviderInput): { url: string; init: RequestIni
         },
       };
     }
-    case "openai-completions":
     default: {
       return {
         url: `${base}/chat/completions`,

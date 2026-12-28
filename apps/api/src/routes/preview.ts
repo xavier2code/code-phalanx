@@ -8,7 +8,6 @@ import { env } from "../env";
 import { loadVisibleProject } from "../lib/access";
 import { HttpError } from "../lib/errors";
 import {
-  EXCHANGE_TTL_SEC,
   MEMBER_COOKIE_TTL_SEC,
   PREVIEW_COOKIE,
   SHARE_COOKIE,

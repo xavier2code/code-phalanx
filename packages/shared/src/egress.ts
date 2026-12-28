@@ -68,7 +68,7 @@ export function normalizeEgressHost(raw: string): Omit<EgressHost, "source"> | n
     return { host: value, kind: "cidr" };
   }
   // 到这里不应再有 / 或 :，否则是路径或端口
-  if (/[\/:]/.test(value)) return null;
+  if (/[/:]/.test(value)) return null;
   if (isIpv4(value) === 4) return { host: value, kind: "ip" };
   // 全数字加点但不是合法 IPv4（如 999.1.1.1）：不是有效主机名，也不是可用地址
   if (/^[0-9.]+$/.test(value)) return null;

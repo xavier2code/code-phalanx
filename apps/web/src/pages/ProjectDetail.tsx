@@ -295,7 +295,7 @@ export default function ProjectDetail() {
     const base = currentPrompt.trim();
     return base ? `${base}\n${text}` : text;
   };
-  const useSuggestion = (text: string) => {
+  const handleSuggestion = (text: string) => {
     const appended = currentPrompt.trim().length > 0;
     applyPrompt(withDraft(text));
     if (appended) toast.message("已追加到创作区现有内容之后");
@@ -358,7 +358,7 @@ export default function ProjectDetail() {
               canApproveDependencies={canEdit}
               onDependencyChanged={invalidateWorkbench}
               suggestions={runDetails?.suggestions}
-              onUseSuggestion={canEdit && !archived ? useSuggestion : undefined}
+              onUseSuggestion={canEdit && !archived ? handleSuggestion : undefined}
               onContinueInNewConversation={canDeriveCurrentConversation ? continueInNewConversation : undefined}
             /></div>
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}

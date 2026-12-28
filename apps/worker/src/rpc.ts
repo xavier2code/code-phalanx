@@ -78,8 +78,9 @@ export class PiRpc {
   // 只按 LF 切分 JSONL；不要用 readline——它会把 U+2028/U+2029 也当行边界
   private feed(chunk: string): void {
     this.buffer += chunk;
-    let idx: number;
-    while ((idx = this.buffer.indexOf("\n")) >= 0) {
+    while (true) {
+      const idx = this.buffer.indexOf("\n");
+      if (idx < 0) break;
       const line = this.buffer.slice(0, idx).replace(/\r$/, "");
       this.buffer = this.buffer.slice(idx + 1);
       if (!line.trim()) continue;
