@@ -133,7 +133,7 @@ components:
     focus: "border-ring + ring-[3px] ring-ring/40"
   dropdown-menu:
     component: DropdownMenu (components/ui/dropdown-menu.tsx)
-    content: "玻璃浮层 + rounded-xl + .popover-enter（与 Select / ActiveRunsIndicator 下拉一致）"
+    content: "玻璃浮层 + rounded-xl，进出场由 Animate UI primitive 负责（与 Select 下拉一致）"
   alert:
     component: Alert
     default: "bg-muted/60 text-card-foreground（替代卡中卡式 bg-card 边框）"
@@ -317,13 +317,13 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 
 ## Motion
 
-- 交互动效统一用 `@animate-ui/react` + `motion`：Radix 浮层经 `@animate-ui/react/primitives/radix-ui` 替换 import（保持原 props / data-slot），按钮按压用 `spring.press`，菜单用 `transition.menu`（220ms），折叠用 `transition.disclosure`（350ms），选中高亮用 `spring.selection`，文本 / 状态切换用 `transition.swap`（150ms + 2px 轻模糊）；不要自写一套平行动效参数。
+- 交互动效统一用 `@animate-ui/react` + `motion`：Radix 浮层与 `Checkbox` 经 `@animate-ui/react/primitives/radix-ui` 替换 import（保持原 props / data-slot），按钮按压用 `spring.press`，菜单用 `transition.menu`（220ms），折叠用 `transition.disclosure`（350ms），选中高亮用 `spring.selection`，文本 / 状态切换用 `transition.swap`（150ms + 2px 轻模糊），勾选 / 取消用 `transition.check` / `transition.uncheck`（300ms 描边画入 / 画出勾号）；不要自写一套平行动效参数。
 - 时长 token：`--motion-fast` 120ms / `--motion-base` 200ms / `--motion-slow` 300ms；展示型动效（滚动换字 300ms、进度光带 1.6s）另用 `--ease-editorial`（expo-out）；列表错峰、弹层与标签滑块统一用 `--ease-spring`（`ease-spring`）。
 - 展示型动效只做 hover / 状态增强：不得成为触发操作的唯一途径，也不能延迟状态反馈。所有新增入场 / 位移动画只在 `@media (prefers-reduced-motion: no-preference)` 下挂类，base 样式即最终可见态。
 - 页面与列表入场：路由切换时 `App.tsx` 给 `Outlet` 包 `key={location.pathname}` 的 `.page-enter` 并回到页顶；卡片网格 / 列表用 `.stagger-list`（子项按 nth-child 错峰 40ms 起，最多 320ms），新出现的单块（告警、思考、正文、错误、运行过程卡、预览切换）用 `.rise-in` / `.preview-enter` / `.tab-panel`。项目卡 hover 用 `transition-[translate,box-shadow] duration-300 ease-spring hover:-translate-y-1` 浮起并换 `shadow-(--shadow-lift)`。
 - 分段切换统一用 `components/ui/segmented-tabs.tsx` 的 `SegmentedTabs`（项目筛选、历史类型、管理页分区）：凹陷轨道 + 选中滑块用同一个 `motion.span layoutId` 在选项间滑动（`ReducedMotionConfig` 下直接落位），选项是 `button aria-pressed`；不要再用多个 `Button` 手工拼 tab，也不要回到手写 ResizeObserver 滑块。
 - 折叠面板统一用 `components/ui/animated-disclosure.tsx` 的 `AnimatedDisclosure`：高度 0 ↔ auto + 淡入 + 2px 轻模糊，退出同样播放；reduced-motion 下不移动高度，退出期间 `inert` 防止焦点落入不可见内容。触发按钮保持 `aria-expanded` + `aria-controls`，右侧用单个 `ChevronDown` 旋转 `rotate-180`，不要按状态切换 `ChevronUp/Down`。
-- 弹层 / 弹窗：`Dialog` / `AlertDialog` / `Select` / `DropdownMenu` / `Tooltip` 的 Radix 组件已换成 Animate UI primitives，遮罩保持 `bg-black/50 dark:bg-black/65 backdrop-blur-xs`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）；不要再叠 tw-animate 的 zoom / fade 类，进出场由 primitive 负责。`ActiveRunsIndicator` 的手写下拉用 `AnimatePresence` + `spring.pop` / `transition.dismiss`。各浮层沿用同一玻璃配方，不再使用 `.popover-enter` 叠加 primitive 动效。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`（暗色扫光高光用 `--foreground` 低透明度）；步骤进度的完成 / 失败段在裁剪轨道内用 `spring.number` 滑入，日用量条与资源条用 `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
+- 弹层 / 弹窗：`Dialog` / `AlertDialog` / `Select` / `DropdownMenu` / `Tooltip` 的 Radix 组件已换成 Animate UI primitives，遮罩保持 `bg-black/50 dark:bg-black/65 backdrop-blur-xs`，内容为玻璃浮层（`rounded-xl border-border/80 bg-popover/95 backdrop-blur-xl shadow-(--shadow-overlay) dark:bg-popover/85`）；`tw-animate-css` 已移除，不要再引入 zoom / fade 入场类，进出场由 primitive 负责。`ActiveRunsIndicator` 的手写下拉用 `AnimatePresence` + `spring.pop` / `transition.dismiss`。各浮层沿用同一玻璃配方，`.popover-enter` 已删除。唯一例外是 `UsageHeatmap` 的日期浮层：它是指针跟踪的图表 hover（数百个格子共用一个 `fixed` 层，随滚动 / 缩放重定位），刻意不走 Radix `Tooltip`——同一玻璃配方、即时出现、不加入场动画。`Skeleton` 用 `.skeleton-shimmer` 扫光而非 `animate-pulse`（暗色扫光高光用 `--foreground` 低透明度）；步骤进度的完成 / 失败段在裁剪轨道内用 `spring.number` 滑入，日用量条与资源条用 `.bar-fill` 平滑增长与变色；主题切换图标用 `.theme-icon-in` 旋转淡入。
 - 滚动换字只用 `motion-safe:` 前缀，`prefers-reduced-motion` 下保持静止；进行中的进度光带在 reduced-motion 下改用静态半宽段。按钮 pending / 成功 / 失败文案统一用 `TextSwap` / `PendingLabel`（原地淡入淡出 + 轻模糊，不缩放文字）；复制成功用 `useCopyFeedback` 做约 2 秒反馈并保留 toast。
 - 登录 / 注册页的入场与氛围动效（背景漂移、指针视差与前后层次、卡片入场）定义在 `index.css` 的 `.auth-*`：base 样式即最终可见态，只做展示、不延迟表单交互；`prefers-reduced-motion` 下归零延迟并停在终态（卡片不位移）。
 - GIF 装饰全部是自绘像素风品牌素材，放 `apps/web/src/assets/decor-*.gif`（`decor-phalanx` 品牌方块、`decor-preview` 像素浏览器建站、`decor-march` 行进方块、`decor-weather-*` 天气现象），不引入外部图片或动图库；统一经 `components/decor.tsx` 的 `EmptyDecor` / `MarchDecor` / `WeatherDecor` 使用：
@@ -378,9 +378,9 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 个人中心新增 `PersonalMemoryPanel`：默认关闭，启用后可添加 / 编辑 / 删除；每条作用域为「仅自己 / 所有项目」，前者 secondary Badge、后者 warning Badge。新建 private 可直接保存；新建 shared 或 private → shared 必须先弹 `AlertDialog` 说明「其他成员可能在运行记录、摘要或成果里看到」，确认后才带 `confirmShared: true` 提交。已是 shared 的正文编辑不重复确认。关闭后编辑 / 新增禁用，但删除旧数据保留。
 - 「个人中心」（`/account`）用 `SegmentedTabs` 分「个人资料 / 模型与 Key / 个人记忆 / 账号与安全」，默认个人资料，`?tab=keys` 直达 Key 分区（「添加 Key」主按钮只在该分区显示），`?tab=security` 直达账号与安全。「模型与 Key」分区顶部是 `PromptOptimizeCard`（提示词优化开关，按人，默认关；开启后创作区出现「优化提示词」按钮，每人每日 20 次，使用该人的默认 Key，会产生费用）。个人资料卡左侧为大头像（`UserAvatar`：真实头像或昵称首字回退）与「更换头像 / 移除」，右侧昵称、只读邮箱、个人简介（≤ 200 字，带字数计数）、**天气城市**（管理员未开启天气服务时整行不渲染；已开启时显示当前城市与「更换 / 清除」，未设置时显示「未设置」与「选择城市」；城市选择用 `Dialog` + `SearchInput` 调 GeoAPI 搜索，候选行显示「城市 · 上级行政区 · 国家」，选中即保存，只存这一个地点的名称与坐标，不做城市列表缓存）；下方「活跃与用量」4 张 `gap-0 py-4` 指标小卡：近一年 Token 消耗、日峰值、连续活跃、累计活跃，并附 Token 构成说明。「账号与安全」分区为两张卡：**修改密码**（当前密码、新密码至少 10 位、确认新密码，三个字段同一套表单校验并给出中文 `role="alert"` 错误；默认勾选「同时退出其他设备」，成功后清空表单并 toast，当前设备保持登录；复用 better-auth `/api/auth/change-password` 并映射英文错误）与**登录与设备**（「退出其他设备」调 `/api/auth/revoke-other-sessions`、「退出登录」调 `/api/auth/sign-out` 后清空查询缓存并跳 `/login`；退出登录可逆且无数据丢失，不需要 `AlertDialog` 二次确认；文案说明后台运行中的生成任务不会中断）。顶栏右侧头像 + 昵称 / 邮箱整体链到 `/account`，不再放「退出」按钮；项目成员弹窗复用同一 `UserAvatar` 展示头像。
 - 仓库安装用 `SkillRepoImportDialog`：GitHub 地址 / owner/repo 输入 → 异步解析 Skeleton → 候选技能单选卡（等宽名称、描述、仓库路径）→ 安装进度 → 成功卡显示名称、commit 与「下一次生成生效」。活跃任务 1.5s 轮询；失败显示服务端中文原因；运行中不允许关闭弹窗。平台技能 admin 可安装，项目技能 editor+ 可安装，viewer 无入口。
-- 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。操作菜单（会话「…」、运行「…」、项目详情头部「更多」等）统一用 `components/ui/dropdown-menu.tsx` 的 `DropdownMenu` 封装：内容为玻璃浮层 + `rounded-xl` + `.popover-enter`，项 `rounded-lg px-2.5 py-1.5`、高亮 `data-[highlighted]:bg-accent`，破坏性项 `text-destructive data-[highlighted]:bg-destructive/10 data-[highlighted]:text-destructive`；不要在页面里手写 `rounded-md border bg-popover shadow-md` 的旧式菜单，也不要用原生 `DropdownMenu` 原语直接拼样式。
+- 下拉一律 Radix `Select`（`SelectTrigger`、`SelectValue`、`SelectContent`、`SelectItem`）；空值选项用哨兵值（见 Settings 的 `__model_default__`），不要用空字符串。操作菜单（会话「…」、运行「…」、项目详情头部「更多」等）统一用 `components/ui/dropdown-menu.tsx` 的 `DropdownMenu` 封装：内容为玻璃浮层 + `rounded-xl`（进出场由 Animate UI primitive 负责），项 `rounded-lg px-2.5 py-1.5`、高亮 `data-[highlighted]:bg-accent`，破坏性项 `text-destructive data-[highlighted]:bg-destructive/10 data-[highlighted]:text-destructive`；不要在页面里手写 `rounded-md border bg-popover shadow-md` 的旧式菜单，也不要用原生 `DropdownMenu` 原语直接拼样式。
 - Composer 内联工具（材料、模板、优化提示词、模型 Select、开始生成、进行中）统一 `rounded-md`，不使用胶囊形 `rounded-full`；模型 Select 用 `size="sm"`（h-8）+ `rounded-md bg-muted text-xs`，文本按钮去掉装饰图标（材料 / 模板 / 优化提示词），开始生成加 `rolling`，pending 仅保留 `Loader2`。「优化提示词」仅在用户开启提示词优化后显示：ghost xs，无提示词时禁用并给 `ReasonTip`，pending 时 `Loader2` + 「优化中」，结果弹窗并排对比原文与优化后，用户选择是否替换（不直接覆盖）。
-- 勾选用 Radix `Checkbox` + `Label htmlFor`。
+- 勾选用 `components/ui/checkbox.tsx`（Animate UI `Checkbox` primitive：勾选时勾号描边画入、取消时画出，reduced-motion 下瞬时）+ `Label htmlFor`；`Label` / `Slot` 这类无动效原语仍直接用 `radix-ui`。
 - 错误文案 `role="alert"` + `text-sm text-destructive`，放在提交按钮旁或表单底部。
 - 表单网格：`grid gap-4 sm:grid-cols-2`；紧凑内联筛选 `grid gap-3 sm:grid-cols-[1fr_2fr_auto]`。
 
@@ -410,7 +410,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 - 服务器资源面板用 `ServerResourcesPanel`（管理「监控 → 服务器资源」分区）：标题行右侧 `outline sm`「立即刷新」，下方四张 `Card className="gap-0 py-4"` 指标卡（CPU 使用率 + 核数 + 1 / 5 / 15 分钟负载、内存使用率 + 已用 / 总量 / 可用 / 交换、磁盘（数据盘）已用 / 总量 / 可用、系统运行时间），大数字 `text-2xl font-semibold tabular-nums` 配 `h-2 rounded-full` 进度条（≥85% `bg-destructive`、≥70% `bg-warning`、其余 `bg-primary`，无法获取为 `bg-muted-foreground/40`；轨道与填充都用 `rounded-full`，管理页日用量条形图同规则）；`refetchInterval` 5 秒，三态为 4 个 `Skeleton h-32 rounded-xl` / `ErrorState` / 数据态，底部说明指标取自宿主机内核视图且不落库。
 - 项目多角色权限：`owner`（所有者）可管理成员、归档与全部编辑操作；`editor`（可编辑）可上传 / 查看 / 编辑 / 删除材料与项目技能、发起与取消运行、切换当前版本、改名称与目标；`viewer`（只读）只能查看预览、版本、运行过程、项目技能全文（只读 `SkillDialog`）并下载源码，看不到技能上传区与删除 / 编辑入口；platform `admin` 视同 owner。权限由服务端 `access.ts` 强制，前端按 `GET /api/projects/:id` 返回的 `role` 做界面门控：非 owner 的项目在标题区显示角色 Badge；viewer 的创作区显示纯文字只读提示块代替表单，头部仍可打开「项目技能」「项目记忆」弹窗做只读查看（无上传 / 删除 / 编辑 / 启停入口）；「成员」按钮所有成员可见（弹窗内非 owner / admin 只读）；「编辑」仅 editor+；归档 / 恢复仅 owner / admin；「设为当前版本」与运行中的「取消当前运行」仅 editor+ 且未归档。
 - 项目列表顶部有两组分段筛选：归属（全部 / 我创建的 / 我参与的，URL 参数 `scope`）与状态（进行中 / 已归档，`status`）。项目卡片标题行左侧为 `size-9` 圆角 `bg-primary/10 text-primary` 默认项目图标（`FolderKanban`，`aria-hidden`），右侧为参与人数（`Users` `size-3.5` + `tabular-nums` 数量，含所有者，`title="参与人数"`，读屏文案含「人参与」），已归档 Badge 与参与人数并排；非 owner 的项目卡片显示角色 Badge，viewer 卡片主按钮文案为「查看项目」，其余为「继续创作」。
-- 个人中心「活跃与用量」的每日 Token 热力图用 `UsageHeatmap`（`components/usage-heatmap.tsx`）：7 行（周一至周日）× 周列，月份标签在列上方；默认「近 3 个月」（当前周起往前 14 个周列，360px 宽即可完整显示；≤ 350px 再缩一档格子），可切「近一年」（`xl` 以上放大到 17px 格并完整铺开，窄屏在卡片内横向滚动、不撑破页面，`lg` 以下底部提示「左右滑动查看」）。无消耗日与范围外占位不显色阶；有消耗日按当前范围单日最高值开方分 4 档（`--heat-1`…`--heat-4`），切换范围即按新范围峰值重算。单格是按钮（roving tabindex，`aria-label` 含完整日期与用量）：方向键上下移一天、左右移一周，Home / End 跳至当前范围首尾；悬停、键盘聚焦或点按用玻璃浮层（`rounded-xl border-border/80 bg-popover/95 dark:bg-popover/85 backdrop-blur-xl shadow-(--shadow-overlay)` + `.popover-enter`）显示日期（今天带标注）、Token 与估算费用（> 0 时）。底部左侧「少 → 多」图例，右侧显示当前范围合计 Token 与「有消耗 N 天」——「有消耗」只统计 Token > 0，不与「活跃」（有运行或会话操作）混用。
+- 个人中心「活跃与用量」的每日 Token 热力图用 `UsageHeatmap`（`components/usage-heatmap.tsx`）：7 行（周一至周日）× 周列，月份标签在列上方；默认「近 3 个月」（当前周起往前 14 个周列，360px 宽即可完整显示；≤ 350px 再缩一档格子），可切「近一年」（`xl` 以上放大到 17px 格并完整铺开，窄屏在卡片内横向滚动、不撑破页面，`lg` 以下底部提示「左右滑动查看」）。无消耗日与范围外占位不显色阶；有消耗日按当前范围单日最高值开方分 4 档（`--heat-1`…`--heat-4`），切换范围即按新范围峰值重算。单格是按钮（roving tabindex，`aria-label` 含完整日期与用量）：方向键上下移一天、左右移一周，Home / End 跳至当前范围首尾；悬停、键盘聚焦或点按用玻璃浮层（`rounded-xl border-border/80 bg-popover/95 dark:bg-popover/85 backdrop-blur-xl shadow-(--shadow-overlay)`，即时出现、不加入场动画）显示日期（今天带标注）、Token 与估算费用（> 0 时）。底部左侧「少 → 多」图例，右侧显示当前范围合计 Token 与「有消耗 N 天」——「有消耗」只统计 Token > 0，不与「活跃」（有运行或会话操作）混用。
 - 归档项目为只读：不能生成新版本、上传或删除材料与技能、切换当前版本（禁用按钮一律 `ReasonTip` 说明「项目已归档，恢复后…」）；仍可编辑名称与目标（editor+）、查看 / 打开历史版本预览、下载源码、查看运行回放。
 - 成员归因：运行记录与运行过程卡片显示发起人（`userName 发起`），版本列表与预览脚注显示生成者（`createdByName 生成`），`userName` / `createdByName` 为空时省略不占位。
 - toast 统一用 `sonner` 的 `toast.success / toast.error`（已挂 `<Toaster />`），页面不自己造提示条。
@@ -484,7 +484,7 @@ Code Phalanx 是多人协作的 Agent 开发平台：团队围绕项目共享材
 ## Iteration Guide
 
 1. 改视觉规则 → 先改本文件，再改 `apps/web/src/index.css`（`:root` / `.dark` / `@theme inline`）。
-2. 加组件 → 放 `apps/web/src/components/ui/`，基于 `radix-ui` + `cva` + `cn`，不要在页面里手写重复控件。
+2. 加组件 → 放 `apps/web/src/components/ui/`，基于 `@animate-ui/react/primitives/radix-ui`（浮层与带状态的控件）或 `radix-ui`（仅 `Label` / `Slot` 这类无动效原语）+ `cva` + `cn`，不要在页面里手写重复控件。
 3. 加页面 → `PageHeader` + 三态 + 暗色 / 窄屏走查。
 4. 加状态 → 先补 `lib/status.ts` 与本文件「状态语义权威表」，再落业务代码。
 

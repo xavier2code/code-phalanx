@@ -3,7 +3,8 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 import { CheckIcon } from "lucide-react"
-import { Checkbox as CheckboxPrimitive } from "radix-ui"
+// Animate UI 的 Checkbox：Indicator 在勾选时描边画入勾号、取消时画出，reduced-motion 下瞬时落位。
+import { Checkbox as CheckboxPrimitive } from "@animate-ui/react/primitives/radix-ui"
 
 function Checkbox({
   className,

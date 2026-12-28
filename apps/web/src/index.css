@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import "tw-animate-css";
 
 /* Code Phalanx 品牌主题：主色靛蓝（方阵/阵列意象，沉稳的科技感），
    辅助语义色 emerald（成功）/ amber（警告）/ cyan（信息）/ rose（点缀）。
@@ -248,7 +247,8 @@
     color: var(--foreground);
   }
 
-  /* tw-animate-css 默认缓动换 spring（全局动画气质） */
+  /* Tailwind transition-* 的默认缓动统一为 spring（全局动画气质）。
+     --tw-ease 是 Tailwind v4 自带的 ease 变量，不依赖已移除的 tw-animate-css。 */
   :root {
     --tw-ease: var(--ease-spring);
     /* 动效时长 token：fast=微反馈 / base=页面与弹层 / slow=抽屉 */
@@ -485,16 +485,6 @@
     transform: none;
   }
 }
-@keyframes motion-popover {
-  from {
-    opacity: 0;
-    transform: translate3d(0, -6px, 0) scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
 @keyframes motion-theme-icon {
   from {
     opacity: 0;
@@ -592,10 +582,6 @@ body:has(.workbench-scrollbar) *::-webkit-scrollbar-thumb:hover {
   }
   .preview-enter {
     animation: motion-preview 440ms var(--ease-editorial) both;
-  }
-  .popover-enter {
-    transform-origin: top right;
-    animation: motion-popover 240ms var(--ease-spring) both;
   }
   .stagger-list > * {
     animation: motion-rise 480ms var(--ease-editorial) both;
