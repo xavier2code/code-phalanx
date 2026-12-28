@@ -97,11 +97,11 @@
 │   ├── api/                          # @phalanx/api：Fastify 5 + better-auth + zod 4
 │   │   ├── src/routes/               # register / projects / credentials / materials / conversations / runs / shares / preview / admin / skills
 │   │   ├── src/lib/                  # access（项目角色）/ platform-settings（并发）/ preview-access（预览凭证与分享密码）/ provider-test / storage
-│   │   ├── test/smoke.test.ts        # 真实 Postgres 上的 API 冒烟（app.inject → 路由 → SQL）
+│   │   ├── test/                    # 按业务域拆分的 API 冒烟（真实 Postgres，app.inject → 路由 → SQL），共享 harness.ts
 │   │   └── src/scripts/create-invite.ts
 │   ├── worker/                       # @phalanx/worker：队列抢占、事件归一化、容器编排、发布
 │   │   ├── src/{index,claim,executor,run-session,session,session-stats,convert,publish,rpc,events,sandbox,workspace,site-gate,housekeeping,hardening,run-limits,file-snapshots,skills,skill-import,skill-import-errors,memory,memory-prompt,egress-*,platform-settings}.ts
-│   │   └── test/                    # pi-rpc.it.ts（真实 pi + 假 provider）+ fixtures/fake-provider.ts + 纯函数单测
+│   │   └── test/                    # pi-rpc.it.ts 入口 + it-*.ts 场景 + it-harness.ts + 假 provider + 纯函数单测
 │   └── web/                          # @phalanx/web：React 19 + Vite 7 + Tailwind v4 + React Query
 │       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
 │       ├── src/components/           # ui/ 设计系统组件、RunStream、ActiveRunsIndicator、ShareDialog、MaterialUploader、SkillUploader、SkillDialog 等

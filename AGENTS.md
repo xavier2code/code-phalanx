@@ -25,7 +25,7 @@ python3 deploy/smoke_runner.py                 # 服务器上：在加固容器�
 pnpm build:runner                              # 重建 runner 镜像（国内加镜像源 build-arg，见 README「部署」）
 ```
 
-集成测试不联网、不调真实模型：`apps/worker/test/fixtures/fake-provider.ts` 用 `registerProvider + streamSimple` 按脚本返回带工具调用的消息。新增 worker 行为时，先在这里加场景再改代码。
+集成测试不联网、不调真实模型：`apps/worker/test/fixtures/fake-provider.ts` 用 `registerProvider + streamSimple` 按脚本返回带工具调用的消息。场景拆在 `apps/worker/test/it-*.ts`，共享启动 / 断言在 `it-harness.ts`，`pi-rpc.it.ts` 保持原执行顺序；新增 worker 行为时，先在这里加场景再改代码。API 冒烟按业务域拆在 `apps/api/test/*.test.ts`，共享 `harness.ts`；默认串行，避免共享 Postgres 的竞态。
 
 **CI 已自动化这些检查**（`.github/workflows/ci.yml`，push / PR 触发，零 secrets）：typecheck + web 打包、worker RPC 集成测试与单测、真实 Postgres 的 API 冒烟、runner 镜像构建 + 加固容器冒烟、Caddyfile 校验。改 `runner/`、守卫扩展或 Caddyfile 后不必手动找 Docker 验证，看 CI 即可；但 `docker compose` 栈本身的联调仍要在服务器上做。
 

@@ -97,11 +97,11 @@ For tables, state machine, storage layout, preview auth, and the API overview, s
 │   ├── api/                          # @phalanx/api: Fastify 5 + better-auth + zod 4
 │   │   ├── src/routes/               # register / projects / credentials / materials / conversations / runs / shares / preview / admin / skills
 │   │   ├── src/lib/                  # access (project roles) / platform-settings (concurrency) / preview-access (preview grants & share passwords) / provider-test / storage
-│   │   ├── test/smoke.test.ts        # API smoke on a real Postgres (app.inject → routes → SQL)
+│   │   ├── test/                    # API smoke split by domain on real Postgres (app.inject → routes → SQL), shared harness.ts
 │   │   └── src/scripts/create-invite.ts
 │   ├── worker/                       # @phalanx/worker: queue claiming, event normalization, container orchestration, publishing
 │   │   ├── src/{index,claim,executor,run-session,session,session-stats,convert,publish,rpc,events,sandbox,workspace,site-gate,housekeeping,hardening,run-limits,file-snapshots,skills,skill-import,skill-import-errors,memory,memory-prompt,egress-*,platform-settings}.ts
-│   │   └── test/                    # pi-rpc.it.ts (real pi + fake provider) + fixtures/fake-provider.ts + pure-function unit tests
+│   │   └── test/                    # pi-rpc.it.ts entry + it-*.ts scenarios + it-harness.ts + fake provider + unit tests
 │   └── web/                          # @phalanx/web: React 19 + Vite 7 + Tailwind v4 + React Query
 │       ├── src/pages/{Login,Register,Projects,ProjectDetail,Settings,Admin}.tsx
 │       ├── src/components/           # ui/ design-system components, RunStream, ActiveRunsIndicator, ShareDialog, MaterialUploader, SkillUploader, SkillDialog, ...
