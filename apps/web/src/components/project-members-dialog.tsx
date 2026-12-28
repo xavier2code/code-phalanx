@@ -24,7 +24,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { MemberCandidateSearch } from "@/components/member-candidate-search";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -127,16 +127,13 @@ export function ProjectMembersDialog({
         <div className="space-y-4">
           {canManage && (
             <form onSubmit={onAddSubmit} className="space-y-1.5">
-              <Label htmlFor="member-email">按注册邮箱添加</Label>
+              <Label htmlFor="member-email">搜索注册用户</Label>
               <div className="flex flex-wrap items-start gap-2">
-                <Input
-                  id="member-email"
-                  type="email"
-                  required
+                <MemberCandidateSearch
+                  projectId={projectId}
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="输入对方注册邮箱"
-                  className="min-w-40 flex-1"
+                  onValueChange={setEmail}
+                  onSelect={(candidate) => setEmail(candidate.email)}
                 />
                 <Select value={role} onValueChange={(v) => setRole(v as EditableRole)}>
                   <SelectTrigger aria-label="新成员角色" className="w-28">
@@ -152,7 +149,7 @@ export function ProjectMembersDialog({
                   {add.isPending ? "添加中…" : "添加"}
                 </Button>
               </div>
-              <p className="text-xs text-muted-foreground">对方需先通过邀请码注册账号。</p>
+              <p className="text-xs text-muted-foreground">输入姓名或邮箱片段搜索，选择后添加；也可以直接粘贴完整注册邮箱。</p>
               {add.isError && (
                 <p role="alert" className="text-sm text-destructive">
                   {errorMessage(add.error)}
