@@ -356,7 +356,6 @@ export default function ProjectDetail() {
               scrollRef={runScrollRef}
               dependencyRequests={runDetails?.dependencyRequests ?? []}
               canApproveDependencies={canEdit}
-              canWhitelistDependencies={role === "admin"}
               onDependencyChanged={invalidateWorkbench}
               suggestions={runDetails?.suggestions}
               onUseSuggestion={canEdit && !archived ? useSuggestion : undefined}

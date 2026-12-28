@@ -94,7 +94,7 @@ export type DependencyRequestStatus =
   | "succeeded"
   | "failed";
 
-export type DependencyDecision = "deny" | "allow" | "allow_whitelist";
+export type DependencyDecision = "deny" | "allow";
 
 export type DependencyEcosystem = "npm" | "maven" | "gradle" | "go";
 export type DependencyTrustMode = "source_only" | "allow_all" | "namespace_only";
@@ -138,21 +138,9 @@ export interface DependencyRequest {
   decision: DependencyDecision | null;
   decidedBy: string | null;
   decidedAt: string | null;
-  whitelistAdded: boolean;
   error: string | null;
   startedAt: string | null;
   finishedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export interface DependencyWhitelistEntry {
-  id: string;
-  name: string;
-  version: string;
-  enabled: boolean;
-  note: string | null;
-  createdBy: string | null;
   createdAt: string;
   updatedAt: string;
 }

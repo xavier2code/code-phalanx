@@ -74,7 +74,6 @@ interface Props {
   scrollRef: RefObject<HTMLDivElement | null>;
   dependencyRequests?: DependencyRequest[];
   canApproveDependencies?: boolean;
-  canWhitelistDependencies?: boolean;
   onDependencyChanged?: () => void;
   /** 成功 Run 的追问建议（来自 /runs/:id/details）：只填入创作区，不自动发起 */
   suggestions?: FollowUpSuggestion[];
@@ -89,7 +88,7 @@ export interface FollowUpSuggestion {
 }
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, canWhitelistDependencies = false, onDependencyChanged, suggestions = [], onUseSuggestion, onContinueInNewConversation }: Props) {
+export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, onDependencyChanged, suggestions = [], onUseSuggestion, onContinueInNewConversation }: Props) {
   const [status, setStatus] = useState(run.status);
   useEffect(() => setStatus(run.status), [run.status]);
   const [stage, setStage] = useState<{ label: string } | null>(null);
@@ -376,7 +375,6 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
               key={request.id}
               request={request}
               canApprove={canApproveDependencies}
-              canWhitelist={canWhitelistDependencies}
               onChanged={() => dependencyChangedRef.current?.()}
             />
           ))}

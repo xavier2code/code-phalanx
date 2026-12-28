@@ -3,7 +3,6 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { EgressAllowlistCard } from "@/components/egress-allowlist-card";
-import { DependencyWhitelistCard } from "@/components/dependency-whitelist-card";
 import { DependencyRepositoriesCard } from "@/components/dependency-repositories-card";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
@@ -105,10 +104,6 @@ export default function AdminSettings() {
         </Card>
       )}
       <DependencyRepositoriesCard />
-      <details className="rounded-xl border border-border/70 bg-card p-4">
-        <summary className="cursor-pointer text-sm font-medium">包级例外规则（可选）</summary>
-        <div className="mt-4"><DependencyWhitelistCard /></div>
-      </details>
       <EgressAllowlistCard />
       <WeatherServiceCard />
     </div>

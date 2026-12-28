@@ -86,17 +86,6 @@ export function selectRepositories(repositories: DependencyRepositoryRow[], depe
 
 export async function requiresApproval(request: DependencyRequestRow, repositories: DependencyRepositoryRow[], riskFlags = request.risk_flags): Promise<boolean> {
   if (riskFlags.length > 0) return true;
-  if (request.ecosystem === "npm" && request.dependencies.length > 0) {
-    let allExcepted = true;
-    for (const dependency of request.dependencies) {
-      const { rows } = await pool.query(
-        "SELECT id FROM dependency_whitelist WHERE name = $1 AND version = $2 AND enabled",
-        [dependency.name, dependency.version],
-      );
-      if (!rows[0]) allExcepted = false;
-    }
-    if (allExcepted) return false;
-  }
   return repositories.some((repository) => repository.trust_mode === "source_only");
 }
 

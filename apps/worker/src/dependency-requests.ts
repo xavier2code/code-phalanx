@@ -21,10 +21,9 @@ export interface DependencyRequestRow {
   staging_ready: boolean;
   reason: string;
   status: "pending_approval" | "resolving" | "approved" | "denied" | "installing" | "succeeded" | "failed";
-  decision: "deny" | "allow" | "allow_whitelist" | null;
+  decision: "deny" | "allow" | null;
   decided_by: string | null;
   decided_at: Date | null;
-  whitelist_added: boolean;
   error: string | null;
   started_at: Date | null;
   finished_at: Date | null;
@@ -57,7 +56,6 @@ export function serializeDependencyRequest(request: DependencyRequestRow) {
     decision: request.decision,
     decidedBy: request.decided_by,
     decidedAt: request.decided_at,
-    whitelistAdded: request.whitelist_added,
     error: request.error,
     startedAt: request.started_at,
     finishedAt: request.finished_at,

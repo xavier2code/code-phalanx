@@ -353,21 +353,6 @@ export const runExecutionUsage = pgTable(
   (t) => [primaryKey({ columns: [t.runId, t.executionSeq] })],
 );
 
-export const dependencyWhitelist = pgTable(
-  "dependency_whitelist",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    name: text("name").notNull(),
-    version: text("version").notNull(),
-    enabled: boolean("enabled").notNull().default(true),
-    note: text("note"),
-    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
-    createdAt: createdAt(),
-    updatedAt: updatedAt(),
-  },
-  (t) => [uniqueIndex("dependency_whitelist_name_version").on(t.name, t.version)],
-);
-
 export const dependencyRequests = pgTable(
   "dependency_requests",
   {
@@ -396,7 +381,6 @@ export const dependencyRequests = pgTable(
     decision: text("decision"),
     decidedBy: text("decided_by").references(() => users.id, { onDelete: "set null" }),
     decidedAt: timestamp("decided_at", { withTimezone: true }),
-    whitelistAdded: boolean("whitelist_added").notNull().default(false),
     error: text("error"),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),

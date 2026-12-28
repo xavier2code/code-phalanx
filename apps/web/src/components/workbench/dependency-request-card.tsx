@@ -1,5 +1,5 @@
 import type { DependencyDecision, DependencyRequest } from "@phalanx/shared";
-import { CircleCheck, CircleX, Loader2, PackagePlus, ShieldCheck } from "lucide-react";
+import { CircleCheck, CircleX, Loader2, PackagePlus } from "lucide-react";
 import { useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -16,10 +16,9 @@ const STATUS = {
   failed: { label: "安装失败", variant: "destructive" as const },
 };
 
-export function DependencyRequestCard({ request, canApprove, canWhitelist, onChanged }: {
+export function DependencyRequestCard({ request, canApprove, onChanged }: {
   request: DependencyRequest;
   canApprove: boolean;
-  canWhitelist: boolean;
   onChanged: () => void;
 }) {
   const decision = useMutation({
@@ -28,7 +27,7 @@ export function DependencyRequestCard({ request, canApprove, canWhitelist, onCha
       json: { decision: value },
     }),
     onSuccess: (_, value) => {
-      toast.success(value === "deny" ? "已拒绝依赖申请" : value === "allow" ? "已允许本次安装" : "已放行并加入系统白名单");
+      toast.success(value === "deny" ? "已拒绝依赖申请" : "已允许本次安装");
       onChanged();
     },
     onError: (error) => toast.error(errorMessage(error)),
@@ -61,11 +60,6 @@ export function DependencyRequestCard({ request, canApprove, canWhitelist, onCha
           <Button type="button" variant="secondary" size="xs" disabled={decision.isPending} onClick={() => decision.mutate("allow")}>
             <CircleCheck />允许
           </Button>
-          {canWhitelist && request.ecosystem === "npm" && (
-            <Button type="button" size="xs" disabled={decision.isPending} onClick={() => decision.mutate("allow_whitelist")}>
-              {decision.isPending ? <Loader2 className="animate-spin" /> : <ShieldCheck />}允许并加入白名单
-            </Button>
-          )}
         </div>
       )}
       {request.status === "pending_approval" && !canApprove && (

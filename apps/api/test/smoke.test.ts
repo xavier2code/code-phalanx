@@ -15,7 +15,7 @@ import { sql } from "drizzle-orm";
 import { strToU8, zipSync } from "fflate";
 import { LIMITS } from "@phalanx/shared";
 import { runMigrations } from "@phalanx/db/migrate";
-import { dependencyRequests, dependencyWhitelist, projectConversations, projects, promptTemplates, providerCredentials, runs, sessionOperations } from "@phalanx/db/schema";
+import { dependencyRequests, projectConversations, projects, promptTemplates, providerCredentials, runs, sessionOperations } from "@phalanx/db/schema";
 import { encryptSecret } from "@phalanx/shared/crypto";
 import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim";
 import { captureProjectMemorySuggestion } from "../../worker/src/memory";
@@ -696,7 +696,7 @@ test("Worker 会话派生：固定来源快照，普通会话不 clone，失败�
   assert.equal(normalCloneCalled, false);
 });
 
-test("API smoke：依赖白名单与人工三选一——精确版本、权限和 Run 恢复", async () => {
+test("API smoke：依赖人工审批——允许、拒绝、Run 恢复与例外接口移除", async () => {
   const s = await newSession(app);
   await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
   const projectId = await createProject(app, s);
@@ -707,13 +707,11 @@ test("API smoke：依赖白名单与人工三选一——精确版本、权限�
   }).returning();
   await db.update(runs).set({ resumeDependencyRequestId: request!.id }).where(sql`${runs.id} = ${runId}`);
   const allowed = await app.inject({
-    method: "POST", url: `/api/dependency-requests/${request!.id}/decision`, payload: { decision: "allow_whitelist" },
+    method: "POST", url: `/api/dependency-requests/${request!.id}/decision`, payload: { decision: "allow" },
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(allowed.statusCode, 200, allowed.body);
-  assert.equal((allowed.json() as { request: { status: string; whitelistAdded: boolean } }).request.status, "approved");
-  const [white] = await db.select().from(dependencyWhitelist).where(sql`${dependencyWhitelist.name} = 'lodash-es' and ${dependencyWhitelist.version} = '4.17.21'`);
-  assert.equal(white?.enabled, true);
+  assert.equal((allowed.json() as { request: { status: string } }).request.status, "approved");
   const resumed = await app.inject({ method: "GET", url: `/api/runs/${runId}`, headers: { cookie: s.cookie } });
   assert.equal((resumed.json() as { run: { status: string; resumeDependencyRequestId: string } }).run.status, "queued");
   await app.inject({ method: "POST", url: `/api/runs/${runId}/cancel`, payload: {}, headers: { cookie: s.cookie, origin: APP } });
@@ -738,11 +736,11 @@ test("API smoke：依赖白名单与人工三选一——精确版本、权限�
   const [otherRequest] = await db.insert(dependencyRequests).values({
     projectId: otherProject, conversationId: otherConversation, runId: otherRun, toolCallId: "call-other", name: "dayjs", version: "1.11.13", reason: "日期格式化",
   }).returning();
-  const forbidden = await app.inject({
+  const legacyDecision = await app.inject({
     method: "POST", url: `/api/dependency-requests/${otherRequest!.id}/decision`, payload: { decision: "allow_whitelist" },
     headers: { cookie: other.cookie, origin: APP },
   });
-  assert.equal(forbidden.statusCode, 403);
+  assert.equal(legacyDecision.statusCode, 400);
   const once = await app.inject({
     method: "POST", url: `/api/dependency-requests/${otherRequest!.id}/decision`, payload: { decision: "allow" },
     headers: { cookie: other.cookie, origin: APP },
@@ -750,23 +748,11 @@ test("API smoke：依赖白名单与人工三选一——精确版本、权限�
   assert.equal(once.statusCode, 200, once.body);
   await app.inject({ method: "POST", url: `/api/runs/${otherRun}/cancel`, payload: {}, headers: { cookie: other.cookie, origin: APP } });
 
-  const invalid = await app.inject({
-    method: "POST", url: "/api/admin/dependency-whitelist", payload: { name: "left-pad", version: "latest" },
+  const removedEndpoint = await app.inject({
+    method: "POST", url: "/api/admin/dependency-whitelist", payload: { name: "left-pad", version: "1.3.0" },
     headers: { cookie: s.cookie, origin: APP },
   });
-  assert.equal(invalid.statusCode, 400);
-  const created = await app.inject({
-    method: "POST", url: "/api/admin/dependency-whitelist", payload: { name: "left-pad", version: "1.3.0", note: "测试" },
-    headers: { cookie: s.cookie, origin: APP },
-  });
-  assert.equal(created.statusCode, 201, created.body);
-  const entry = (created.json() as { entry: { id: string } }).entry;
-  const disabled = await app.inject({
-    method: "PATCH", url: `/api/admin/dependency-whitelist/${entry.id}`, payload: { enabled: false }, headers: { cookie: s.cookie, origin: APP },
-  });
-  assert.equal(disabled.statusCode, 200, disabled.body);
-  const removed = await app.inject({ method: "DELETE", url: `/api/admin/dependency-whitelist/${entry.id}`, headers: { cookie: s.cookie } });
-  assert.equal(removed.statusCode, 200, removed.body);
+  assert.equal(removedEndpoint.statusCode, 404);
 });
 
 test("API smoke：多生态依赖仓库——严格公开模式、私有凭据、项目绑定与 Worker 测试", async () => {
