@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ConversationRun, type ProjectConversation, type ProviderPreset, type RunFile } from "@phalanx/shared";
-import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, PackageOpen, Pencil, Share2, Target, Users } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
-import { PageHeader } from "@/components/page-header";
+import { ProjectDetailHeader, type ProjectDetailDialog } from "@/components/workbench/project-detail-header";
+import { useConversationActions } from "@/hooks/use-conversation-actions";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
 import { ProjectMemoryDialog } from "@/components/project-memory-dialog";
 import { ProjectMembersDialog } from "@/components/project-members-dialog";
@@ -16,26 +17,17 @@ import { SessionDialog } from "@/components/session-dialog";
 import { ShareDialog } from "@/components/share-dialog";
 import { SkillDialog } from "@/components/skill-dialog";
 import { RunStream } from "@/components/run-stream";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { GoalsDialog } from "@/components/goals-dialog";
-import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
-  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
-import { Composer, type CreateRunInput, type ComposerPreset } from "@/components/workbench/composer";
+import { Composer, type ComposerPreset } from "@/components/workbench/composer";
 import { PreviewPanel } from "@/components/workbench/preview-panel";
 import { ResizableWorkbench, type WorkbenchPanel } from "@/components/workbench/resizable-workbench";
 import { ConversationList } from "@/components/workbench/conversation-list";
 import { RunFilesPanel } from "@/components/workbench/run-files-panel";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { requestNotifyPermission } from "@/lib/notify";
-import { projectRoleMeta } from "@/lib/status";
 import type { Material, Project, ProjectAccessRole, Run, RunDetails } from "@/lib/types";
 
 interface CredentialOption { id: string; provider: string; defaultModel: string | null; isDefault: boolean }
@@ -174,70 +166,16 @@ export default function ProjectDetail() {
     if (selectedRun) void qc.invalidateQueries({ queryKey: ["run-details", selectedRun.id] });
   }, [qc, id, selectedRun]);
 
-  const createConversation = useMutation({
-    mutationFn: () => apiFetch<{ conversation: ProjectConversation }>(`/api/projects/${id}/conversations`, { method: "POST", json: {} }),
-    onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
-        conversations: [conversation, ...(old?.conversations ?? []).filter((item) => item.id !== conversation.id)],
-      }));
-      setExpandedConversationId(null);
-      updateUrl({ conversation: conversation.id, run: "", file: "", panel: "create" });
-      invalidateWorkbench();
-    },
-    onError: (error) => toast.error(errorMessage(error)),
+  const { createConversation, deriveConversation, renameConversation, deleteConversation, startRun } = useConversationActions({
+    projectId: id,
+    selectedConversation,
+    conversationParam,
+    expandedConversationId,
+    setExpandedConversationId,
+    updateUrl,
+    invalidateWorkbench,
   });
-  const deriveConversation = useMutation({
-    mutationFn: (conversationId: string) => apiFetch<{ conversation: ProjectConversation }>(`/api/conversations/${conversationId}/derive`, { method: "POST", json: {} }),
-    onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
-        conversations: [conversation, ...(old?.conversations ?? []).filter((item) => item.id !== conversation.id)],
-      }));
-      setExpandedConversationId(conversation.id);
-      updateUrl({ conversation: conversation.id, run: "", file: "", panel: "create" });
-      requestAnimationFrame(() => document.getElementById(`conversation-${conversation.id}`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
-      invalidateWorkbench();
-      toast.success("已创建派生会话，请输入新任务");
-    },
-    onError: (error) => toast.error(errorMessage(error)),
-  });
-  const renameConversation = useMutation({
-    mutationFn: ({ conversationId, name }: { conversationId: string; name: string }) =>
-      apiFetch<{ conversation: ProjectConversation }>(`/api/conversations/${conversationId}`, { method: "PATCH", json: { name } }),
-    onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
-        conversations: (old?.conversations ?? []).map((item) => item.id === conversation.id ? { ...item, ...conversation, runs: item.runs } : item),
-      }));
-      invalidateWorkbench();
-    },
-  });
-  const deleteConversation = useMutation({
-    mutationFn: (conversationId: string) => apiFetch(`/api/conversations/${conversationId}`, { method: "DELETE" }),
-    onSuccess: (_, conversationId) => {
-      qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
-        conversations: (old?.conversations ?? []).filter((item) => item.id !== conversationId),
-      }));
-      if (expandedConversationId === conversationId) setExpandedConversationId(null);
-      if (conversationParam === conversationId) updateUrl({ conversation: "", run: "", file: "" });
-      invalidateWorkbench();
-    },
-  });
-  const startRun = useMutation({
-    mutationFn: (input: CreateRunInput) => {
-      if (!selectedConversation) throw new Error("请先选择或新建会话");
-      requestNotifyPermission();
-      return apiFetch<{ run: Run }>(`/api/conversations/${selectedConversation.id}/runs`, { method: "POST", json: input });
-    },
-    onSuccess: ({ run }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
-        conversations: (old?.conversations ?? []).map((conversation) => conversation.id === run.conversationId
-          ? { ...conversation, runs: [...conversation.runs, run] }
-          : conversation),
-      }));
-      setExpandedConversationId(run.conversationId);
-      updateUrl({ conversation: run.conversationId, run: run.id, file: "", panel: "create" });
-      invalidateWorkbench();
-    },
-  });
+
   const cancelRun = useMutation({
     mutationFn: (runId: string) => apiFetch(`/api/runs/${runId}/cancel`, { method: "POST", json: {} }),
     onSuccess: invalidateWorkbench,
@@ -268,6 +206,19 @@ export default function ProjectDetail() {
   };
   const selectFile = (file: RunFile) => updateUrl({ file: file.id, panel: "preview" });
   const deriveFromConversation = (conversation: ProjectConversation) => deriveConversation.mutateAsync(conversation.id);
+  const openDetailDialog = (dialog: ProjectDetailDialog) => {
+    const openers = {
+      session: setSessionOpen,
+      share: setShareOpen,
+      members: setMembersOpen,
+      skills: setSkillsOpen,
+      memory: setMemoryOpen,
+      repositories: setRepositoriesOpen,
+      goals: setGoalsOpen,
+      edit: setEditOpen,
+    };
+    openers[dialog](true);
+  };
 
   if (project.isLoading) {
     return <div className="space-y-4"><Skeleton className="h-16 w-full" /><Skeleton className="h-[70vh] w-full rounded-xl" /></div>;
@@ -409,57 +360,14 @@ export default function ProjectDetail() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-4">
-      <PageHeader
-        title={p.name}
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            {role !== "owner" && <Badge variant={projectRoleMeta(role).variant}>{projectRoleMeta(role).label}</Badge>}
-            {archived && <Badge variant="outline">已归档</Badge>}
-            {p.goal && <span>{p.goal}</span>}
-          </span>
-        }
-        actions={
-          <>
-            <div className="hidden gap-2 xl:flex">
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <Button type="button" variant="outline" size="icon-sm" aria-label={sessionLabel} disabled={!selectedConversation} onClick={() => setSessionOpen(true)}><MessageSquare /></Button>
-                </TooltipTrigger>
-                <TooltipContent>{selectedConversation ? sessionLabel : "请先选择会话"}</TooltipContent>
-              </Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="分享" onClick={() => setShareOpen(true)}><Share2 /></Button></TooltipTrigger><TooltipContent>分享</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="成员" onClick={() => setMembersOpen(true)}><Users /></Button></TooltipTrigger><TooltipContent>成员</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目技能" onClick={() => setSkillsOpen(true)}><LibraryBig /></Button></TooltipTrigger><TooltipContent>项目技能</TooltipContent></Tooltip>
-              <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目记忆" onClick={() => setMemoryOpen(true)}><Brain /></Button></TooltipTrigger><TooltipContent>项目记忆</TooltipContent></Tooltip>
-              {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="依赖仓库" onClick={() => setRepositoriesOpen(true)}><PackageOpen /></Button></TooltipTrigger><TooltipContent>依赖仓库</TooltipContent></Tooltip>}
-              {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="目标" onClick={() => setGoalsOpen(true)}><Target /></Button></TooltipTrigger><TooltipContent>目标</TooltipContent></Tooltip>}
-            </div>
-            <DropdownMenu>
-              <Tooltip><TooltipTrigger asChild><DropdownMenuTrigger asChild><Button type="button" variant="outline" size="icon-sm" className="xl:hidden" aria-label="更多操作"><MoreHorizontal /></Button></DropdownMenuTrigger></TooltipTrigger><TooltipContent>更多操作</TooltipContent></Tooltip>
-              <DropdownMenuContent>
-                <DropdownMenuItem disabled={!selectedConversation} onSelect={() => setSessionOpen(true)}>会话</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setShareOpen(true)}>分享</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setMembersOpen(true)}>成员</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenuItem>
-                {canEdit && <DropdownMenuItem onSelect={() => setRepositoriesOpen(true)}>依赖仓库</DropdownMenuItem>}
-                {canEdit && <DropdownMenuItem onSelect={() => setGoalsOpen(true)}>目标</DropdownMenuItem>}
-              </DropdownMenuContent>
-            </DropdownMenu>
-            {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="编辑" onClick={() => setEditOpen(true)}><Pencil /></Button></TooltipTrigger><TooltipContent>编辑</TooltipContent></Tooltip>}
-            {canManage && (archived ? (
-              <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="恢复项目" disabled={setArchived.isPending} onClick={() => setArchived.mutate(false)}><ArchiveRestore /></Button></TooltipTrigger><TooltipContent>恢复项目</TooltipContent></Tooltip>
-            ) : (
-              <AlertDialog>
-                <Tooltip><TooltipTrigger asChild><AlertDialogTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="归档项目"><Archive /></Button></AlertDialogTrigger></TooltipTrigger><TooltipContent>归档项目</TooltipContent></Tooltip>
-                <AlertDialogContent>
-                  <AlertDialogHeader><AlertDialogTitle>归档项目</AlertDialogTitle><AlertDialogDescription>归档后所有成员都不能上传或生成；当前预览与源码下载仍保留。</AlertDialogDescription></AlertDialogHeader>
-                  <AlertDialogFooter><AlertDialogCancel>取消</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => setArchived.mutate(true)}>归档</AlertDialogAction></AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            ))}
-          </>
-        }
+      <ProjectDetailHeader
+        project={p}
+        role={role}
+        selectedConversation={selectedConversation}
+        sessionLabel={sessionLabel}
+        archiving={setArchived.isPending}
+        onOpen={openDetailDialog}
+        onArchiveChange={(value) => setArchived.mutate(value)}
       />
       {editOpen && canEdit && <ProjectEditDialog project={p} onClose={() => setEditOpen(false)} />}
       {membersOpen && <ProjectMembersDialog projectId={p.id} canManage={canManage} currentUserId={user.id} onClose={() => setMembersOpen(false)} />}

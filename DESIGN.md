@@ -93,6 +93,15 @@ components:
   page-header:
     component: PageHeader
     structure: "h1 左侧竖条 + description + actions 槽"
+  admin-panels:
+    component: AdminInvitesPanel / AdminMembersPanel / AdminUsagePanel
+    usage: "管理页业务分区，Admin.tsx 只保留权限、页头与 tab 切换；服务器资源仍用 ServerResourcesPanel"
+  credentials-panel:
+    component: CredentialsPanel + CredentialCreateDialog
+    usage: "个人中心模型 Key 列表 / 测试与两步添加弹窗；Settings.tsx 只保留分区与打开状态"
+  project-detail-header:
+    component: ProjectDetailHeader + useConversationActions
+    usage: "项目详情头部操作与归档、会话 / Run 的 mutation；ProjectDetail.tsx 负责查询、URL 与三栏布局"
   button-primary:
     component: Button
     variant: default

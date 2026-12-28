@@ -69,6 +69,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 - 提交：conventional commits，中文标题（`feat:` / `fix:` / `test:` / `docs:` / `build:` / `chore:`），正文写"为什么"和"怎么验证的"。
 - 规范工具链是 Biome（`biome.json`）：`pnpm lint` 必须与 typecheck 一起通过；`pnpm format` 只做格式化并单独提交。CI 暂不做全库格式检查，避免把历史样式差异变成阻塞项。
+- 页面组件只负责查询、路由状态与布局组装；业务面板 / 弹窗与 mutation 放 `components/` 或 `hooks/`，不要把成员、邀请、Key、会话操作继续堆回 `Admin.tsx` / `Settings.tsx` / `ProjectDetail.tsx`。
 - 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
 - 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
 - 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。
