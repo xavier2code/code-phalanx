@@ -12,6 +12,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { WeatherServiceCard } from "@/components/weather-service-card";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
@@ -109,6 +110,7 @@ export default function AdminSettings() {
         <div className="mt-4"><DependencyWhitelistCard /></div>
       </details>
       <EgressAllowlistCard />
+      <WeatherServiceCard />
     </div>
   );
 }

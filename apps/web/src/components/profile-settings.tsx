@@ -23,6 +23,7 @@ import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { TextSwap } from "@/components/ui/text-swap";
+import { WeatherCityField } from "@/components/weather-city-field";
 import { apiFetch, apiUpload, errorMessage } from "@/lib/api";
 import type { UserProfile, UserProfilePayload } from "@/lib/types";
 
@@ -276,6 +277,7 @@ export function ProfileSettingsPanel() {
                   placeholder="一句话介绍自己，例如：负责会员运营方案策划"
                 />
               </div>
+              <WeatherCityField city={profile.weatherCity} />
               <div className="flex flex-wrap items-center gap-3">
                 <Button type="submit" size="sm" disabled={!dirty || save.isPending || !nameValue.trim()} rolling>
                   {save.isPending && <Loader2 className="animate-spin" />}

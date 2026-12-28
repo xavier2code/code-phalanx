@@ -19,6 +19,9 @@ const profileColumns = {
   bio: users.bio,
   role: users.role,
   status: users.status,
+  weatherCity: users.weatherCity,
+  weatherLat: users.weatherLat,
+  weatherLon: users.weatherLon,
   createdAt: users.createdAt,
   updatedAt: users.updatedAt,
 };

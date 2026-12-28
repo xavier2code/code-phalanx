@@ -1,6 +1,22 @@
+import type { WeatherKind } from "@phalanx/shared";
 import decorMarch from "@/assets/decor-march.gif";
 import decorPhalanx from "@/assets/decor-phalanx.gif";
 import decorPreview from "@/assets/decor-preview.gif";
+import decorWeatherClear from "@/assets/decor-weather-clear.gif";
+import decorWeatherCloudy from "@/assets/decor-weather-cloudy.gif";
+import decorWeatherCold from "@/assets/decor-weather-cold.gif";
+import decorWeatherDust from "@/assets/decor-weather-dust.gif";
+import decorWeatherFog from "@/assets/decor-weather-fog.gif";
+import decorWeatherHaze from "@/assets/decor-weather-haze.gif";
+import decorWeatherHeavyRain from "@/assets/decor-weather-heavy-rain.gif";
+import decorWeatherHot from "@/assets/decor-weather-hot.gif";
+import decorWeatherOvercast from "@/assets/decor-weather-overcast.gif";
+import decorWeatherPartly from "@/assets/decor-weather-partly.gif";
+import decorWeatherRain from "@/assets/decor-weather-rain.gif";
+import decorWeatherSleet from "@/assets/decor-weather-sleet.gif";
+import decorWeatherSnow from "@/assets/decor-weather-snow.gif";
+import decorWeatherThunder from "@/assets/decor-weather-thunder.gif";
+import decorWeatherUnknown from "@/assets/decor-weather-unknown.gif";
 import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 
@@ -61,6 +77,49 @@ export function MarchDecor({ className }: { className?: string }) {
         <span className="size-1.5 rounded-[2px] bg-primary/70" />
         <span className="size-1.5 rounded-[2px] bg-primary/45" />
         <span className="size-1.5 rounded-[2px] bg-primary/25" />
+      </span>
+    </>
+  );
+}
+
+/** 现象 → 素材与静态替代色；点缀色取中间调，浅色与暗色底上都可见 */
+const WEATHER_DECOR: Record<WeatherKind, { src: string; color: string }> = {
+  clear: { src: decorWeatherClear, color: "#F59E0B" },
+  partly: { src: decorWeatherPartly, color: "#FCD34D" },
+  cloudy: { src: decorWeatherCloudy, color: "#A5B4FC" },
+  overcast: { src: decorWeatherOvercast, color: "#818CF8" },
+  rain: { src: decorWeatherRain, color: "#38BDF8" },
+  "heavy-rain": { src: decorWeatherHeavyRain, color: "#0EA5E9" },
+  thunder: { src: decorWeatherThunder, color: "#FBBF24" },
+  snow: { src: decorWeatherSnow, color: "#7DD3FC" },
+  sleet: { src: decorWeatherSleet, color: "#C7D2FE" },
+  fog: { src: decorWeatherFog, color: "#CBD5E1" },
+  haze: { src: decorWeatherHaze, color: "#94A3B8" },
+  dust: { src: decorWeatherDust, color: "#FB923C" },
+  hot: { src: decorWeatherHot, color: "#F97316" },
+  cold: { src: decorWeatherCold, color: "#0284C7" },
+  unknown: { src: decorWeatherUnknown, color: "#6366F1" },
+};
+
+/** 顶栏天气与天气详情的现象像素 GIF（原生 20×20，1:1 不缩放）；reduced-motion 下退回同色静态像素块。 */
+export function WeatherDecor({ kind, className }: { kind: WeatherKind; className?: string }) {
+  const { src, color } = WEATHER_DECOR[kind] ?? WEATHER_DECOR.unknown;
+  return (
+    <>
+      <img
+        src={src}
+        width={20}
+        height={20}
+        alt=""
+        draggable={false}
+        aria-hidden="true"
+        className={cn("decor-gif block size-5 shrink-0 select-none", className)}
+      />
+      <span
+        aria-hidden="true"
+        className={cn("decor-static size-5 shrink-0 items-center justify-center", className)}
+      >
+        <span className="size-3 rounded-[3px]" style={{ backgroundColor: color }} />
       </span>
     </>
   );

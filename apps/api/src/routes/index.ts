@@ -23,6 +23,7 @@ import { signupRoutes } from "./register";
 import { runRoutes } from "./runs";
 import { skillRoutes } from "./skills";
 import { skillImportRoutes } from "./skill-imports";
+import { weatherRoutes } from "./weather";
 
 export async function registerRoutes(app: FastifyInstance) {
   await app.register(signupRoutes);
@@ -48,5 +49,6 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(platformSkillRoutes);
   await app.register(sessionRoutes);
   await app.register(artifactRoutes);
+  await app.register(weatherRoutes);
   await app.register(adminRoutes);
 }
