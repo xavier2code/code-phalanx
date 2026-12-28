@@ -41,7 +41,7 @@
 - **规则 6 — 解密后的模型 Key 只存在于 `.pi-run/agent/`**，`finally` 删除、worker 启动兜底；不进日志 / 事件 / 审计 / 错误信息。API 进程内解密的唯一先例是连通性测试（`apps/api/src/routes/credentials.ts:216` → `apps/api/src/lib/provider-test.ts`），即用即弃、不落盘。
 - **规则 7 / 22 — 费用熔断对自定义端点无效（cost=0）；轮次闸始终保留**。「不限」只能放开**目标级**的轮数，不能绕过**单次运行**的费用 / Token / 轮次闸（`apps/worker/src/run-limits.ts`）。
 - **规则 18 — `agent_settled` 之后 `follow_up` 只排队、不开新 run；要开新一轮必须用 `prompt`**。`executor.ts` 里门禁失败后 `prompt` 回灌、最多两轮修复的 B2 实现（`apps/worker/src/executor.ts:369`），是现有代码里最接近"多轮推进"的一段，先读它。
-- **规则 21 — 会话按用户隔离，派生只复制 Pi 上下文，不做源码回滚**。`project_conversations` 按 `project_id + user_id + deleted_at` 过滤；每次提示词在选中会话下新建 Run 并复用该会话的 Pi Session；派生由 worker 在来源 Run 的 `endEntryId` 执行 `navigateTree + clone`（`apps/worker/src/run-session.ts:109`）；所有会话共享项目当前工作区，**没有版本树，不要再引入版本 / restore 路径**。旧的 `run_messages` 续写路径已在迁移 `0015_conversation_workbench.sql` 中删除（`DROP TABLE run_messages`）。
+- **规则 21 — 会话按用户隔离，派生只复制 Pi 上下文，不做源码回滚**。`project_conversations` 按 `project_id + user_id + deleted_at` 过滤；每次提示词在选中会话下新建 Run 并复用该会话的 Pi Session；派生只能从 Conversation 发起，API 固定来源 Session / leaf，worker 在该快照上执行 `navigateTree + clone`（`apps/worker/src/run-session.ts`）；所有会话共享项目当前工作区，**没有版本树，不要再引入版本 / restore 路径**。旧的 `run_messages` 续写路径已在迁移 `0015_conversation_workbench.sql` 中删除（`DROP TABLE run_messages`）。
 - **规则 20 — 模型 Key 是每人各自的 BYOK**，`provider_credentials` 严格按 `user_id` 隔离。任何"平台替用户调模型"的功能（提示词优化、建议生成）都必须用**发起人自己的 Key**、计入发起人的用量；不要做组织级 Key 池。
 - **规则 24 — 手动 compact / reset 只能经 `session_operations` 在 worker 执行**（现在按 `conversation_id` 归属会话：`POST /api/conversations/:conversationId/session/compact|reset`）；与 runs 的互斥按 `claim.ts`，不要在两侧都排除 queued。
 - **规则 25 — 向导 / 模板只填入创作区，不得自动发起生成**。追问建议同样**只填入、由用户确认发送**。
@@ -55,7 +55,7 @@
 
 | 能力 | 位置 | 对哪些功能有用 |
 | --- | --- | --- |
-| **会话与 Run 模型**（2026-12-24「会话中心创作工作台」重构后的现状）：每个用户在项目内有独立会话 `project_conversations`，各会话有自己的 Pi Session；**每次提示词 = 该会话下一个新 Run**（`POST /api/conversations/:conversationId/runs`），复用会话的 Pi Session，上下文连续；**派生** = 从某个 Run 新建会话（`POST /api/runs/:runId/derive`），worker 只克隆 Pi 上下文、不回滚源码；worker 用 `claimNextRun` 抢占，`runs_one_active_per_project` 保证项目内同一时间只有一个活跃 Run | `packages/db/migrations/0015_conversation_workbench.sql`、`apps/api/src/routes/runs.ts:150`、`apps/api/src/routes/conversations.ts:156`、`apps/worker/src/run-session.ts:109`、`apps/worker/src/claim.ts:171`、`packages/db/migrations/0000_init.sql:170` | 1、4 |
+| **会话与 Run 模型**（2026-12-24「会话中心创作工作台」重构后的现状）：每个用户在项目内有独立会话 `project_conversations`，各会话有自己的 Pi Session；**每次提示词 = 该会话下一个新 Run**（`POST /api/conversations/:conversationId/runs`），复用会话的 Pi Session，上下文连续；**派生** = 从某个 Conversation 的当前 leaf 新建会话（`POST /api/conversations/:conversationId/derive`），API 固定来源 Session / Entry，worker 只克隆 Pi 上下文、不回滚源码；worker 用 `claimNextRun` 抢占，`runs_one_active_per_project` 保证项目内同一时间只有一个活跃 Run | `packages/db/migrations/0015_conversation_workbench.sql`、`apps/api/src/routes/runs.ts:150`、`apps/api/src/routes/conversations.ts:156`、`apps/worker/src/run-session.ts:109`、`apps/worker/src/claim.ts:171`、`packages/db/migrations/0000_init.sql:170` | 1、4 |
 | **Agent 建议模式**：守卫扩展定义 `suggest_project_memory` 工具 → worker 在 tool_call 时写库 → API 列表 / 采纳 → 前端弹窗 | `runner/resources/extensions/phalanx-guard.ts:180`、`apps/worker/src/memory.ts:40`（`captureProjectMemorySuggestion`）、`apps/api/src/routes/memories.ts`、`apps/web/src/components/project-memory-dialog.tsx`；集成测试场景在 `apps/worker/test/pi-rpc.it.ts`、假 provider 脚本在 `test/fixtures/fake-provider.ts:77` | 1、4、5 |
 | **API 内直连模型**：解密后调用 provider 的通用封装 | `apps/api/src/lib/provider-test.ts:141`（`testProviderConnection`） | 2 |
 | **生成向导**：结构化提示词、纯函数、只填入创作区 | `apps/web/src/components/prompt-library-dialog.tsx`、`packages/shared/src/prompt-wizard.ts:71`（`buildGuidedPrompt`） | 2 |
@@ -87,7 +87,7 @@ Agent 完成回复后，显示可继续追问的建议。
 
 **前端**
 - `run-stream.tsx` 在 Run **成功结束**后、过程区底部渲染建议 chips。
-- 每个 chip 两个动作（已确认两种都提供）：**点击** → 填入当前会话的 `Composer`（`setPrompt`），发送时在当前会话下新建 Run（复用会话的 Pi Session，上下文天然连续）；**「在新会话中继续」**（chip 上的次级按钮）→ 调 `POST /api/runs/:runId/derive` 从该 Run 派生新会话（只 clone Pi 上下文），并把建议预填到新会话的创作区草稿。两者都**不自动发送**（规则 25）；创作区已有草稿时追加并提示，不要静默覆盖。
+- 每个 chip 两个动作（已确认两种都提供）：**点击** → 填入当前会话的 `Composer`（`setPrompt`），发送时在当前会话下新建 Run（复用会话的 Pi Session，上下文天然连续）；**「在新会话中继续」**（chip 上的次级按钮）→ 调 `POST /api/conversations/:conversationId/derive` 从当前 Conversation 的最新上下文派生新会话（只 clone Pi 上下文），并把建议预填到新会话的创作区草稿；查看历史 Run 不改变派生点。两者都**不自动发送**（规则 25）；创作区已有草稿时追加并提示，不要静默覆盖。
 - 只要 Run 最终 `succeeded` 就渲染建议，包括门禁失败后回灌修复成功的 Run；没有调用过工具则不显示，不做额外的模型调用兑底。
 
 ### 验收标准

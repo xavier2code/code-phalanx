@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { isTerminalRunStatus, type ConversationRun, type ProjectConversation, type ProviderPreset, type RunFile } from "@phalanx/shared";
-import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, Pencil, Share2, Target, Users } from "lucide-react";
+import { Archive, ArchiveRestore, Brain, LibraryBig, Loader2, MessageSquare, MoreHorizontal, PackageOpen, Pencil, Share2, Target, Users } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
@@ -9,6 +9,7 @@ import { PageHeader } from "@/components/page-header";
 import { ProjectEditDialog } from "@/components/project-edit-dialog";
 import { ProjectMemoryDialog } from "@/components/project-memory-dialog";
 import { ProjectMembersDialog } from "@/components/project-members-dialog";
+import { ProjectRepositoriesDialog } from "@/components/project-repositories-dialog";
 import { ProjectSkillsDialog } from "@/components/project-skills-dialog";
 import { PromptLibraryDialog } from "@/components/prompt-library-dialog";
 import { SessionDialog } from "@/components/session-dialog";
@@ -76,6 +77,7 @@ export default function ProjectDetail() {
   const [skillsOpen, setSkillsOpen] = useState(false);
   const [memoryOpen, setMemoryOpen] = useState(false);
   const [goalsOpen, setGoalsOpen] = useState(false);
+  const [repositoriesOpen, setRepositoriesOpen] = useState(false);
   const [promptLibraryOpen, setPromptLibraryOpen] = useState(false);
   const [skillDialogId, setSkillDialogId] = useState<string | null>(null);
   const [promptPreset, setPromptPreset] = useState<ComposerPreset | null>(null);
@@ -185,7 +187,7 @@ export default function ProjectDetail() {
     onError: (error) => toast.error(errorMessage(error)),
   });
   const deriveConversation = useMutation({
-    mutationFn: (runId: string) => apiFetch<{ conversation: ProjectConversation }>(`/api/runs/${runId}/derive`, { method: "POST", json: {} }),
+    mutationFn: (conversationId: string) => apiFetch<{ conversation: ProjectConversation }>(`/api/conversations/${conversationId}/derive`, { method: "POST", json: {} }),
     onSuccess: ({ conversation }) => {
       qc.setQueryData<ConversationResponse>(["conversations", id], (old) => ({
         conversations: [conversation, ...(old?.conversations ?? []).filter((item) => item.id !== conversation.id)],
@@ -265,7 +267,7 @@ export default function ProjectDetail() {
     requestAnimationFrame(() => document.getElementById(`conversation-${target.id}`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
   };
   const selectFile = (file: RunFile) => updateUrl({ file: file.id, panel: "preview" });
-  const deriveFromRun = (run: ConversationRun) => deriveConversation.mutateAsync(run.id);
+  const deriveFromConversation = (conversation: ProjectConversation) => deriveConversation.mutateAsync(conversation.id);
 
   if (project.isLoading) {
     return <div className="space-y-4"><Skeleton className="h-16 w-full" /><Skeleton className="h-[70vh] w-full rounded-xl" /></div>;
@@ -280,7 +282,10 @@ export default function ProjectDetail() {
   const sessionPercent = selectedConversation?.sessionStats?.contextUsage?.percent;
   const sessionLabel = sessionPercent != null ? `会话 · 上下文已用 ${sessionPercent.toFixed(0)}%` : "会话";
   const currentRun = selectedRun ? runForStream(selectedRun, runDetails?.run) : null;
-  const canDeriveSelected = Boolean(canEdit && !archived && selectedRun && isTerminalRunStatus(selectedRun.status) && selectedRun.endEntryId);
+  const canDeriveCurrentConversation = Boolean(
+    canEdit && !archived && selectedConversation?.agentSessionId && selectedConversation.currentEntryId
+    && !selectedConversation.runs.some((run) => !isTerminalRunStatus(run.status)),
+  );
   const applyPrompt = (prompt: string, materialIds?: string[]) => {
     setPromptPreset({ prompt, materialIds, nonce: Date.now() });
     setPanelParam("create");
@@ -296,9 +301,9 @@ export default function ProjectDetail() {
     if (appended) toast.message("已追加到创作区现有内容之后");
   };
   const continueInNewConversation = (text: string) => {
-    if (!selectedRun) return;
+    if (!selectedConversation) return;
     const prompt = withDraft(text);
-    deriveConversation.mutate(selectedRun.id, { onSuccess: () => setPromptPreset({ prompt, nonce: Date.now() }) });
+    deriveConversation.mutate(selectedConversation.id, { onSuccess: () => setPromptPreset({ prompt, nonce: Date.now() }) });
   };
 
   const left = conversations.isLoading ? (
@@ -313,13 +318,14 @@ export default function ProjectDetail() {
       expandedConversationId={expandedConversationId}
       search={conversationSearch}
       canEdit={canEdit}
-      derivingRunId={deriveConversation.isPending ? deriveConversation.variables : null}
+      archived={archived}
+      derivingConversationId={deriveConversation.isPending ? deriveConversation.variables : null}
       onSearchChange={setConversationSearch}
       onNew={() => createConversation.mutate()}
       onToggle={(conversationId) => setExpandedConversationId((current) => current === conversationId ? null : conversationId)}
       onSelectConversation={selectConversation}
       onSelectRun={selectRun}
-      onDerive={deriveFromRun}
+      onDerive={deriveFromConversation}
       onLocate={locateConversation}
       onRename={(conversationId, name) => renameConversation.mutateAsync({ conversationId, name })}
       onDelete={(conversationId) => deleteConversation.mutateAsync(conversationId)}
@@ -354,7 +360,7 @@ export default function ProjectDetail() {
               onDependencyChanged={invalidateWorkbench}
               suggestions={runDetails?.suggestions}
               onUseSuggestion={canEdit && !archived ? useSuggestion : undefined}
-              onContinueInNewConversation={canEdit && !archived ? continueInNewConversation : undefined}
+              onContinueInNewConversation={canDeriveCurrentConversation ? continueInNewConversation : undefined}
             /></div>
             {cancelRun.isError && <p className="px-4 pb-3 text-xs text-destructive">{errorMessage(cancelRun.error)}</p>}
             {runDetails && <RunFilesPanel files={runDetails.files} onSelectFile={selectFile} />}
@@ -394,9 +400,9 @@ export default function ProjectDetail() {
       project={p}
       selectedFile={selectedFile}
       files={projectFiles.data?.files ?? []}
-      canDerive={canDeriveSelected}
+      canDerive={canDeriveCurrentConversation}
       derivePending={deriveConversation.isPending}
-      onDerive={() => { if (selectedRun) void deriveFromRun(selectedRun).catch(() => {}); }}
+      onDerive={() => { if (selectedConversation) void deriveFromConversation(selectedConversation).catch(() => {}); }}
       onCloseFile={() => setFileParam("")}
       onSelectFile={selectFile}
     />
@@ -426,6 +432,7 @@ export default function ProjectDetail() {
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="成员" onClick={() => setMembersOpen(true)}><Users /></Button></TooltipTrigger><TooltipContent>成员</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目技能" onClick={() => setSkillsOpen(true)}><LibraryBig /></Button></TooltipTrigger><TooltipContent>项目技能</TooltipContent></Tooltip>
               <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="项目记忆" onClick={() => setMemoryOpen(true)}><Brain /></Button></TooltipTrigger><TooltipContent>项目记忆</TooltipContent></Tooltip>
+              {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="依赖仓库" onClick={() => setRepositoriesOpen(true)}><PackageOpen /></Button></TooltipTrigger><TooltipContent>依赖仓库</TooltipContent></Tooltip>}
               {canEdit && <Tooltip><TooltipTrigger asChild><Button type="button" variant="outline" size="icon-sm" aria-label="目标" onClick={() => setGoalsOpen(true)}><Target /></Button></TooltipTrigger><TooltipContent>目标</TooltipContent></Tooltip>}
             </div>
             <DropdownMenu>
@@ -436,6 +443,7 @@ export default function ProjectDetail() {
                 <DropdownMenuItem onSelect={() => setMembersOpen(true)}>成员</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setSkillsOpen(true)}>项目技能</DropdownMenuItem>
                 <DropdownMenuItem onSelect={() => setMemoryOpen(true)}>项目记忆</DropdownMenuItem>
+                {canEdit && <DropdownMenuItem onSelect={() => setRepositoriesOpen(true)}>依赖仓库</DropdownMenuItem>}
                 {canEdit && <DropdownMenuItem onSelect={() => setGoalsOpen(true)}>目标</DropdownMenuItem>}
               </DropdownMenuContent>
             </DropdownMenu>
@@ -460,6 +468,7 @@ export default function ProjectDetail() {
       {skillsOpen && <ProjectSkillsDialog projectId={p.id} canEdit={canEdit} archived={archived} onView={setSkillDialogId} onClose={() => setSkillsOpen(false)} />}
       {memoryOpen && <ProjectMemoryDialog projectId={p.id} canEdit={canEdit} archived={archived} onClose={() => setMemoryOpen(false)} />}
       {goalsOpen && <GoalsDialog projectId={p.id} conversationId={selectedConversation?.id ?? null} onClose={() => setGoalsOpen(false)} />}
+      {repositoriesOpen && <ProjectRepositoriesDialog projectId={p.id} onClose={() => setRepositoriesOpen(false)} />}
       {shareOpen && <ShareDialog projectId={p.id} hasPreview={Boolean(p.currentPreviewRunId)} canEdit={canEdit} archived={archived} onClose={() => setShareOpen(false)} />}
       {promptLibraryOpen && <PromptLibraryDialog projectId={p.id} currentPrompt={currentPrompt} canEdit={canEdit} archived={archived} onApply={applyPrompt} onClose={() => setPromptLibraryOpen(false)} />}
       {skillDialogId && <SkillDialog projectId={p.id} skillId={skillDialogId} canEdit={canEdit} archived={archived} onClose={() => setSkillDialogId(null)} />}

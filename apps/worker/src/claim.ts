@@ -86,9 +86,17 @@ async function resetStaleDependencyRequests(): Promise<number> {
     `UPDATE dependency_requests
         SET status = 'failed', error = 'worker 重启导致依赖安装中断', finished_at = now(), updated_at = now()
       WHERE status = 'installing'
-         OR (status = 'approved' AND EXISTS (
+         OR (status IN ('approved', 'resolving') AND EXISTS (
            SELECT 1 FROM runs r WHERE r.id = dependency_requests.run_id AND r.status = 'failed'
          ))`,
+  );
+  await pool.query(
+    "UPDATE dependency_requests SET staging_ready = false, updated_at = now() WHERE status IN ('pending_approval','approved')",
+  );
+  await pool.query(
+    `UPDATE dependency_repository_tests
+        SET status = 'failed', error = 'worker 重启导致仓库测试中断', finished_at = now()
+      WHERE status IN ('queued','running')`,
   );
   return rowCount ?? 0;
 }

@@ -49,24 +49,22 @@ export function projectSessionEntry(entry: PiSessionEntry): {
 interface ConversationState {
   agentSessionId: string | null;
   currentEntryId: string | null;
-  derivedFromRunId: string | null;
+  derivedFromConversationId: string | null;
+  derivedFromSessionId: string | null;
   derivedFromEntryId: string | null;
-  sourceAgentSessionId: string | null;
 }
 
 async function loadConversationState(run: RunRow): Promise<ConversationState> {
   const { rows } = await pool.query<{
     agent_session_id: string | null;
     current_entry_id: string | null;
-    derived_from_run_id: string | null;
+    derived_from_conversation_id: string | null;
+    derived_from_session_id: string | null;
     derived_from_entry_id: string | null;
-    source_agent_session_id: string | null;
   }>(
     `SELECT c.agent_session_id, c.current_entry_id,
-            c.derived_from_run_id, c.derived_from_entry_id,
-            source.agent_session_id AS source_agent_session_id
+            c.derived_from_conversation_id, c.derived_from_session_id, c.derived_from_entry_id
        FROM project_conversations c
-       LEFT JOIN runs source ON source.id = c.derived_from_run_id
       WHERE c.id = $1 AND c.project_id = $2 AND c.user_id = $3 AND c.deleted_at IS NULL`,
     [run.conversationId, run.projectId, run.userId],
   );
@@ -75,16 +73,16 @@ async function loadConversationState(run: RunRow): Promise<ConversationState> {
   return {
     agentSessionId: row.agent_session_id,
     currentEntryId: row.current_entry_id,
-    derivedFromRunId: row.derived_from_run_id,
+    derivedFromConversationId: row.derived_from_conversation_id,
+    derivedFromSessionId: row.derived_from_session_id,
     derivedFromEntryId: row.derived_from_entry_id,
-    sourceAgentSessionId: row.source_agent_session_id,
   };
 }
 
 /** 派生首次运行先打开来源 Session，clone 后同一个 Pi 进程会切到新 Session。 */
 export async function sessionIdForRunStart(run: RunRow): Promise<string> {
   const state = await loadConversationState(run);
-  const sessionId = state.agentSessionId ?? state.sourceAgentSessionId;
+  const sessionId = state.agentSessionId ?? state.derivedFromSessionId;
   if (!sessionId) {
     throw Object.assign(new Error("会话尚未初始化，且缺少可派生的来源上下文"), { code: "session_unavailable" });
   }
@@ -103,8 +101,8 @@ export class RunSessionTracker {
     let expectedLeaf = state.currentEntryId;
 
     if (!state.agentSessionId) {
-      if (!state.derivedFromRunId || !state.derivedFromEntryId) {
-        throw Object.assign(new Error("派生会话缺少来源运行或上下文节点"), { code: "derivation_unavailable" });
+      if (!state.derivedFromConversationId || !state.derivedFromSessionId || !state.derivedFromEntryId) {
+        throw Object.assign(new Error("派生会话缺少来源会话或上下文快照"), { code: "derivation_unavailable" });
       }
       await this.rpc.navigateTree(state.derivedFromEntryId);
       const cloned = await this.rpc.clone();

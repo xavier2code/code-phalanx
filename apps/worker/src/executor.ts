@@ -7,7 +7,7 @@ import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { agentDir } from "./paths";
 import { publishCurrentPreview, isRetryablePublishError } from "./publish";
 import { DependencyRequestTracker, actionableDependencyRequest, loadDependencyRequest } from "./dependency-requests";
-import { installDependencyRequest, dependencyResultPrompt } from "./dependency-install";
+import { installDependencyRequest, dependencyResultPrompt, discardDependencyRequest } from "./dependency-install";
 import { RunSessionTracker, sessionIdForRunStart } from "./run-session";
 import { PiRpc } from "./rpc";
 import { captureSessionStats } from "./session";
@@ -182,6 +182,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       let request = await loadDependencyRequest(run.resumeDependencyRequestId);
       if (!request) throw Object.assign(new Error("待恢复的依赖申请不存在"), { code: "dependency_request_missing" });
       if (request.status === "approved") request = await installDependencyRequest(request, recorder);
+      else if (request.status === "denied") await discardDependencyRequest(request);
       resumePrompt = dependencyResultPrompt(request);
     }
     const mats = await loadReadyMaterials(run);
@@ -414,6 +415,17 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
           return "waiting";
         }
         const result = await installDependencyRequest(request, recorder);
+        if (result.status === "pending_approval") {
+          preserveBaseline = true;
+          await pool.query(
+            `UPDATE runs
+                SET status = 'waiting_approval', resume_dependency_request_id = $2, updated_at = now()
+              WHERE id = $1`,
+            [run.id, result.id],
+          );
+          await recorder.append("status", { status: "waiting_approval" });
+          return "waiting";
+        }
         const follow = await rpc.prompt(dependencyResultPrompt(result));
         if (!follow.success || (follow.data as { disposition?: unknown } | undefined)?.disposition !== "started") {
           throw Object.assign(new Error(follow.error ?? "依赖结果回灌失败"), { code: "prompt_rejected" });

@@ -4,6 +4,7 @@ import { artifactRoutes } from "./artifacts";
 import { conversationRoutes } from "./conversations";
 import { credentialRoutes } from "./credentials";
 import { dependencyRoutes } from "./dependencies";
+import { dependencyRepositoryRoutes } from "./dependency-repositories";
 import { egressRoutes } from "./egress";
 import { materialRoutes } from "./materials";
 import { memberRoutes } from "./members";
@@ -31,6 +32,7 @@ export async function registerRoutes(app: FastifyInstance) {
   await app.register(conversationRoutes);
   await app.register(credentialRoutes);
   await app.register(dependencyRoutes);
+  await app.register(dependencyRepositoryRoutes);
   await app.register(egressRoutes);
   await app.register(profileRoutes);
   await app.register(personalMemoryRoutes);

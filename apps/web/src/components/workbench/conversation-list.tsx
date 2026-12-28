@@ -33,13 +33,14 @@ interface Props {
   expandedConversationId: string | null;
   search: string;
   canEdit: boolean;
-  derivingRunId?: string | null;
+  archived: boolean;
+  derivingConversationId?: string | null;
   onSearchChange: (value: string) => void;
   onNew: () => void;
   onToggle: (conversationId: string) => void;
   onSelectConversation: (conversation: ProjectConversation) => void;
   onSelectRun: (conversation: ProjectConversation, run: ConversationRun) => void;
-  onDerive: (run: ConversationRun) => Promise<unknown>;
+  onDerive: (conversation: ProjectConversation) => Promise<unknown>;
   onLocate: (conversationId: string) => void;
   onRename: (conversationId: string, name: string) => Promise<unknown>;
   onDelete: (conversationId: string) => Promise<unknown>;
@@ -53,7 +54,8 @@ export function ConversationList(props: Props) {
     expandedConversationId,
     search,
     canEdit,
-    derivingRunId,
+    archived,
+    derivingConversationId,
   } = props;
   const [renameTarget, setRenameTarget] = useState<ProjectConversation | null>(null);
   const [renameValue, setRenameValue] = useState("");
@@ -63,13 +65,13 @@ export function ConversationList(props: Props) {
     const query = search.trim().toLocaleLowerCase("zh-CN");
     return query ? conversations.filter((conversation) => conversation.name.toLocaleLowerCase("zh-CN").includes(query)) : conversations;
   }, [conversations, search]);
-  const derivedByRun = useMemo(() => {
+  const derivedByConversation = useMemo(() => {
     const map = new Map<string, ProjectConversation[]>();
     for (const conversation of conversations) {
-      if (!conversation.derivedFromRunId) continue;
-      const list = map.get(conversation.derivedFromRunId) ?? [];
+      if (!conversation.derivedFromConversationId) continue;
+      const list = map.get(conversation.derivedFromConversationId) ?? [];
       list.push(conversation);
-      map.set(conversation.derivedFromRunId, list);
+      map.set(conversation.derivedFromConversationId, list);
     }
     return map;
   }, [conversations]);
@@ -129,6 +131,10 @@ export function ConversationList(props: Props) {
             {visibleConversations.map((conversation) => {
               const expanded = expandedConversationId === conversation.id;
               const selected = selectedConversationId === conversation.id;
+              const derived = derivedByConversation.get(conversation.id) ?? [];
+              const hasActiveRun = conversation.runs.some((run) => !isTerminalRunStatus(run.status));
+              const canDerive = canEdit && !archived && !hasActiveRun
+                && Boolean(conversation.agentSessionId && conversation.currentEntryId);
               return (
                 <li key={conversation.id} id={`conversation-${conversation.id}`} className="scroll-mt-3">
                   <div className={cn(
@@ -155,7 +161,7 @@ export function ConversationList(props: Props) {
                         <span className="shrink-0 text-xs text-muted-foreground">{conversation.runs.length} 次</span>
                       </span>
                       <span className="mt-0.5 block text-xs text-muted-foreground">
-                        {conversation.derivedFromRunId ? "派生会话 · " : ""}{formatRelativeTime(conversation.updatedAt)}
+                        {conversation.derivedFromConversationId ? "派生会话 · " : ""}{formatRelativeTime(conversation.updatedAt)}
                       </span>
                     </button>
                     {canEdit && (
@@ -165,7 +171,12 @@ export function ConversationList(props: Props) {
                             <MoreHorizontal />
                           </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent className="min-w-28">
+                        <DropdownMenuContent className="min-w-44">
+                          <DropdownMenuItem
+                            disabled={!canDerive || derivingConversationId === conversation.id}
+                            title={canDerive ? "从当前会话的最新上下文派生" : "会话有上下文且没有进行中任务时才能派生"}
+                            onSelect={() => void props.onDerive(conversation).catch((error) => toast.error(errorMessage(error)))}
+                          ><GitBranch />{derivingConversationId === conversation.id ? "派生中…" : "派生会话"}</DropdownMenuItem>
                           <DropdownMenuItem
                             onSelect={() => {
                               setRenameValue(conversation.name);
@@ -173,6 +184,16 @@ export function ConversationList(props: Props) {
                             }}
                           >重命名</DropdownMenuItem>
                           <DropdownMenuItem variant="destructive" onSelect={() => setDeleteTarget(conversation)}>删除</DropdownMenuItem>
+                          {derived.length > 0 && (
+                            <>
+                              <DropdownMenuLabel className="mt-1 border-t border-border/70 pt-2">派生会话（{derived.length}）</DropdownMenuLabel>
+                              {derived.map((target) => (
+                                <DropdownMenuItem key={target.id} onSelect={() => props.onLocate(target.id)}>
+                                  <LocateFixed /><span className="block truncate">{target.name}</span>
+                                </DropdownMenuItem>
+                              ))}
+                            </>
+                          )}
                         </DropdownMenuContent>
                       </DropdownMenu>
                     )}
@@ -184,15 +205,12 @@ export function ConversationList(props: Props) {
                         <li className="px-2 py-3 text-xs text-muted-foreground">空会话，输入第一个任务开始创作</li>
                       )}
                       {conversation.runs.map((run) => {
-                        const derived = derivedByRun.get(run.id) ?? [];
                         const status = runStatusMeta(run.status);
-                        const canDerive = canEdit && isTerminalRunStatus(run.status) && Boolean(run.endEntryId);
                         return (
                           <li key={run.id}>
                             <div className={cn(
-                              "group/run flex min-w-0 items-start rounded-lg border border-transparent hover:bg-muted/50",
+                              "flex min-w-0 items-start rounded-lg border border-transparent hover:bg-muted/50",
                               selectedRunId === run.id && "bg-accent/60 hover:bg-accent/60",
-                              derived.length > 0 && "border-l-2 border-l-primary/70 bg-primary/5",
                             )}>
                               <button
                                 type="button"
@@ -201,40 +219,11 @@ export function ConversationList(props: Props) {
                               >
                                 <span className="flex items-center gap-1.5">
                                   <Badge variant={status.variant} className="px-1.5">{status.label}</Badge>
-                                  {derived.length > 0 && <span className="text-xs text-primary">已派生 {derived.length}</span>}
                                   <span className="ml-auto shrink-0 text-xs text-muted-foreground">{formatRelativeTime(run.createdAt)}</span>
                                 </span>
                                 <span className="mt-1 line-clamp-2 block text-xs leading-relaxed break-words">{run.prompt}</span>
                                 <span className="mt-0.5 block truncate text-xs text-muted-foreground">{run.model}</span>
                               </button>
-                              {canDerive && (
-                                <div className="flex shrink-0 items-center py-1.5 pr-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="icon-xs"
-                                    title="从此开启新会话"
-                                    aria-label="从此开启新会话"
-                                    disabled={derivingRunId === run.id}
-                                    onClick={() => void props.onDerive(run).catch((error) => toast.error(errorMessage(error)))}
-                                  ><GitBranch /></Button>
-                                  {derived.length > 0 && (
-                                    <DropdownMenu>
-                                      <DropdownMenuTrigger asChild>
-                                        <Button type="button" variant="ghost" size="icon-xs" title="定位派生会话" aria-label="定位派生会话"><LocateFixed /></Button>
-                                      </DropdownMenuTrigger>
-                                      <DropdownMenuContent className="min-w-44">
-                                        <DropdownMenuLabel>派生会话（{derived.length}）</DropdownMenuLabel>
-                                        {derived.map((target) => (
-                                          <DropdownMenuItem key={target.id} onSelect={() => props.onLocate(target.id)}>
-                                            <span className="block truncate">{target.name}</span>
-                                          </DropdownMenuItem>
-                                        ))}
-                                      </DropdownMenuContent>
-                                    </DropdownMenu>
-                                  )}
-                                </div>
-                              )}
                             </div>
                           </li>
                         );

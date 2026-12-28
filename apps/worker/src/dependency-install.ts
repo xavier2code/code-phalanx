@@ -1,16 +1,21 @@
 import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
-import { packageLockSourceIssues, parseDependencyRequestInput } from "@phalanx/shared";
 import { pool } from "./db";
 import { dependencyInstallDir, siteDir } from "./paths";
-import { runDependencyContainer } from "./sandbox";
-import { assertSiteGateAt } from "./site-gate";
 import { chownRecursive } from "./workspace";
 import {
   emitDependencyRequest,
   loadDependencyRequest,
   type DependencyRequestRow,
 } from "./dependency-requests";
+import { getDependencyAdapter } from "./dependency-adapters";
+import {
+  hashText,
+  loadProjectRepositories,
+  requiresApproval,
+  selectRepositories,
+} from "./dependency-repositories";
+import { loadRepositoryCredentials } from "./dependency-adapter-utils";
 import type { RunRecorder } from "./events";
 
 function errorDetail(error: unknown): string {
@@ -35,17 +40,69 @@ async function updateRequest(id: string, status: DependencyRequestRow["status"],
 }
 
 export function dependencyResultPrompt(request: DependencyRequestRow): string {
-  const spec = `${request.name}@${request.version}`;
-  if (request.status === "succeeded") {
-    return `平台已在隔离容器中完成 ${spec} 安装，暂存构建与站点门禁均通过，依赖已接管到 /workspace/site。请继续使用该依赖完成当前任务，并在结束前执行 npm run build。`;
-  }
-  if (request.status === "denied") {
-    return `平台未允许安装 ${spec}。请改用项目已有依赖或浏览器原生 API 完成当前任务，不要重复申请同一个包。`;
-  }
-  return `平台未能安装 ${spec}，正式项目依赖未改变。原因：${request.error ?? "未知错误"}。请修复相关问题，或改用已有依赖完成当前任务，不要反复申请同一个包。`;
+  const specs = request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`).join(", ") || `${request.name}@${request.version}`;
+  if (request.status === "succeeded") return `平台已在隔离容器中完成 ${request.ecosystem} 依赖变更集（${specs}）安装，构建与验证通过，项目依赖基线已更新。请继续完成当前任务并执行项目构建。`;
+  if (request.status === "denied") return `平台未允许 ${request.ecosystem} 依赖变更集（${specs}）。请改用项目已有依赖或原生能力完成当前任务，不要重复申请同一变更集。`;
+  return `平台未能完成 ${request.ecosystem} 依赖变更集（${specs}），正式项目依赖未改变。原因：${request.error ?? "未知错误"}。请修复或改用已有依赖，不要反复申请同一变更集。`;
 }
 
-/** 安装成功后目录级交换；失败时保留或恢复原 site。 */
+async function prepareStaging(request: DependencyRequestRow) {
+  const root = dependencyInstallDir(request.id);
+  const staging = path.join(root, "site");
+  const cache = path.join(root, "cache");
+  await rm(root, { recursive: true, force: true });
+  await mkdir(cache, { recursive: true });
+  await cp(siteDir(request.project_id), staging, {
+    recursive: true,
+    filter: (source) => !["node_modules", "dist", ".git", ".gradle", "target"].includes(path.basename(source)),
+  });
+  await chownRecursive(root);
+  return { root, staging, cache };
+}
+
+async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) {
+  const bound = await loadProjectRepositories(request.project_id, request.ecosystem);
+  const repositories = selectRepositories(bound, request.dependencies);
+  const credentials = await loadRepositoryCredentials(repositories);
+  const root = dependencyInstallDir(request.id);
+  return {
+    request,
+    repositories,
+    credentials,
+    root,
+    staging: path.join(root, "site"),
+    cache: path.join(root, "cache"),
+    recorder,
+  };
+}
+
+/** 在暂存区解析直接 / 传递依赖；source_only 解析完成后才进入人工审批。 */
+export async function resolveDependencyRequest(request: DependencyRequestRow, recorder: RunRecorder): Promise<DependencyRequestRow> {
+  let current = await updateRequest(request.id, "resolving", recorder);
+  const { root } = await prepareStaging(request);
+  try {
+    const context = await contextFor(current, recorder);
+    const adapter = getDependencyAdapter(request.ecosystem);
+    const resolution = await adapter.resolve(context);
+    const approval = await requiresApproval(current, context.repositories, resolution.riskFlags);
+    await pool.query(
+      `UPDATE dependency_requests
+          SET status = $2, repositories = $3::jsonb, resolved_artifacts = $4::jsonb,
+              risk_flags = $5::jsonb, lock_diff = $6::jsonb, staging_ready = true, updated_at = now()
+        WHERE id = $1`,
+      [request.id, approval ? "pending_approval" : "approved", JSON.stringify(context.repositories),
+        JSON.stringify(resolution.artifacts), JSON.stringify(resolution.riskFlags), JSON.stringify(resolution.lockDiff)],
+    );
+    const updated = await loadDependencyRequest(request.id);
+    if (!updated) throw new Error("依赖申请不存在");
+    await emitDependencyRequest(recorder, updated);
+    return updated;
+  } catch (error) {
+    await rm(root, { recursive: true, force: true });
+    return updateRequest(request.id, "failed", recorder, errorDetail(error));
+  }
+}
+
 async function promoteStaging(root: string, staging: string, target: string): Promise<void> {
   const backup = path.join(root, "site-backup");
   let backedUp = false;
@@ -59,54 +116,51 @@ async function promoteStaging(root: string, staging: string, target: string): Pr
   }
 }
 
+async function saveBaseline(request: DependencyRequestRow, manifestText?: string, lockText?: string): Promise<void> {
+  await pool.query(
+    `INSERT INTO project_dependency_baselines
+       (project_id, ecosystem, manifest_text, lock_text, manifest_sha256, lock_sha256, source_request_id)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (project_id, ecosystem) DO UPDATE SET
+       manifest_text = EXCLUDED.manifest_text, lock_text = EXCLUDED.lock_text,
+       manifest_sha256 = EXCLUDED.manifest_sha256, lock_sha256 = EXCLUDED.lock_sha256,
+       source_request_id = EXCLUDED.source_request_id, updated_at = now()`,
+    [request.project_id, request.ecosystem, manifestText ?? null, lockText ?? null,
+      manifestText ? hashText(manifestText) : null, lockText ? hashText(lockText) : null, request.id],
+  );
+}
+
 export async function installDependencyRequest(request: DependencyRequestRow, recorder: RunRecorder): Promise<DependencyRequestRow> {
-  parseDependencyRequestInput(request);
-  let current = await updateRequest(request.id, "installing", recorder);
+  if (request.status === "denied") return request;
+  let current = request;
+  if (!current.staging_ready) {
+    current = await resolveDependencyRequest(current, recorder);
+    if (current.status === "failed" || current.status === "pending_approval") return current;
+  }
+  current = await updateRequest(current.id, "installing", recorder);
   const root = dependencyInstallDir(request.id);
-  const staging = path.join(root, "site");
-  const cache = path.join(root, "cache");
   const target = siteDir(request.project_id);
+  let promoted = false;
   try {
-    await rm(root, { recursive: true, force: true });
-    await mkdir(cache, { recursive: true });
-    await cp(target, staging, {
-      recursive: true,
-      filter: (source) => !["node_modules", "dist", ".git"].includes(path.basename(source)),
-    });
-    await chownRecursive(root);
-    const spec = `${request.name}@${request.version}`;
-    await runDependencyContainer({
-      containerName: `phalanx-dependency-${request.id}-lock`,
-      stagingSiteDir: staging,
-      cacheDir: cache,
-      network: "registry",
-      command: ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact", spec, "--registry=https://registry.npmjs.org"],
-    });
-    const lock = JSON.parse(await readFile(path.join(staging, "package-lock.json"), "utf8"));
-    const sourceIssues = packageLockSourceIssues(lock);
-    if (sourceIssues.length > 0) throw new Error(`lockfile 来源校验失败：${sourceIssues.join("；")}`);
-    await runDependencyContainer({
-      containerName: `phalanx-dependency-${request.id}-ci`,
-      stagingSiteDir: staging,
-      cacheDir: cache,
-      network: "registry",
-      command: ["npm", "ci", "--ignore-scripts", "--registry=https://registry.npmjs.org"],
-    });
-    await runDependencyContainer({
-      containerName: `phalanx-dependency-${request.id}-build`,
-      stagingSiteDir: staging,
-      cacheDir: cache,
-      network: "none",
-      command: ["npm", "run", "build"],
-    });
-    await assertSiteGateAt(staging);
-    await promoteStaging(root, staging, target);
+    const context = await contextFor(current, recorder);
+    const adapter = getDependencyAdapter(request.ecosystem);
+    const resolution = await adapter.install(context);
+    await promoteStaging(root, context.staging, target);
+    promoted = true;
+    await saveBaseline(request, resolution.manifestText, resolution.lockText);
     current = await updateRequest(request.id, "succeeded", recorder);
     return current;
   } catch (error) {
-    current = await updateRequest(request.id, "failed", recorder, errorDetail(error)).catch(() => current);
-    return current;
+    if (promoted) {
+      await rm(target, { recursive: true, force: true }).catch(() => {});
+      await rename(path.join(root, "site-backup"), target).catch(() => {});
+    }
+    return updateRequest(request.id, "failed", recorder, errorDetail(error));
   } finally {
     await rm(root, { recursive: true, force: true });
   }
+}
+
+export async function discardDependencyRequest(request: DependencyRequestRow): Promise<void> {
+  await rm(dependencyInstallDir(request.id), { recursive: true, force: true });
 }

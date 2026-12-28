@@ -126,29 +126,41 @@ export async function runDependencyContainer(opts: {
   cacheDir: string;
   command: string[];
   network: "registry" | "none";
+  networkTargets?: import("./dependency-egress").DependencyNetworkTarget[];
+  image?: string;
+  configDir?: string;
+  secretDir?: string;
+  extraEnv?: Record<string, string>;
   timeoutMs?: number;
 }): Promise<{ stdout: string; stderr: string }> {
-  const networkArgs = opts.network === "registry"
-    ? (await ensureDependencyInstallEgress(), egressNetworkArgs(await allocateEgressIp("dependencyInstall")))
-    : [];
+  let networkArgs: string[] = [];
+  if (opts.network === "registry") {
+    const targets = await ensureDependencyInstallEgress(opts.networkTargets ?? [{ host: "registry.npmjs.org" }]);
+    networkArgs = [
+      ...egressNetworkArgs(await allocateEgressIp("dependencyInstall")),
+      ...targets.flatMap((target) => ["--add-host", `${target.host}:${target.ip}`]),
+    ];
+  }
   const args = [
     "run", "--rm", "--name", opts.containerName,
     ...networkArgs,
     "--memory", "1024m", "--memory-swap", "1536m", "--cpus", String(env.RUN_CPUS),
     ...hardenedArgs(opts.network === "registry" ? "dependencyInstall" : "oneShot"),
     "--user", `${RUNNER_UID}:${RUNNER_GID}`,
-    "-e", "NPM_CONFIG_REGISTRY=https://registry.npmjs.org",
     "-e", "NPM_CONFIG_IGNORE_SCRIPTS=true",
     "-e", "NPM_CONFIG_AUDIT=false",
     "-e", "NPM_CONFIG_FUND=false",
     "-e", "NPM_CONFIG_UPDATE_NOTIFIER=false",
     "-e", "NPM_CONFIG_CACHE=/cache",
-    "-e", "NPM_CONFIG_USERCONFIG=/tmp/phalanx-empty-npmrc",
+    "-e", `NPM_CONFIG_USERCONFIG=${opts.configDir ? "/phalanx-config/npmrc" : "/tmp/phalanx-empty-npmrc"}`,
     "-e", "HTTP_PROXY=", "-e", "HTTPS_PROXY=", "-e", "ALL_PROXY=",
+    ...Object.entries(opts.extraEnv ?? {}).flatMap(([key, value]) => ["-e", `${key}=${value}`]),
     "-v", `${opts.stagingSiteDir}:/workspace/site`,
     "-v", `${opts.cacheDir}:/cache`,
+    ...(opts.configDir ? ["-v", `${opts.configDir}:/phalanx-config:ro`] : []),
+    ...(opts.secretDir ? ["-v", `${opts.secretDir}:/phalanx-secrets:ro`] : []),
     "-w", "/workspace/site",
-    env.RUNNER_IMAGE,
+    opts.image ?? env.RUNNER_IMAGE,
     ...opts.command,
   ];
   try {

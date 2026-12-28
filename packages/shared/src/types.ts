@@ -87,6 +87,7 @@ export interface RunUsage {
 
 export type DependencyRequestStatus =
   | "pending_approval"
+  | "resolving"
   | "approved"
   | "denied"
   | "installing"
@@ -94,6 +95,28 @@ export type DependencyRequestStatus =
   | "failed";
 
 export type DependencyDecision = "deny" | "allow" | "allow_whitelist";
+
+export type DependencyEcosystem = "npm" | "maven" | "gradle" | "go";
+export type DependencyTrustMode = "source_only" | "allow_all" | "namespace_only";
+
+export interface DependencyRepository {
+  id: string;
+  ecosystem: DependencyEcosystem;
+  name: string;
+  baseUrl: string;
+  repositoryKind: string;
+  trustMode: DependencyTrustMode;
+  namespaceRules: string[];
+  artifactHosts: string[];
+  networkCidrs: string[];
+  allowSnapshots: boolean;
+  enabled: boolean;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+  credential?: { authType: "basic" | "bearer"; username: string | null; hasCaBundle: boolean } | null;
+}
 
 export interface DependencyRequest {
   id: string;
@@ -103,6 +126,13 @@ export interface DependencyRequest {
   toolCallId: string;
   name: string;
   version: string;
+  ecosystem: DependencyEcosystem;
+  dependencies: Array<{ name: string; version: string }>;
+  repositories: Array<Record<string, unknown>>;
+  resolvedArtifacts: Array<Record<string, unknown>>;
+  riskFlags: string[];
+  lockDiff: Record<string, unknown>;
+  stagingReady: boolean;
   reason: string;
   status: DependencyRequestStatus;
   decision: DependencyDecision | null;
@@ -179,7 +209,8 @@ export interface ProjectConversation {
   name: string;
   agentSessionId: string | null;
   currentEntryId: string | null;
-  derivedFromRunId: string | null;
+  derivedFromConversationId: string | null;
+  derivedFromSessionId: string | null;
   derivedFromEntryId: string | null;
   sessionStats: SessionStats | null;
   sessionStatsUpdatedAt: string | null;

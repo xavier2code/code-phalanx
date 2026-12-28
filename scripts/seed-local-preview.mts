@@ -25,6 +25,7 @@ const sha = (text: string) => createHash("sha256").update(text).digest("hex");
 const ids = {
   project: "10000000-0000-4000-8000-000000000001",
   session: "10000000-0000-4000-8000-000000000100",
+  sessionDerived: "10000000-0000-4000-8000-000000000101",
   credential: "20000000-0000-4000-8000-000000000001",
   material: "30000000-0000-4000-8000-000000000001",
   r1: "40000000-0000-4000-8000-000000000001",
@@ -158,18 +159,24 @@ async function main() {
 
     await client.query(
       `INSERT INTO dependency_requests
-        (id,project_id,conversation_id,run_id,tool_call_id,name,version,reason,status)
-       VALUES ($1,$2,$3,$4,'call-demo-dependency','lodash-es','4.17.21',$5,'pending_approval')`,
-      [ids.dependency, ids.project, ids.c1, ids.r5, "需要对门店经营数据进行稳定分组和去重；现有模板依赖没有同等实现，选择 npm 官方精确版本。"],
+        (id,project_id,conversation_id,run_id,tool_call_id,name,version,reason,status,ecosystem,dependencies)
+       VALUES ($1,$2,$3,$4,'call-demo-dependency','lodash-es','4.17.21',$5,'pending_approval','npm',$6::jsonb)`,
+      [ids.dependency, ids.project, ids.c1, ids.r5, "需要对门店经营数据进行稳定分组和去重；现有模板依赖没有同等实现，选择 npm 官方精确版本。", JSON.stringify([{ name: "lodash-es", version: "4.17.21" }])],
     );
     await client.query("UPDATE runs SET resume_dependency_request_id = $2 WHERE id = $1", [ids.r5, ids.dependency]);
 
-    for (const [id, name] of [[ids.c2, "门店经营看板 · 派生"], [ids.c3, "品牌视觉备选 · 派生"]] as const) {
+    const derivedConversations = [
+      { id: ids.c2, name: "门店经营看板 · 派生", sessionId: ids.sessionDerived, entryId: "r2-assistant" },
+      { id: ids.c3, name: "品牌视觉备选 · 派生", sessionId: null, entryId: null },
+    ];
+    for (const derived of derivedConversations) {
       await client.query(
         `INSERT INTO project_conversations
-          (id,project_id,user_id,name,agent_session_id,derived_from_run_id,derived_from_entry_id,updated_at)
-         VALUES ($1,$2,$3,$4,NULL,$5,'r2-assistant',now() - interval '1 hour')`,
-        [id, ids.project, userId, name, ids.r2],
+          (id,project_id,user_id,name,agent_session_id,current_entry_id,
+           derived_from_conversation_id,derived_from_session_id,derived_from_entry_id,updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'r2-assistant',now() - interval '1 hour')`,
+        [derived.id, ids.project, userId, derived.name, derived.sessionId, derived.entryId,
+          ids.c1, ids.session],
       );
     }
 

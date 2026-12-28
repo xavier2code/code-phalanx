@@ -1,8 +1,8 @@
-import { desc, eq, getTableColumns, sql } from "drizzle-orm";
+import { and, desc, eq, getTableColumns, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { LIMITS } from "@phalanx/shared";
-import { projectMembers, projects } from "@phalanx/db/schema";
+import { dependencyRepositories, projectDependencyRepositories, projectMembers, projects } from "@phalanx/db/schema";
 import { requireUser } from "../auth";
 import { db } from "../db";
 import {
@@ -51,6 +51,10 @@ export async function projectRoutes(app: FastifyInstance) {
       await tx
         .insert(projectMembers)
         .values({ projectId: created.id, userId: user.id, role: "owner" });
+      const publicRepositories = await tx.select({ id: dependencyRepositories.id }).from(dependencyRepositories).where(and(eq(dependencyRepositories.repositoryKind, "public"), eq(dependencyRepositories.enabled, true)));
+      if (publicRepositories.length > 0) {
+        await tx.insert(projectDependencyRepositories).values(publicRepositories.map(({ id }) => ({ projectId: created.id, repositoryId: id, createdBy: user.id })));
+      }
       return created;
     });
     reply.code(201);

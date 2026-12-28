@@ -1,5 +1,6 @@
 import { claimNextRun, claimNextSessionOperation, cleanupAfterRestart, type RestartCleanup } from "./claim";
 import { convertOnePendingMaterial } from "./convert";
+import { executeNextRepositoryTest } from "./dependency-repository-test";
 import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
@@ -45,6 +46,7 @@ async function currentRuntimeSettings(): Promise<WorkerRuntimeSettings> {
 
 async function tick(): Promise<boolean> {
   if (await convertOnePendingMaterial()) return true;
+  if (await executeNextRepositoryTest()) return true;
 
   const settings = await currentRuntimeSettings();
   if (running < settings.concurrency) {

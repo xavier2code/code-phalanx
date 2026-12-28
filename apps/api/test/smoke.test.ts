@@ -19,6 +19,9 @@ import { dependencyRequests, dependencyWhitelist, projectConversations, projects
 import { encryptSecret } from "@phalanx/shared/crypto";
 import { claimNextRun, claimNextSessionOperation } from "../../worker/src/claim";
 import { captureProjectMemorySuggestion } from "../../worker/src/memory";
+import { RunSessionTracker, sessionIdForRunStart } from "../../worker/src/run-session";
+import type { PiRpc } from "../../worker/src/rpc";
+import type { RunRow } from "../../worker/src/workspace";
 import { pool as workerPool } from "../../worker/src/db";
 import { buildApp } from "../src/app";
 import { db, pool } from "../src/db";
@@ -520,25 +523,62 @@ test("API smoke：服务器资源仅管理员可读，返回 CPU / 内存 / 磁�
   assert.ok(!res.body.includes("DATA_DIR"), "响应不暴露内部路径");
 });
 
-test("API smoke：我的会话——用户隔离、多次派生、重命名与软删除", async () => {
+test("API smoke：我的会话——用户隔离、会话级多次派生、重命名与软删除", async () => {
   const s = await newSession(app);
   const projectId = await createProject(app, s);
   const conversationId = await insertConversation(s, projectId, "来源会话");
-  const runId = await insertRun(s, projectId, "从这里派生", "succeeded", conversationId);
-  await db.execute(sql`update runs set end_entry_id = 'entry-source' where id = ${runId}`);
+  const sourceSessionId = randomUUID();
+  await db.update(projectConversations)
+    .set({ agentSessionId: sourceSessionId, currentEntryId: "entry-source" })
+    .where(sql`${projectConversations.id} = ${conversationId}`);
+  const runId = await insertRun(s, projectId, "查看运行详情", "succeeded", conversationId);
 
-  const derive = async () => app.inject({
-    method: "POST", url: `/api/runs/${runId}/derive`, payload: {},
-    headers: { cookie: s.cookie, origin: APP },
+  const derive = async (sourceId = conversationId, cookie = s.cookie) => app.inject({
+    method: "POST", url: `/api/conversations/${sourceId}/derive`, payload: {},
+    headers: { cookie, origin: APP },
   });
   const first = await derive();
   const second = await derive();
   assert.equal(first.statusCode, 201, first.body);
   assert.equal(second.statusCode, 201, second.body);
-  const firstConversation = (first.json() as { conversation: { id: string; derivedFromRunId: string; agentSessionId: string | null } }).conversation;
+  const firstConversation = (first.json() as { conversation: {
+    id: string;
+    derivedFromConversationId: string;
+    derivedFromSessionId: string;
+    derivedFromEntryId: string;
+    agentSessionId: string | null;
+  } }).conversation;
   const secondConversation = (second.json() as { conversation: { id: string } }).conversation;
-  assert.equal(firstConversation.derivedFromRunId, runId);
+  assert.equal(firstConversation.derivedFromConversationId, conversationId);
+  assert.equal(firstConversation.derivedFromSessionId, sourceSessionId);
+  assert.equal(firstConversation.derivedFromEntryId, "entry-source");
   assert.equal(firstConversation.agentSessionId, null, "派生 Session 在首次 Worker clone 时才初始化");
+
+  // 来源之后续跑或 reset，不得改写已经固定的派生快照。
+  await db.update(projectConversations)
+    .set({ agentSessionId: randomUUID(), currentEntryId: "entry-new" })
+    .where(sql`${projectConversations.id} = ${conversationId}`);
+  const [firstSnapshot] = await db.select({
+    sessionId: projectConversations.derivedFromSessionId,
+    entryId: projectConversations.derivedFromEntryId,
+  }).from(projectConversations).where(sql`${projectConversations.id} = ${firstConversation.id}`);
+  assert.deepEqual(firstSnapshot, { sessionId: sourceSessionId, entryId: "entry-source" });
+
+  const emptyConversationId = await insertConversation(s, projectId, "空会话");
+  assert.equal((await derive(emptyConversationId)).statusCode, 409);
+  const activeRunId = await insertRun(s, projectId, "进行中的任务", "queued", conversationId);
+  assert.equal((await derive()).statusCode, 409);
+  await db.update(runs).set({ status: "canceled" }).where(sql`${runs.id} = ${activeRunId}`);
+  const [operation] = await db.insert(sessionOperations).values({
+    projectId, conversationId, userId: s.userId, kind: "reset",
+  }).returning({ id: sessionOperations.id });
+  assert.equal((await derive()).statusCode, 409);
+  await db.update(sessionOperations).set({ status: "failed" }).where(sql`${sessionOperations.id} = ${operation!.id}`);
+
+  const removedOldRoute = await app.inject({
+    method: "POST", url: `/api/runs/${runId}/derive`, payload: {}, headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(removedOldRoute.statusCode, 404);
 
   const renamed = await app.inject({
     method: "PATCH", url: `/api/conversations/${firstConversation.id}`, payload: { name: "方案 B" },
@@ -548,8 +588,8 @@ test("API smoke：我的会话——用户隔离、多次派生、重命名与�
   assert.equal((renamed.json() as { conversation: { name: string } }).conversation.name, "方案 B");
 
   const listed = await app.inject({ method: "GET", url: `/api/projects/${projectId}/conversations`, headers: { cookie: s.cookie } });
-  const owned = (listed.json() as { conversations: Array<{ id: string; name: string; derivedFromRunId: string | null }> }).conversations;
-  assert.equal(owned.filter((item) => item.derivedFromRunId === runId).length, 2);
+  const owned = (listed.json() as { conversations: Array<{ id: string; name: string; derivedFromConversationId: string | null }> }).conversations;
+  assert.equal(owned.filter((item) => item.derivedFromConversationId === conversationId).length, 2);
   assert.ok(owned.some((item) => item.id === firstConversation.id && item.name === "方案 B"));
 
   const other = await newSession(app);
@@ -558,10 +598,7 @@ test("API smoke：我的会话——用户隔离、多次派生、重命名与�
   assert.deepEqual((otherList.json() as { conversations: unknown[] }).conversations, []);
   const otherDetails = await app.inject({ method: "GET", url: `/api/runs/${runId}/details`, headers: { cookie: other.cookie } });
   assert.equal(otherDetails.statusCode, 404);
-  const otherDerive = await app.inject({
-    method: "POST", url: `/api/runs/${runId}/derive`, payload: {}, headers: { cookie: other.cookie, origin: APP },
-  });
-  assert.equal(otherDerive.statusCode, 404);
+  assert.equal((await derive(conversationId, other.cookie)).statusCode, 404);
 
   const removed = await app.inject({ method: "DELETE", url: `/api/conversations/${secondConversation.id}`, headers: { cookie: s.cookie } });
   assert.equal(removed.statusCode, 200, removed.body);
@@ -569,6 +606,94 @@ test("API smoke：我的会话——用户隔离、多次派生、重命名与�
   const remaining = (afterDelete.json() as { conversations: Array<{ id: string }> }).conversations;
   assert.ok(!remaining.some((item) => item.id === secondConversation.id));
   assert.ok(remaining.some((item) => item.id === firstConversation.id), "删除一个派生会话不影响其他派生会话");
+});
+
+test("Worker 会话派生：固定来源快照，普通会话不 clone，失败不初始化", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const sourceId = await insertConversation(s, projectId, "Worker 来源会话");
+  const sourceSessionId = randomUUID();
+  await db.update(projectConversations)
+    .set({ agentSessionId: sourceSessionId, currentEntryId: "entry-fixed" })
+    .where(sql`${projectConversations.id} = ${sourceId}`);
+
+  const deriveTarget = async () => {
+    const response = await app.inject({
+      method: "POST", url: `/api/conversations/${sourceId}/derive`, payload: {},
+      headers: { cookie: s.cookie, origin: APP },
+    });
+    assert.equal(response.statusCode, 201, response.body);
+    return (response.json() as { conversation: { id: string } }).conversation.id;
+  };
+  const targetId = await deriveTarget();
+  const failedTargetId = await deriveTarget();
+  const targetRunId = await insertRun(s, projectId, "派生首次任务", "failed", targetId);
+  const failedTargetRunId = await insertRun(s, projectId, "clone 失败任务", "failed", failedTargetId);
+  const makeRun = (id: string, conversationId: string): RunRow => ({
+    id, projectId, userId: s.userId, conversationId, prompt: "测试派生初始化", materialIds: [],
+    agentSessionId: null, executionSeq: 0, resumeDependencyRequestId: null, initialOutputHash: null,
+    provider: "custom", model: "smoke-model", thinkingLevel: null, credentialId: null,
+  });
+  const targetRun = makeRun(targetRunId, targetId);
+  assert.equal(await sessionIdForRunStart(targetRun), sourceSessionId);
+
+  // 派生后来源 reset 并软删除，目标仍必须使用点击派生时保存的 Session / Entry。
+  await db.update(projectConversations)
+    .set({ agentSessionId: randomUUID(), currentEntryId: "entry-after-reset", deletedAt: new Date() })
+    .where(sql`${projectConversations.id} = ${sourceId}`);
+  assert.equal(await sessionIdForRunStart(targetRun), sourceSessionId);
+
+  const clonedSessionId = randomUUID();
+  const navigated: string[] = [];
+  let cloneCount = 0;
+  const rpc = {
+    navigateTree: async (entryId: string) => { navigated.push(entryId); },
+    clone: async () => { cloneCount += 1; return { success: true }; },
+    getSessionStats: async () => ({ success: true, data: { sessionId: clonedSessionId } }),
+    getEntries: async () => ({ entries: [], leafId: "entry-fixed" }),
+  } as unknown as PiRpc;
+  await new RunSessionTracker(targetRun, rpc).initialize();
+  assert.deepEqual(navigated, ["entry-fixed"]);
+  assert.equal(cloneCount, 1);
+  assert.equal(targetRun.agentSessionId, clonedSessionId);
+  const [initialized] = await db.select({
+    sessionId: projectConversations.agentSessionId,
+    entryId: projectConversations.currentEntryId,
+  }).from(projectConversations).where(sql`${projectConversations.id} = ${targetId}`);
+  assert.deepEqual(initialized, { sessionId: clonedSessionId, entryId: "entry-fixed" });
+  const [initializedRun] = await db.select({ sessionId: runs.agentSessionId })
+    .from(runs).where(sql`${runs.id} = ${targetRunId}`);
+  assert.equal(initializedRun?.sessionId, clonedSessionId);
+
+  const failedRpc = {
+    navigateTree: async () => {},
+    clone: async () => ({ success: false, error: "clone failed" }),
+  } as unknown as PiRpc;
+  await assert.rejects(
+    () => new RunSessionTracker(makeRun(failedTargetRunId, failedTargetId), failedRpc).initialize(),
+    /clone failed/,
+  );
+  const [failedTarget] = await db.select({
+    sessionId: projectConversations.agentSessionId,
+    entryId: projectConversations.currentEntryId,
+  }).from(projectConversations).where(sql`${projectConversations.id} = ${failedTargetId}`);
+  assert.deepEqual(failedTarget, { sessionId: null, entryId: null });
+
+  const normalId = await insertConversation(s, projectId, "普通会话");
+  await db.update(projectConversations).set({ currentEntryId: "entry-normal" })
+    .where(sql`${projectConversations.id} = ${normalId}`);
+  const normalRunId = await insertRun(s, projectId, "普通任务", "failed", normalId);
+  const [normalConversation] = await db.select({ sessionId: projectConversations.agentSessionId })
+    .from(projectConversations).where(sql`${projectConversations.id} = ${normalId}`);
+  let normalCloneCalled = false;
+  const normalRpc = {
+    navigateTree: async () => {},
+    clone: async () => { normalCloneCalled = true; return { success: true }; },
+    getEntries: async () => ({ entries: [], leafId: "entry-normal" }),
+  } as unknown as PiRpc;
+  const normalRun = { ...makeRun(normalRunId, normalId), agentSessionId: normalConversation!.sessionId };
+  await new RunSessionTracker(normalRun, normalRpc).initialize();
+  assert.equal(normalCloneCalled, false);
 });
 
 test("API smoke：依赖白名单与人工三选一——精确版本、权限和 Run 恢复", async () => {
@@ -641,6 +766,50 @@ test("API smoke：依赖白名单与人工三选一——精确版本、权限�
   });
   assert.equal(disabled.statusCode, 200, disabled.body);
   const removed = await app.inject({ method: "DELETE", url: `/api/admin/dependency-whitelist/${entry.id}`, headers: { cookie: s.cookie } });
+  assert.equal(removed.statusCode, 200, removed.body);
+});
+
+test("API smoke：多生态依赖仓库——严格公开模式、私有凭据、项目绑定与 Worker 测试", async () => {
+  const s = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+  const projectId = await createProject(app, s);
+  const strict = await app.inject({
+    method: "POST", url: "/api/admin/dependency-repositories",
+    payload: { ecosystem: "npm", name: "不严格公开源", baseUrl: "https://registry.example.org", repositoryKind: "public", trustMode: "allow_all" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(strict.statusCode, 400, strict.body);
+
+  const created = await app.inject({
+    method: "POST", url: "/api/admin/dependency-repositories",
+    payload: { ecosystem: "maven", name: "公司 Nexus", baseUrl: "https://nexus.company.example/repository/maven-group/", repositoryKind: "private", trustMode: "source_only", networkCidrs: ["10.20.0.0/16"], namespaceRules: [] },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const repository = (created.json() as { repository: { id: string; baseUrl: string } }).repository;
+  assert.equal(repository.baseUrl, "https://nexus.company.example/repository/maven-group");
+  const credential = await app.inject({
+    method: "PUT", url: `/api/admin/dependency-repositories/${repository.id}/credentials`,
+    payload: { authType: "basic", username: "builder", secret: "private-repository-secret", caBundle: "-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(credential.statusCode, 200, credential.body);
+  assert.ok(!credential.body.includes("private-repository-secret"));
+
+  const bound = await app.inject({
+    method: "PUT", url: `/api/projects/${projectId}/dependency-repositories`, payload: { repositoryIds: [repository.id] },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(bound.statusCode, 200, bound.body);
+  const bindings = await app.inject({ method: "GET", url: `/api/projects/${projectId}/dependency-repositories`, headers: { cookie: s.cookie } });
+  assert.equal((bindings.json() as { repositories: Array<{ id: string; bound: boolean }> }).repositories.find((item) => item.id === repository.id)?.bound, true);
+
+  const queued = await app.inject({ method: "POST", url: `/api/admin/dependency-repositories/${repository.id}/test`, payload: {}, headers: { cookie: s.cookie, origin: APP } });
+  assert.equal(queued.statusCode, 202, queued.body);
+  const task = (queued.json() as { test: { id: string } }).test;
+  const status = await app.inject({ method: "GET", url: `/api/admin/dependency-repository-tests/${task.id}`, headers: { cookie: s.cookie } });
+  assert.equal((status.json() as { test: { status: string } }).test.status, "queued");
+  const removed = await app.inject({ method: "DELETE", url: `/api/admin/dependency-repositories/${repository.id}`, headers: { cookie: s.cookie } });
   assert.equal(removed.statusCode, 200, removed.body);
 });
 

@@ -79,7 +79,7 @@ interface Props {
   /** 成功 Run 的追问建议（来自 /runs/:id/details）：只填入创作区，不自动发起 */
   suggestions?: FollowUpSuggestion[];
   onUseSuggestion?: (text: string) => void;
-  /** 「在新会话中继续」：从本 Run 派生新会话并预填建议 */
+  /** 「在新会话中继续」：从当前会话的最新上下文派生并预填建议，不自动发起 */
   onContinueInNewConversation?: (text: string) => void;
 }
 

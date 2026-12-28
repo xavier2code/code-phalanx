@@ -87,7 +87,7 @@ erDiagram
 | 表 | 关键列 | 说明 |
 |---|---|---|
 | `projects` | `owner_id`、`name`、`goal`、`status` (`active`/`archived`)、`current_preview_run_id`（当前预览 Run，ON DELETE SET NULL） | 一个项目 = 一个团队 Agent 工作区 + 一份当前预览 + 多个用户各自的创作会话。`owner_id` 是主负责人（恒为 owner，豁免成员表校验）。 |
-| `project_conversations` | `project_id`、`user_id`、`name`、`agent_session_id`（派生首次 clone 前可空）、`current_entry_id`、`derived_from_run_id` / `derived_from_entry_id`、`session_stats`、`deleted_at` | 每个用户在项目内拥有独立会话。Pi JSONL 统一放在项目 `.pi-sessions/`，但 session ID、leaf 与统计按会话维护；派生关系只用于初始化和定位，不组成左侧层级树。软删除不影响已经派生的其他会话。 |
+| `project_conversations` | `project_id`、`user_id`、`name`、`agent_session_id`（派生首次 clone 前可空）、`current_entry_id`、`derived_from_conversation_id` / `derived_from_session_id` / `derived_from_entry_id`、`session_stats`、`deleted_at` | 每个用户在项目内拥有独立会话。Pi JSONL 统一放在项目 `.pi-sessions/`，但 session ID、leaf 与统计按会话维护；派生关系只用于初始化和定位，不组成左侧层级树。软删除不影响已经派生的其他会话。 |
 | `project_members` | `project_id`、`user_id`（联合主键）、`role` CHECK (`owner`/`editor`/`viewer`)、`invited_by`（ON DELETE SET NULL）、`created_at` | 项目成员，支持多人参与同一项目；按已注册邮箱添加。权限：`owner` 可管理成员与归档，`editor` 可上传/删除材料、发起/取消运行，`viewer` 只读；`admin` 对任意项目拥有全部权限。新建项目事务内写入 owner 行，迁移已把现有 `owner_id` 回填为 owner。 |
 | `materials` | `project_id`、`filename`、`ext` CHECK (`docx`/`md`/`pdf`)、`size_bytes`、`sha256`、`storage_key`（原件）、`md_key`（转换后的 Markdown）、`status` (`pending`/`converting`/`ready`/`failed`)、`error`、`dlp_hits` | worker 轮询 `pending` → 抢占为 `converting` → 调 markitdown 容器 → **入口 DLP 脱敏**（`runner/resources/extensions/dlp-rules.ts` 的 8 条规则；原件不动，脱敏的是给模型的 Markdown）→ 写 `materials/<project_id>/<id>.md` 并置 `ready`；`dlp_hits` 存命中明细 `[{id,label,severity,count}]`，无命中为 NULL，前端据此显示「已脱敏 N 处疑似密钥」 |
 
@@ -214,9 +214,9 @@ data/
 6. `publishCurrentPreview`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<runId>/` → `zip` 源码到 `storage/runs/<pid>/<runId>/source.zip` → 保存 Run 文件清单并在事务内更新 `projects.current_preview_run_id` 与 Run 状态，不创建版本记录。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
-**Agent 依赖安装**（`request_dependencies` → `dependency_requests`）：Agent 只提交 npm 包名、精确版本和用途，直接安装命令仍由守卫拦截。Worker 按系统级“包名 + 精确版本”白名单自动放行；非白名单申请由项目 owner/editor 选择拒绝或允许一次，管理员还可允许并加入白名单。批准后使用独立 `dependencyInstall` 一次性容器，只挂安装暂存区和缓存、无 Key / 会话 / 数据库凭据，固定官方 registry 并统一 `--ignore-scripts`；lockfile 来源与 integrity、断网构建和站点门禁全部通过后才接管到正式 `site/`，失败则回滚。审批等待时 Run 为 `waiting_approval`，Pi 容器与临时 Key 被释放；处理后从同一 Pi Session 回灌结果并继续，执行段用量分别入账后汇总。白名单管理位于平台设置。
+**多生态依赖仓库与 ChangeSet**（`request_dependencies` → `dependency_requests`）：Agent 提交 npm / Maven / Gradle / Go 直接依赖、精确版本和用途，不提交仓库 URL 或安装参数。平台按项目绑定的 `dependency_repositories` 选择适配器；公开官方仓库固定 `source_only`，企业内部仓库可配置 `allow_all / namespace_only`、artifact hosts 和显式内网 CIDR。Worker 在暂存区解析直接 / 传递依赖、来源、hash 与风险形成 ChangeSet，严格仓库或高风险变更按整批人工审批，成功后更新 `project_dependency_baselines`。私有 Basic/Bearer 凭据与企业 CA 加密存库，只在安装容器中按 origin 注入；Worker 负责 DNS 解析和 hosts 固定，网络只放行本 ChangeSet 需要的仓库目标。npm 校验 lockfile / integrity；Maven/Gradle 分别控制普通仓库、插件与 Wrapper；Go 使用受信 proxy、sumdb / go.sum，默认禁 direct 并不全局关闭 sumdb。所有安装在无 Key / 会话 / 数据库凭据的一次性容器中执行，成功接管、失败回滚。审批等待时 Run 为 `waiting_approval`，释放 Pi 与临时 Key，处理后从同一 Pi Session 回灌结果，执行段用量分别入账后汇总。仓库与凭据管理位于平台设置，项目通过“依赖仓库”对话框绑定。原“包名 + 精确版本”白名单仅保留为 npm 例外规则。
 
-**派生会话**：API 只创建带来源 Run / entry 的空会话。首次任务由 Worker 打开来源 Session，执行 `navigateTree(sourceEntryId)` 与官方 `clone`，再经 `get_session_stats` 写回新 session ID。后续 Run 继续使用该独立 Session；所有会话共享项目当前 `site/` 与 `artifacts/`，派生和切换均不恢复源码。
+**派生会话**：只能从 Conversation 派生，API 在点击时固定来源 Conversation、Session 与当前 leaf，创建尚未初始化的空会话；来源会话有活跃 Run / 会话操作或没有上下文时拒绝。首次任务由 Worker 打开固定的来源 Session 快照，执行 `navigateTree(sourceEntryId)` 与官方 `clone`，再经 `get_session_stats` 写回新 session ID。来源会话之后续跑、reset、软删除不影响该快照。后续 Run 继续使用独立 Session；所有会话共享项目当前 `site/` 与 `artifacts/`，派生和切换均不恢复源码。
 
 **手动会话管理**（`session.ts`）：`compact` 与 `reset` 从 `session_operations` 队列抢占，在和生成相同的加固容器里启动 pi RPC、加载目标会话与临时凭据；pi 参数与生成一致（同样带 `--skill /workspace/platform-skills --skill /workspace/skills`，`skills/` 与 `platform-skills/` 都在每次会话操作前重新同步）。`compact` 可带用户整理重点，调用真实模型生成摘要，保存前后 token 规模与摘要 usage，**不保存摘要原文**；刚整理后 pi 可能暂时没有实际上下文用量，UI 会用 `estimatedTokensAfter` 并明确标「估算」。`reset` 调 `new_session`，再用 `get_session_stats` 取得新会话 ID 更新 `project_conversations.agent_session_id` 并清空 leaf；旧 JSONL 保留，项目文件与其他会话不动。两者 `finally` 都删除容器与含 Key 的 agent 目录。整理 token / 费用并入管理页用量，但不计作生成次数或成功率。
 
@@ -293,7 +293,7 @@ data/
 | `POST /api/conversations/:conversationId/session/reset` | 已实现 | 会话本人且项目 editor+、未归档；入队 `new_session`，成功后只更新当前会话 ID 与 leaf，项目文件、其他会话和历史 Run 不受影响 |
 | `GET/POST /api/projects/:id/conversations` | 已实现 | 当前用户在该项目下的会话列表 / 新建；列表支持 `?q=` 搜索并包含每个会话的平铺 Run，不返回其他用户会话 |
 | `PATCH/DELETE /api/conversations/:conversationId` | 已实现 | 本人重命名 / 软删除；活跃 Run 或会话操作期间禁止删除，派生出的其他会话独立保留 |
-| `POST /api/runs/:runId/derive` | 已实现 | 从本人 Run 的 `endEntryId` 创建独立派生会话；允许多次派生，只复制 Pi 上下文，不恢复源码 |
+| `POST /api/conversations/:conversationId/derive` | 已实现 | 从本人会话的当前 leaf 创建独立派生会话，固定来源 Session / Entry 快照；允许多次派生，只复制 Pi 上下文，不恢复源码 |
 | `POST /api/conversations/:conversationId/runs` | 已实现 | 每次提交在选中会话下创建新 Run，复用会话 Pi Session；项目级活跃 Run 与会话操作互斥 |
 | `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 仅本人 Run；每条带 `isMine`、`queuePosition`（按全局 FIFO `created_at` 算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done` |

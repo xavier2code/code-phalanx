@@ -81,7 +81,7 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
   ],
   dependency: [
     {
-      calls: [{ name: "request_dependencies", args: { name: "lodash-es", version: "4.17.21", reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。" } }],
+      calls: [{ name: "request_dependencies", args: { ecosystem: "npm", dependencies: [{ name: "lodash-es", version: "4.17.21" }], reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。" } }],
       stopReason: "toolUse",
     },
     { text: "依赖申请已提交。", stopReason: "stop" },

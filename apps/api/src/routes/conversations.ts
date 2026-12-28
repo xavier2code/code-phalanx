@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { and, asc, desc, eq, ilike, inArray, isNull, sql } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { ACTIVE_RUN_STATUSES, LIMITS, isTerminalRunStatus } from "@phalanx/shared";
+import { ACTIVE_RUN_STATUSES, LIMITS } from "@phalanx/shared";
 import {
   projectConversations,
   runEvents,
@@ -14,14 +14,12 @@ import { db } from "../db";
 import {
   loadEditableConversation,
   loadEditableProject,
-  loadEditableRun,
   loadVisibleProject,
 } from "../lib/access";
 import { HttpError } from "../lib/errors";
 
 const projectParams = z.object({ id: z.uuid() });
 const conversationParams = z.object({ conversationId: z.uuid() });
-const runParams = z.object({ runId: z.uuid() });
 const listQuery = z.object({ q: z.string().trim().max(LIMITS.maxNameChars).optional() });
 const createBody = z.object({
   name: z.string().trim().min(1).max(LIMITS.maxNameChars).optional(),
@@ -153,29 +151,50 @@ export async function conversationRoutes(app: FastifyInstance) {
     return { conversation };
   });
 
-  app.post("/runs/:runId/derive", async (req, reply) => {
+  app.post("/conversations/:conversationId/derive", async (req, reply) => {
     const user = await requireUser(req);
-    const { runId } = runParams.parse(req.params);
+    const { conversationId } = conversationParams.parse(req.params);
     const body = createBody.parse(req.body ?? {});
-    const sourceRun = await loadEditableRun(user, runId);
-    if (!isTerminalRunStatus(sourceRun.status) || !sourceRun.endEntryId || !sourceRun.agentSessionId) {
-      throw new HttpError(409, "derivation_unavailable", "该运行记录还没有可派生的会话上下文");
+    const sourceConversation = await loadEditableConversation(user, conversationId);
+    await loadActiveProject(user, sourceConversation.projectId);
+
+    const [activeRun] = await db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(
+        eq(runs.conversationId, sourceConversation.id),
+        inArray(runs.status, [...ACTIVE_RUN_STATUSES]),
+      ))
+      .limit(1);
+    if (activeRun) {
+      throw new HttpError(409, "conversation_active", "当前会话有进行中的任务，结束后才能派生");
     }
-    await loadActiveProject(user, sourceRun.projectId);
-    const [sourceConversation] = await db
-      .select({ name: projectConversations.name })
-      .from(projectConversations)
-      .where(eq(projectConversations.id, sourceRun.conversationId));
-    const defaultName = `${sourceConversation?.name ?? "会话"} · 派生`.slice(0, LIMITS.maxNameChars);
+    const [activeOperation] = await db
+      .select({ id: sessionOperations.id })
+      .from(sessionOperations)
+      .where(and(
+        eq(sessionOperations.conversationId, sourceConversation.id),
+        inArray(sessionOperations.status, ["queued", "running"]),
+      ))
+      .limit(1);
+    if (activeOperation) {
+      throw new HttpError(409, "conversation_active", "当前会话正在整理或重置，结束后才能派生");
+    }
+    if (!sourceConversation.agentSessionId || !sourceConversation.currentEntryId) {
+      throw new HttpError(409, "derivation_unavailable", "当前会话还没有可派生的上下文");
+    }
+
+    const defaultName = `${sourceConversation.name} · 派生`.slice(0, LIMITS.maxNameChars);
     const [conversation] = await db
       .insert(projectConversations)
       .values({
-        projectId: sourceRun.projectId,
+        projectId: sourceConversation.projectId,
         userId: user.id,
         name: body.name ?? defaultName,
         agentSessionId: null,
-        derivedFromRunId: sourceRun.id,
-        derivedFromEntryId: sourceRun.endEntryId,
+        derivedFromConversationId: sourceConversation.id,
+        derivedFromSessionId: sourceConversation.agentSessionId,
+        derivedFromEntryId: sourceConversation.currentEntryId,
       })
       .returning();
     reply.code(201);

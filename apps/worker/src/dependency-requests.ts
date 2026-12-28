@@ -1,5 +1,6 @@
 import { pool } from "./db";
-import { parseDependencyRequestInput } from "@phalanx/shared";
+import { parseDependencyChangeInput } from "@phalanx/shared";
+import { loadProjectRepositories, serializeRepository } from "./dependency-repositories";
 import { dlpScan } from "../../../runner/resources/extensions/dlp-rules";
 import type { RunRecorder } from "./events";
 
@@ -11,8 +12,15 @@ export interface DependencyRequestRow {
   tool_call_id: string;
   name: string;
   version: string;
+  ecosystem: "npm" | "maven" | "gradle" | "go";
+  dependencies: Array<{ name: string; version: string }>;
+  repositories: Array<Record<string, any>>;
+  resolved_artifacts: Array<Record<string, any>>;
+  risk_flags: string[];
+  lock_diff: Record<string, any>;
+  staging_ready: boolean;
   reason: string;
-  status: "pending_approval" | "approved" | "denied" | "installing" | "succeeded" | "failed";
+  status: "pending_approval" | "resolving" | "approved" | "denied" | "installing" | "succeeded" | "failed";
   decision: "deny" | "allow" | "allow_whitelist" | null;
   decided_by: string | null;
   decided_at: Date | null;
@@ -37,6 +45,13 @@ export function serializeDependencyRequest(request: DependencyRequestRow) {
     toolCallId: request.tool_call_id,
     name: request.name,
     version: request.version,
+    ecosystem: request.ecosystem,
+    dependencies: request.dependencies,
+    repositories: request.repositories,
+    resolvedArtifacts: request.resolved_artifacts,
+    riskFlags: request.risk_flags,
+    lockDiff: request.lock_diff,
+    stagingReady: request.staging_ready,
     reason: request.reason,
     status: request.status,
     decision: request.decision,
@@ -59,7 +74,7 @@ async function captureDependencyRequest(
   args: unknown,
   recorder: RunRecorder,
 ): Promise<void> {
-  const input = parseDependencyRequestInput(args);
+  const input = parseDependencyChangeInput(args);
   if (dlpScan(input.reason, "high").length > 0) return;
   const { rows: activeRuns } = await pool.query<{ id: string }>(
     `SELECT id FROM runs
@@ -68,18 +83,17 @@ async function captureDependencyRequest(
     [runId, projectId, conversationId],
   );
   if (!activeRuns[0]) return;
-  const { rows: whitelist } = await pool.query<{ id: string }>(
-    "SELECT id FROM dependency_whitelist WHERE name = $1 AND version = $2 AND enabled",
-    [input.name, input.version],
-  );
-  const status = whitelist[0] ? "approved" : "pending_approval";
+  const repositories = await loadProjectRepositories(projectId, input.ecosystem);
+  const first = input.dependencies[0]!;
   const { rows } = await pool.query<DependencyRequestRow>(
     `INSERT INTO dependency_requests
-       (project_id, conversation_id, run_id, tool_call_id, name, version, reason, status)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+       (project_id, conversation_id, run_id, tool_call_id, name, version, reason, status,
+        ecosystem, dependencies, repositories)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,'resolving',$8,$9::jsonb,$10::jsonb)
      ON CONFLICT (run_id, tool_call_id) DO NOTHING
      RETURNING *`,
-    [projectId, conversationId, runId, toolCallId, input.name, input.version, input.reason, status],
+    [projectId, conversationId, runId, toolCallId, first.name, first.version, input.reason,
+      input.ecosystem, JSON.stringify(input.dependencies), JSON.stringify(repositories.map(serializeRepository))],
   );
   if (rows[0]) await emitDependencyRequest(recorder, rows[0]);
 }
@@ -120,7 +134,7 @@ export async function loadDependencyRequest(id: string): Promise<DependencyReque
 export async function actionableDependencyRequest(runId: string): Promise<DependencyRequestRow | null> {
   const { rows } = await pool.query<DependencyRequestRow>(
     `SELECT * FROM dependency_requests
-      WHERE run_id = $1 AND status IN ('pending_approval','approved')
+      WHERE run_id = $1 AND status IN ('resolving','pending_approval','approved')
       ORDER BY created_at DESC LIMIT 1`,
     [runId],
   );

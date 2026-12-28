@@ -14,7 +14,7 @@ const whitelistBody = z.object({
   version: z.string().trim(),
   note: z.string().trim().max(500).optional(),
 });
-const patchBody = z.object({
+const packageWhitelistPatchBody = z.object({
   enabled: z.boolean().optional(),
   note: z.string().trim().max(500).nullable().optional(),
 }).refine((body) => Object.values(body).some((value) => value !== undefined));
@@ -29,6 +29,9 @@ export async function dependencyRoutes(app: FastifyInstance) {
     await loadEditableRun(user, existing.runId);
     if (decision === "allow_whitelist" && user.role !== "admin") {
       throw new HttpError(403, "dependency_whitelist_admin_only", "只有平台管理员可以加入系统白名单");
+    }
+    if (decision === "allow_whitelist" && existing.ecosystem !== "npm") {
+      throw new HttpError(400, "package_exception_npm_only", "包级例外规则目前仅用于 npm；其他生态请使用仓库与 namespace 策略");
     }
     if (existing.status !== "pending_approval") {
       throw new HttpError(409, "dependency_request_decided", "该依赖申请已经处理");
@@ -53,19 +56,22 @@ export async function dependencyRoutes(app: FastifyInstance) {
         .where(eq(dependencyRequests.id, id))
         .returning();
       if (decision === "allow_whitelist") {
-        await tx
-          .insert(dependencyWhitelist)
-          .values({
-            name: current.name,
-            version: current.version,
-            enabled: true,
-            note: `由依赖申请 ${current.id} 加入`,
-            createdBy: user.id,
-          })
-          .onConflictDoUpdate({
-            target: [dependencyWhitelist.name, dependencyWhitelist.version],
-            set: { enabled: true, updatedAt: now },
-          });
+        const dependencies = current.dependencies.length > 0 ? current.dependencies : [{ name: current.name, version: current.version }];
+        for (const dependency of dependencies) {
+          await tx
+            .insert(dependencyWhitelist)
+            .values({
+              name: dependency.name,
+              version: dependency.version,
+              enabled: true,
+              note: `由依赖变更集 ${current.id} 加入`,
+              createdBy: user.id,
+            })
+            .onConflictDoUpdate({
+              target: [dependencyWhitelist.name, dependencyWhitelist.version],
+              set: { enabled: true, updatedAt: now },
+            });
+        }
       }
       const [run] = await tx.select().from(runs).where(eq(runs.id, current.runId)).for("update");
       if (run?.status === "waiting_approval") {
@@ -127,7 +133,7 @@ export async function dependencyRoutes(app: FastifyInstance) {
   app.patch("/admin/dependency-whitelist/:id", async (req) => {
     await requireAdmin(req);
     const id = z.uuid().parse((req.params as { id: string }).id);
-    const body = patchBody.parse(req.body);
+    const body = packageWhitelistPatchBody.parse(req.body);
     const [entry] = await db
       .update(dependencyWhitelist)
       .set({ ...body, updatedAt: new Date() })

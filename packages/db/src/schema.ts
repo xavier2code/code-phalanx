@@ -16,6 +16,7 @@ import {
   date,
   uniqueIndex,
   uuid,
+  type AnyPgColumn,
 } from "drizzle-orm/pg-core";
 
 const bytea = customType<{ data: Buffer }>({
@@ -240,8 +241,12 @@ export const projectConversations = pgTable(
     /** 派生会话在首次 clone 前为空；普通会话创建时即分配。 */
     agentSessionId: uuid("agent_session_id"),
     currentEntryId: text("current_entry_id"),
-    /** 仅用于派生初始化与定位，不表示左侧会话层级。 */
-    derivedFromRunId: uuid("derived_from_run_id"),
+    /** 来源关系只用于定位；Session / Entry 是点击派生时固定的初始化快照。 */
+    derivedFromConversationId: uuid("derived_from_conversation_id").references(
+      (): AnyPgColumn => projectConversations.id,
+      { onDelete: "set null" },
+    ),
+    derivedFromSessionId: uuid("derived_from_session_id"),
     derivedFromEntryId: text("derived_from_entry_id"),
     sessionStats: jsonb("session_stats"),
     sessionStatsUpdatedAt: timestamp("session_stats_updated_at", { withTimezone: true }),
@@ -251,7 +256,7 @@ export const projectConversations = pgTable(
   },
   (t) => [
     index("project_conversations_user_idx").on(t.projectId, t.userId, t.updatedAt),
-    index("project_conversations_derived_idx").on(t.derivedFromRunId, t.createdAt),
+    index("project_conversations_derived_idx").on(t.derivedFromConversationId, t.createdAt),
   ],
 );
 
@@ -374,6 +379,13 @@ export const dependencyRequests = pgTable(
     toolCallId: text("tool_call_id").notNull(),
     name: text("name").notNull(),
     version: text("version").notNull(),
+    ecosystem: text("ecosystem").notNull().default("npm"),
+    dependencies: jsonb("dependencies").$type<Array<{ name: string; version: string }>>().notNull().default(sql`'[]'::jsonb`),
+    repositories: jsonb("repositories").$type<Array<Record<string, unknown>>>().notNull().default(sql`'[]'::jsonb`),
+    resolvedArtifacts: jsonb("resolved_artifacts").$type<Array<Record<string, unknown>>>().notNull().default(sql`'[]'::jsonb`),
+    riskFlags: jsonb("risk_flags").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    lockDiff: jsonb("lock_diff").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    stagingReady: boolean("staging_ready").notNull().default(false),
     reason: text("reason").notNull(),
     status: text("status").notNull().default("pending_approval"),
     decision: text("decision"),
@@ -391,6 +403,81 @@ export const dependencyRequests = pgTable(
     index("dependency_requests_project_idx").on(t.projectId, t.createdAt),
     index("dependency_requests_status_idx").on(t.status, t.createdAt),
   ],
+);
+
+export const dependencyRepositories = pgTable(
+  "dependency_repositories",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ecosystem: text("ecosystem").notNull(),
+    name: text("name").notNull(),
+    baseUrl: text("base_url").notNull(),
+    repositoryKind: text("repository_kind").notNull().default("public"),
+    trustMode: text("trust_mode").notNull().default("source_only"),
+    namespaceRules: jsonb("namespace_rules").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    artifactHosts: jsonb("artifact_hosts").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    networkCidrs: jsonb("network_cidrs").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
+    allowSnapshots: boolean("allow_snapshots").notNull().default(false),
+    enabled: boolean("enabled").notNull().default(true),
+    note: text("note"),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [uniqueIndex("dependency_repositories_ecosystem_url").on(t.ecosystem, t.baseUrl)],
+);
+
+export const dependencyRepositoryCredentials = pgTable("dependency_repository_credentials", {
+  repositoryId: uuid("repository_id").primaryKey().references(() => dependencyRepositories.id, { onDelete: "cascade" }),
+  authType: text("auth_type").notNull(),
+  username: text("username"),
+  secretEnc: bytea("secret_enc").notNull(),
+  caBundleEnc: bytea("ca_bundle_enc"),
+  updatedBy: text("updated_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+});
+
+export const dependencyRepositoryTests = pgTable(
+  "dependency_repository_tests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    repositoryId: uuid("repository_id").notNull().references(() => dependencyRepositories.id, { onDelete: "cascade" }),
+    requestedBy: text("requested_by").references(() => users.id, { onDelete: "set null" }),
+    status: text("status").notNull().default("queued"),
+    error: text("error"),
+    createdAt: createdAt(),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+  },
+  (t) => [index("dependency_repository_tests_claim_idx").on(t.status, t.createdAt)],
+);
+
+export const projectDependencyRepositories = pgTable(
+  "project_dependency_repositories",
+  {
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    repositoryId: uuid("repository_id").notNull().references(() => dependencyRepositories.id, { onDelete: "cascade" }),
+    createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.repositoryId] })],
+);
+
+export const projectDependencyBaselines = pgTable(
+  "project_dependency_baselines",
+  {
+    projectId: uuid("project_id").notNull().references(() => projects.id, { onDelete: "cascade" }),
+    ecosystem: text("ecosystem").notNull(),
+    manifestText: text("manifest_text"),
+    lockText: text("lock_text"),
+    manifestSha256: text("manifest_sha256"),
+    lockSha256: text("lock_sha256"),
+    sourceRequestId: uuid("source_request_id").references(() => dependencyRequests.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [primaryKey({ columns: [t.projectId, t.ecosystem] })],
 );
 
 export const runEvents = pgTable(

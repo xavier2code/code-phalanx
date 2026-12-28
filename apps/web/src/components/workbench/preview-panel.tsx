@@ -70,7 +70,7 @@ export function PreviewPanel({ project, selectedFile, files, canDerive, derivePe
               variant="ghost"
               size="xs"
               disabled={!canDerive || derivePending}
-              title={canDerive ? "从当前选中的运行记录派生新会话" : "请先选择一条有上下文终点的运行记录"}
+              title={canDerive ? "从当前会话的最新上下文派生新会话" : "请选择已有上下文且没有进行中任务的会话"}
               onClick={onDerive}
             >
               {derivePending && <Loader2 className="animate-spin" />}分支创作

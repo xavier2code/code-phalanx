@@ -25,8 +25,6 @@ import { normalizeGoalReport } from "./goal-rules.ts";
 const PROTECTED_DIRS = [".pi-run", ".pi-sessions"];
 const WRITE_DIRS = ["site", "artifacts"];
 const ENTRY_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-const NPM_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
-const EXACT_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
 const WRITE_ABS_EXTRA = ["/tmp"];
 
 function stripAt(p: unknown): string {
@@ -327,35 +325,46 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
   pi.registerTool({
     name: "request_dependencies",
     label: "申请安装依赖",
-    description: "申请由平台隔离安装一个 npm 官方 registry 依赖。只提交包名、精确版本和用途；工具不会直接下载或修改文件，平台会校验白名单并在需要时请求人工处理。",
+    description: "提交一个依赖变更集，由平台按项目绑定的受信仓库隔离解析和安装。支持 npm、Maven、Gradle、Go；只提供直接依赖坐标、精确版本和用途，不接受仓库 URL 或安装参数。",
     parameters: {
       type: "object",
       properties: {
-        name: { type: "string", description: "npm 包名，可带 scope，例如 lodash-es 或 @scope/pkg" },
-        version: { type: "string", description: "精确版本，例如 4.17.21；不支持 latest、范围或标签" },
-        reason: { type: "string", description: "为什么当前任务需要它，以及现有依赖为什么不能满足，不超过 500 字" },
+        ecosystem: { type: "string", enum: ["npm", "maven", "gradle", "go"], description: "依赖生态" },
+        dependencies: {
+          type: "array", minItems: 1, maxItems: 10,
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "npm 包名、Maven group:artifact 或 Go module path" },
+              version: { type: "string", description: "该生态的精确版本，不使用范围或 latest" },
+            },
+            required: ["name", "version"], additionalProperties: false,
+          },
+        },
+        reason: { type: "string", description: "为什么需要这些依赖，以及现有依赖为什么不能满足，不超过 500 字" },
       },
-      required: ["name", "version", "reason"],
+      required: ["ecosystem", "dependencies", "reason"],
       additionalProperties: false,
     } as any,
-    async execute(_toolCallId, params: { name?: unknown; version?: unknown; reason?: unknown }) {
-      const name = typeof params.name === "string" ? params.name.trim() : "";
-      const version = typeof params.version === "string" ? params.version.trim() : "";
+    async execute(_toolCallId, params: { ecosystem?: unknown; dependencies?: unknown; reason?: unknown }) {
+      const ecosystem = typeof params.ecosystem === "string" ? params.ecosystem : "";
+      const dependencies = Array.isArray(params.dependencies) ? params.dependencies : [];
       const reason = typeof params.reason === "string" ? params.reason.trim() : "";
-      const invalid =
-        !name || name.length > 214 || !NPM_PACKAGE_RE.test(name) ||
-        !EXACT_VERSION_RE.test(version) ||
-        !reason || reason.length > 500 || dlpScan(reason, "high").length > 0;
-      if (invalid) {
+      const validDependencies = dependencies.length > 0 && dependencies.length <= 10 && dependencies.every((entry) => {
+        const item = entry as { name?: unknown; version?: unknown };
+        return typeof item?.name === "string" && item.name.trim().length > 0 && item.name.length <= 255 &&
+          typeof item.version === "string" && item.version.trim().length > 0 && item.version.length <= 120 &&
+          !item.name.includes("--") && !item.version.includes("--");
+      });
+      if (!["npm", "maven", "gradle", "go"].includes(ecosystem) || !validDependencies || !reason || reason.length > 500 || dlpScan(reason, "high").length > 0) {
         return {
-          content: [{ type: "text" as const, text: "申请未提交：请提供有效 npm 包名、精确 x.y.z 版本和不含敏感信息的用途；不要填写 URL、路径或安装参数。" }],
-          details: { pending: false },
-          isError: true,
+          content: [{ type: "text" as const, text: "申请未提交：请提供支持的生态、1~10 个有效直接依赖、精确版本和不含敏感信息的用途；不要填写仓库 URL 或安装参数。" }],
+          details: { pending: false }, isError: true,
         };
       }
       return {
-        content: [{ type: "text" as const, text: `依赖申请已受理：${name}@${version}。平台会校验白名单并在需要时请求人工处理；安装或拒绝结果会返回当前会话。` }],
-        details: { pending: true, request: { name, version, reason } },
+        content: [{ type: "text" as const, text: `${ecosystem} 依赖变更集已受理，共 ${dependencies.length} 个直接依赖。平台会解析传递依赖、校验仓库与完整性，并在需要时请求人工处理。` }],
+        details: { pending: true, request: { ecosystem, dependencies, reason } },
       };
     },
   });
