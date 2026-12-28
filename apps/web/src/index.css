@@ -401,24 +401,6 @@
   }
 }
 
-/* ---- 动效层：页面 / 列表 / 标签 / 折叠 / 装饰 GIF ----
-   基础态即最终可见态；位移动画只在 no-preference 下启用，避免 reduced-motion 下停留在不可见帧。 */
-.collapse-grid {
-  display: grid;
-  grid-template-rows: 0fr;
-  opacity: 0;
-  transition:
-    grid-template-rows 340ms var(--ease-spring),
-    opacity 220ms ease;
-}
-.collapse-grid[data-open="true"] {
-  grid-template-rows: 1fr;
-  opacity: 1;
-}
-.collapse-grid > * {
-  min-height: 0;
-  overflow: hidden;
-}
 
 /* 像素风装饰 GIF：透明底，由底板提供明暗主题适配；reduced-motion 下隐藏 GIF，改显静态标记 */
 .decor-gif {
@@ -454,9 +436,6 @@
     width 700ms var(--ease-spring),
     background-color 300ms ease;
 }
-.bar-grow {
-  transform-origin: left;
-}
 
 /* 骨架屏：柔和扫光替代呼吸闪烁 */
 .skeleton-shimmer {
@@ -469,16 +448,6 @@
   from {
     opacity: 0;
     transform: translate3d(0, 10px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes motion-preview {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0) scale(0.992);
   }
   to {
     opacity: 1;
@@ -580,9 +549,6 @@ body:has(.workbench-scrollbar) *::-webkit-scrollbar-thumb:hover {
   .tab-panel {
     animation: motion-rise 340ms var(--ease-editorial) both;
   }
-  .preview-enter {
-    animation: motion-preview 440ms var(--ease-editorial) both;
-  }
   .stagger-list > * {
     animation: motion-rise 480ms var(--ease-editorial) both;
   }
@@ -618,9 +584,6 @@ body:has(.workbench-scrollbar) *::-webkit-scrollbar-thumb:hover {
   }
   .bar-fill {
     animation: motion-bar-grow 700ms var(--ease-editorial) both;
-  }
-  .bar-grow {
-    animation: motion-bar-grow 520ms var(--ease-editorial) both;
   }
   .skeleton-shimmer::after {
     position: absolute;

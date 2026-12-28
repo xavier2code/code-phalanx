@@ -153,7 +153,7 @@ stateDiagram-v2
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **运行只有生成一种**：历史版本的 `restore` 路径已随版本树一起移除（迁移 `0015_conversation_workbench.sql`）。Run 由 `claimNextRun` 抢占，`runs_one_active_per_project` 保证一个项目同一时刻只有一条活跃 Run；`provider / model` 必填，用量写回 `runs`，`cost_usd` 对自定义端点为 0。
-- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
+- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
 - **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有成功 Run 引用的 `previews/<pid>/<runId>/`、`storage/runs/<pid>/<runId>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
