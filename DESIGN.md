@@ -162,7 +162,7 @@ components:
     usage: "非破坏性编辑（如编辑项目信息）用 Dialog；破坏性确认仍用 AlertDialog"
   project-members-dialog:
     component: ProjectMembersDialog
-    usage: "项目成员弹窗：按注册邮箱添加（可编辑 / 只读）、改角色、移除；仅 owner / admin 可管理，其余成员只读查看"
+    usage: "项目成员弹窗：按姓名或邮箱片段模糊搜索（防抖 + 键盘候选），也可粘贴完整邮箱；可编辑 / 只读、改角色、移除；仅 owner / admin 可管理，其余成员只读查看"
   share-dialog:
     component: ShareDialog
     usage: "分享弹窗：版本 / 有效期 / 可选数字密码、创建后二维码、复制、撤销与按天访问统计；editor+ 可创建和撤销，viewer 只读查看"

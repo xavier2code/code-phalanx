@@ -261,6 +261,7 @@ data/
 | `GET /api/health` | 已实现 | 存活探针 |
 | `GET /api/projects`、`POST /api/projects`、`GET/PATCH /api/projects/:id` | 已实现 | 列表返回「自己拥有的 + 作为成员参与的」并附 `role` 与 `memberCount`（含所有者的参与人数）；`GET /:id` 返回 `{ project, role }`；`PATCH` 改名/改目标需 editor 及以上，归档/恢复仅 owner；归档通过 `PATCH status=archived` |
 | `GET/POST /api/projects/:id/members`、`PATCH/DELETE /api/projects/:id/members/:userId` | 已实现 | 成员列表任意成员可见（附 `image` 头像地址）；增删与改角色仅 owner（admin 例外）。`POST` body `{ email, role?: editor\|viewer }` 按已注册邮箱添加（未注册 404 `user_not_found`、已禁用 400 `user_disabled`、已是成员 409 `already_member`）；所有者不可被改角色/移除（409 `cannot_modify_owner` / `cannot_remove_owner`） |
+| `GET /api/projects/:id/member-candidates?q=` | 已实现 | 成员候选搜索：仅 owner / admin 可用；姓名与邮箱片段 `ilike` 模糊匹配，`%` / `_` 按字面量转义；只返回 `active` 用户，排除已在项目里的成员，最多 10 条；空关键词返回空数组 |
 | `GET /api/settings/providers` | 已实现 | 返回按 `ALLOWED_PROVIDERS` 过滤的供应商预设 |
 | `GET /api/settings/memory` | 已实现 | 仅本人：开关、上限与个人记忆列表。默认关闭，任何成员不能读取他人数据 |
 | `PATCH /api/settings/memory` | 已实现 | body `{ enabled }` 启停个人记忆；关闭后不读取，也不能新增 / 编辑，但仍允许删除旧数据 |

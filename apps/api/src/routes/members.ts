@@ -1,4 +1,4 @@
-import { and, asc, eq, ne } from "drizzle-orm";
+import { and, asc, eq, ilike, ne, notInArray, or } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { projectMembers, users } from "@phalanx/db/schema";
@@ -37,6 +37,34 @@ export async function memberRoutes(app: FastifyInstance) {
       .where(eq(projectMembers.projectId, projectId))
       .orderBy(asc(projectMembers.createdAt));
     return { members: rows };
+  });
+
+  // 成员候选：仅项目所有者可搜索；只返回正常账号，排除已在项目里的成员，最多 10 条。
+  // 姓名与邮箱片段均可；% / _ 按字面量处理，不作为通配符注入。
+  app.get("/projects/:id/member-candidates", async (req) => {
+    const user = await requireUser(req);
+    const projectId = z.uuid().parse((req.params as { id: string }).id);
+    await loadManageableProject(user, projectId);
+    const { q } = z.object({ q: z.string().trim().max(80).default("") }).parse(req.query ?? {});
+    if (!q) return { users: [] };
+    const existing = await db
+      .select({ userId: projectMembers.userId })
+      .from(projectMembers)
+      .where(eq(projectMembers.projectId, projectId));
+    const excluded = existing.map((row) => row.userId);
+    const escaped = q.replace(/[\\%_]/g, "\\$&");
+    const pattern = `%${escaped}%`;
+    const rows = await db
+      .select({ id: users.id, name: users.name, email: users.email, image: users.image })
+      .from(users)
+      .where(and(
+        eq(users.status, "active"),
+        or(ilike(users.name, pattern), ilike(users.email, pattern)),
+        excluded.length > 0 ? notInArray(users.id, excluded) : undefined,
+      ))
+      .orderBy(asc(users.name), asc(users.email))
+      .limit(10);
+    return { users: rows };
   });
 
   // 按已注册邮箱添加成员（仅 owner / admin）
