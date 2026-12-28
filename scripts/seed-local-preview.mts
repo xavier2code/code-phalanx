@@ -159,9 +159,26 @@ async function main() {
 
     await client.query(
       `INSERT INTO dependency_requests
-        (id,project_id,conversation_id,run_id,tool_call_id,name,version,reason,status,ecosystem,dependencies)
-       VALUES ($1,$2,$3,$4,'call-demo-dependency','lodash-es','4.17.21',$5,'pending_approval','npm',$6::jsonb)`,
-      [ids.dependency, ids.project, ids.c1, ids.r5, "需要对门店经营数据进行稳定分组和去重；现有模板依赖没有同等实现，选择 npm 官方精确版本。", JSON.stringify([{ name: "lodash-es", version: "4.17.21" }])],
+        (id,project_id,conversation_id,run_id,tool_call_id,name,version,reason,status,ecosystem,dependencies,candidate_repositories)
+       VALUES ($1,$2,$3,$4,'mcp-call-demo-dependency','lodash-es','4.17.21',$5,'pending_repository_approval','npm',$6::jsonb,$7::jsonb)`,
+      [ids.dependency, ids.project, ids.c1, ids.r5, "需要对门店经营数据进行稳定分组和去重；现有模板依赖没有同等实现，选择 npm 官方精确版本。", JSON.stringify([{
+        name: "lodash-es",
+        version: "4.17.21",
+        dependencyUrl: "https://registry.npmjs.org/lodash-es",
+        downloadUrl: "https://registry.npmjs.org/lodash-es/-/lodash-es-4.17.21.tgz",
+      }]), JSON.stringify([{
+        id: "one-time:candidate:1",
+        ecosystem: "npm",
+        name: "npm lodash-es",
+        url: "https://registry.npmjs.org/lodash-es",
+        repositoryKind: "remote",
+        trustMode: "source_only",
+        namespaceRules: [],
+        artifactHosts: [],
+        networkCidrs: [],
+        allowSnapshots: false,
+        enabled: true,
+      }])],
     );
     await client.query("UPDATE runs SET resume_dependency_request_id = $2 WHERE id = $1", [ids.r5, ids.dependency]);
 

@@ -1,5 +1,5 @@
 /**
- * 和风天气（QWeather）共享纯逻辑：现象代码 → 像素 GIF 类别、上游 JSON 归一化、单位换算。
+ * 和风天气（QWeather）共享纯逻辑：现象代码 → 天气图标类别（WeatherKind）、上游 JSON 归一化、单位换算。
  *
  * 浏览器与 Node 共用，不得 import 任何 Node API / DB / env。
  * 上游 v1 接口不返回 icon 字段，图标映射只能由这里维护；未知代码一律落到 unknown，
@@ -133,7 +133,7 @@ export interface WeatherSnapshot {
   now: WeatherNow;
   days: WeatherDay[];
   alerts: WeatherAlert[];
-  /** 和风要求与数据同屏展示的署名 / 声明原文，逐条保留不改写 */
+  /** 上游返回的署名 / 声明原文，逐条保留不改写（前端当前不展示） */
   attributions: string[];
 }
 

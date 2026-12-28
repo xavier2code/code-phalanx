@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { dependencyMatchesNamespace } from "@phalanx/shared";
+import {
+  type DependencyDirectInput,
+  findDependencyRepositoryRule,
+  findLongestDependencyUrlRule,
+} from "@phalanx/shared";
 import { pool } from "./db";
 import type { DependencyRequestRow } from "./dependency-requests";
 import type { RunRecorder } from "./events";
@@ -8,8 +12,9 @@ export interface DependencyRepositoryRow {
   id: string;
   ecosystem: "npm" | "maven" | "gradle" | "go";
   name: string;
-  base_url: string;
-  repository_kind: string;
+  /** 系统级白名单 URL 前缀，不是独立的项目仓库端点。 */
+  url: string;
+  repository_kind: "remote" | "internal_private";
   trust_mode: "source_only" | "allow_all" | "namespace_only";
   namespace_rules: string[];
   artifact_hosts: string[];
@@ -18,8 +23,8 @@ export interface DependencyRepositoryRow {
   enabled: boolean;
   note: string | null;
   created_by: string | null;
-  created_at: Date;
-  updated_at: Date;
+  created_at: Date | string;
+  updated_at: Date | string;
 }
 
 export interface RepositoryCredential {
@@ -41,6 +46,8 @@ export interface DependencyResolution {
 export interface DependencyAdapterContext {
   request: DependencyRequestRow;
   repositories: DependencyRepositoryRow[];
+  /** 实际构件可用的系统 / 一次性 URL 规则，可能多于直接依赖的仓库配置。 */
+  downloadRepositories: DependencyRepositoryRow[];
   credentials: Map<string, RepositoryCredential>;
   staging: string;
   cache: string;
@@ -53,38 +60,131 @@ export interface DependencyAdapter {
   install(context: DependencyAdapterContext): Promise<DependencyResolution>;
 }
 
-export async function loadProjectRepositories(projectId: string, ecosystem: string): Promise<DependencyRepositoryRow[]> {
+/** 白名单是系统级全局规则，所有项目共享；项目只保存依赖基线。 */
+export async function loadDependencyRepositories(ecosystem: string): Promise<DependencyRepositoryRow[]> {
   const { rows } = await pool.query<DependencyRepositoryRow>(
-    `SELECT r.* FROM dependency_repositories r
-     JOIN project_dependency_repositories pr ON pr.repository_id = r.id
-     WHERE pr.project_id = $1 AND r.ecosystem = $2 AND r.enabled
-     ORDER BY pr.created_at, r.created_at`,
-    [projectId, ecosystem],
+    "SELECT * FROM dependency_repositories WHERE ecosystem = $1 AND enabled ORDER BY created_at, id",
+    [ecosystem],
   );
-  return rows.map((row) => ({
+  return rows.map(normalizeRepositoryRow);
+}
+
+export function normalizeRepositoryRow(row: DependencyRepositoryRow): DependencyRepositoryRow {
+  return {
     ...row,
     namespace_rules: Array.isArray(row.namespace_rules) ? row.namespace_rules : [],
     artifact_hosts: Array.isArray(row.artifact_hosts) ? row.artifact_hosts : [],
     network_cidrs: Array.isArray(row.network_cidrs) ? row.network_cidrs : [],
-  }));
+  };
 }
 
-export function repositorySupportsDependency(repository: DependencyRepositoryRow, name: string): boolean {
-  if (repository.trust_mode !== "namespace_only") return true;
-  return repository.namespace_rules.some((rule) => dependencyMatchesNamespace(repository.ecosystem, name, rule));
+export function deserializeRepository(value: Record<string, any>): DependencyRepositoryRow {
+  return normalizeRepositoryRow({
+    id: String(value.id),
+    ecosystem: value.ecosystem,
+    name: String(value.name),
+    url: String(value.url),
+    repository_kind: value.repositoryKind,
+    trust_mode: value.trustMode,
+    namespace_rules: value.namespaceRules ?? [],
+    artifact_hosts: value.artifactHosts ?? [],
+    network_cidrs: value.networkCidrs ?? [],
+    allow_snapshots: value.allowSnapshots === true,
+    enabled: value.enabled !== false,
+    note: value.note ?? null,
+    created_by: value.createdBy ?? null,
+    created_at: value.createdAt ?? new Date(0),
+    updated_at: value.updatedAt ?? new Date(0),
+  });
 }
 
-export function selectRepositories(repositories: DependencyRepositoryRow[], dependencies: Array<{ name: string }>): DependencyRepositoryRow[] {
+export function artifactDownloadUrl(artifact: Record<string, any>): string | null {
+  for (const key of ["resolved", "downloadUrl", "url"]) {
+    if (typeof artifact[key] === "string") return artifact[key];
+  }
+  return null;
+}
+
+/** 构件 URL 逐个重新匹配系统规则；范围外 URL 只返回给审批层，不生成全局权限。 */
+export function matchResolutionArtifacts(
+  artifacts: Array<Record<string, any>>,
+  available: DependencyRepositoryRow[],
+): { repositories: DependencyRepositoryRow[]; outOfScopeUrls: string[] } {
+  const matched = new Map<string, DependencyRepositoryRow>();
+  const outOfScopeUrls: string[] = [];
+  for (const artifact of artifacts) {
+    const url = artifactDownloadUrl(artifact);
+    if (!url) continue;
+    const rule = findLongestDependencyUrlRule(available.map(serializeRepository), url);
+    if (rule) {
+      const repository = available.find((candidate) => candidate.id === rule.id);
+      if (repository) matched.set(repository.id, repository);
+    } else outOfScopeUrls.push(url);
+  }
+  return { repositories: [...matched.values()], outOfScopeUrls: [...new Set(outOfScopeUrls)] };
+}
+
+export function exactOneTimeArtifactRule(
+  url: string,
+  ecosystem: DependencyRepositoryRow["ecosystem"],
+  now = new Date(),
+): DependencyRepositoryRow {
+  return normalizeRepositoryRow({
+    id: `one-time-artifact:${createHash("sha256").update(url).digest("hex").slice(0, 24)}`,
+    ecosystem,
+    name: "本次批准的精确构件 URL",
+    url,
+    repository_kind: "remote",
+    trust_mode: "allow_all",
+    namespace_rules: [],
+    artifact_hosts: [],
+    network_cidrs: [],
+    allow_snapshots: false,
+    enabled: true,
+    note: "仅当前依赖申请使用，不进入系统白名单",
+    created_by: null,
+    created_at: now,
+    updated_at: now,
+  });
+}
+
+export function repositorySupportsDependency(
+  repository: DependencyRepositoryRow,
+  dependency: DependencyDirectInput,
+): boolean {
+  return findDependencyRepositoryRule([serializeRepository(repository)], dependency, repository.ecosystem) !== null;
+}
+
+export function selectRepositories(
+  repositories: DependencyRepositoryRow[],
+  dependencies: DependencyDirectInput[],
+  oneTimeRepositories: DependencyRepositoryRow[] = [],
+): DependencyRepositoryRow[] {
+  const available = [...repositories, ...oneTimeRepositories];
   const selected = new Map<string, DependencyRepositoryRow>();
   for (const dependency of dependencies) {
-    const repository = repositories.find((candidate) => repositorySupportsDependency(candidate, dependency.name));
-    if (!repository) throw new Error(`没有已绑定且允许 ${dependency.name} 的依赖仓库`);
+    const repository = available
+      .map((candidate) => ({
+        candidate,
+        match: findDependencyRepositoryRule([serializeRepository(candidate)], dependency, candidate.ecosystem),
+      }))
+      .filter((entry) => entry.match)
+      .sort(
+        (a, b) =>
+          new URL(b.candidate.url).pathname.length - new URL(a.candidate.url).pathname.length ||
+          a.candidate.url.localeCompare(b.candidate.url),
+      )[0]?.candidate;
+    if (!repository) throw new Error(`没有系统白名单规则允许 ${dependency.name} 的依赖级 URL 或完整下载 URL`);
     selected.set(repository.id, repository);
   }
   return [...selected.values()];
 }
 
-export async function requiresApproval(request: DependencyRequestRow, repositories: DependencyRepositoryRow[], riskFlags = request.risk_flags): Promise<boolean> {
+export async function requiresApproval(
+  _request: DependencyRequestRow,
+  repositories: DependencyRepositoryRow[],
+  riskFlags: string[],
+): Promise<boolean> {
   if (riskFlags.length > 0) return true;
   return repositories.some((repository) => repository.trust_mode === "source_only");
 }
@@ -98,7 +198,7 @@ export function serializeRepository(repository: DependencyRepositoryRow) {
     id: repository.id,
     ecosystem: repository.ecosystem,
     name: repository.name,
-    baseUrl: repository.base_url,
+    url: repository.url,
     repositoryKind: repository.repository_kind,
     trustMode: repository.trust_mode,
     namespaceRules: repository.namespace_rules,

@@ -78,7 +78,7 @@ const BASH_RULES: Array<{ id: string; re: RegExp; reason: string }> = [
     re: new RegExp(
       `${CMD_PREFIX}(?:npm\\s+(?:install|i|add)\\b|pnpm\\s+(?:install|add|i|dlx)\\b|yarn\\s+(?:add|install)\\b|bun\\s+(?:add|install)\\b|bunx\\b|npx\\b|pip3?\\s+install\\b|apt(?:-get)?\\s+install\\b)`,
     ),
-    reason: "直接安装命令已交由平台隔离流程处理；请使用 request_dependencies 提交 npm 官方 registry 的包名、精确版本和用途。",
+    reason: "直接安装命令已交由平台隔离流程处理；请使用 mcp__phalanx_dependencies__request_download 提交生态、精确版本、依赖级 URL、完整下载 URL 和用途。",
   },
   {
     id: "git-push",
@@ -318,53 +318,6 @@ export default function phalanxGuard(pi: ExtensionAPI): void {
       return {
         content: [{ type: "text" as const, text: `已提交 ${items.length} 条追问建议，用户可选择是否继续。` }],
         details: { accepted: items.length },
-      };
-    },
-  });
-
-  pi.registerTool({
-    name: "request_dependencies",
-    label: "申请安装依赖",
-    description: "提交一个依赖变更集，由平台按项目绑定的受信仓库隔离解析和安装。支持 npm、Maven、Gradle、Go；只提供直接依赖坐标、精确版本和用途，不接受仓库 URL 或安装参数。",
-    parameters: {
-      type: "object",
-      properties: {
-        ecosystem: { type: "string", enum: ["npm", "maven", "gradle", "go"], description: "依赖生态" },
-        dependencies: {
-          type: "array", minItems: 1, maxItems: 10,
-          items: {
-            type: "object",
-            properties: {
-              name: { type: "string", description: "npm 包名、Maven group:artifact 或 Go module path" },
-              version: { type: "string", description: "该生态的精确版本，不使用范围或 latest" },
-            },
-            required: ["name", "version"], additionalProperties: false,
-          },
-        },
-        reason: { type: "string", description: "为什么需要这些依赖，以及现有依赖为什么不能满足，不超过 500 字" },
-      },
-      required: ["ecosystem", "dependencies", "reason"],
-      additionalProperties: false,
-    } as any,
-    async execute(_toolCallId, params: { ecosystem?: unknown; dependencies?: unknown; reason?: unknown }) {
-      const ecosystem = typeof params.ecosystem === "string" ? params.ecosystem : "";
-      const dependencies = Array.isArray(params.dependencies) ? params.dependencies : [];
-      const reason = typeof params.reason === "string" ? params.reason.trim() : "";
-      const validDependencies = dependencies.length > 0 && dependencies.length <= 10 && dependencies.every((entry) => {
-        const item = entry as { name?: unknown; version?: unknown };
-        return typeof item?.name === "string" && item.name.trim().length > 0 && item.name.length <= 255 &&
-          typeof item.version === "string" && item.version.trim().length > 0 && item.version.length <= 120 &&
-          !item.name.includes("--") && !item.version.includes("--");
-      });
-      if (!["npm", "maven", "gradle", "go"].includes(ecosystem) || !validDependencies || !reason || reason.length > 500 || dlpScan(reason, "high").length > 0) {
-        return {
-          content: [{ type: "text" as const, text: "申请未提交：请提供支持的生态、1~10 个有效直接依赖、精确版本和不含敏感信息的用途；不要填写仓库 URL 或安装参数。" }],
-          details: { pending: false }, isError: true,
-        };
-      }
-      return {
-        content: [{ type: "text" as const, text: `${ecosystem} 依赖变更集已受理，共 ${dependencies.length} 个直接依赖。平台会解析传递依赖、校验仓库与完整性，并在需要时请求人工处理。` }],
-        details: { pending: true, request: { ecosystem, dependencies, reason } },
       };
     },
   });

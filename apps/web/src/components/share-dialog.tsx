@@ -76,7 +76,7 @@ function VisitDetails({ projectId, shareId }: { projectId: string; shareId: stri
   if (rows.length === 0) return <p className="text-xs text-muted-foreground">还没有访问记录</p>;
   const max = Math.max(...rows.map((r) => r.visits), 1);
   return (
-    <div className="space-y-1.5 rounded-lg bg-muted/60 p-3" aria-label="近 30 天访问统计">
+    <section className="space-y-1.5 rounded-lg bg-muted/60 p-3" aria-label="近 30 天访问统计">
       {rows.map((r) => (
         <div key={r.day} className="flex items-center gap-2 text-xs">
           <span className="w-20 shrink-0 tabular-nums text-muted-foreground">{r.day.slice(5)}</span>
@@ -86,7 +86,7 @@ function VisitDetails({ projectId, shareId }: { projectId: string; shareId: stri
           <span className="w-8 text-right tabular-nums">{r.visits}</span>
         </div>
       ))}
-    </div>
+    </section>
   );
 }
 

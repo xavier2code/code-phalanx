@@ -27,7 +27,7 @@ env:
 
 jobs:
   static:
-    name: typecheck + web 打包
+    name: lint + typecheck + web 打包
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -44,6 +44,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm lint
       # 浏览器打包能抓到 tsc 抓不到的问题：例如 node:crypto 被 re-export 进 web 引用的桶文件
       - run: pnpm --filter @phalanx/web build
 

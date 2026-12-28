@@ -242,6 +242,21 @@ def main():
     check("platform-skill=true" in skill_text, "平台 /workspace/platform-skills 进入系统提示技能索引", skill_text)
     check("demo-skill=true" in skill_text, "项目 /workspace/skills（demo-skill）进入系统提示技能索引", skill_text)
 
+    print("\n[2c] 平台依赖 MCP：双 URL 申请，不直接联网下载")
+    ws = mk_ws("dependency-mcp", BASE_SETTINGS)
+    with open(os.path.join(ws, ".pi-run", "agent", "mcp.json"), "w") as f:
+        json.dump({"mcpServers": {"phalanx_dependencies": {
+            "command": "node", "args": ["/opt/dependency-mcp/server.mjs"], "exposure": "direct",
+        }}}, f)
+    records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
+    calls = tool_calls(records)
+    call = next((c for c in calls if c["tool"] == "mcp__phalanx_dependencies__request_download"), None)
+    check(call is not None and not call["isError"], "平台依赖 MCP 在加固 Runner 中注册并执行", stderr[-400:])
+    args = call and call["args"].get("dependencies", [{}])[0]
+    check(bool(args) and "dependencyUrl" in args and "downloadUrl" in args,
+          "MCP 同时提交依赖级 URL 与完整下载 URL", args)
+    check(call is not None and "依赖下载申请已受理" in call["text"], "MCP 只受理申请，不直接安装", call and call["text"])
+
     print("\n[3] pi RPC（error）：provider 失败")
     ws = mk_ws("error", BASE_SETTINGS)
     records, stderr = pi_rpc(ws, "error", "smoke-error")

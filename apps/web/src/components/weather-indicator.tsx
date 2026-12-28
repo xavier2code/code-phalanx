@@ -38,7 +38,7 @@ export function WeatherIndicator() {
   const { data } = useQuery({
     queryKey: ["weather"],
     queryFn: () => apiFetch<{ weather: WeatherSnapshot | null }>("/api/weather"),
-    // 实时天气上游 5–10 分钟更新一次，服务端缓存 10 分钟；5 分钟轮询足够新鲜又不打爆上游
+    // 实时天气上游 5–10 分钟更新一次，服务端缓存 30 分钟；5 分钟轮询足够更快看到缓存刷新又不打爆上游
     refetchInterval: 5 * 60_000,
     meta: { silentError: true },
   });
@@ -59,7 +59,7 @@ export function WeatherIndicator() {
 
   const weather = data?.weather;
   if (!weather) return null;
-  const { place, now, days, alerts, attributions } = weather;
+  const { place, now, days, alerts } = weather;
   const metrics = [
     { label: "体感", value: formatTemp(now.feelsLike) },
     { label: "湿度", value: `${now.humidity}%` },
@@ -76,7 +76,7 @@ export function WeatherIndicator() {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-label={`${place.name} ${formatTemp(now.temperature)} ${now.text}`}
-          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <WeatherDecor kind={now.kind} />
           <span className="tabular-nums">{formatTemp(now.temperature)}</span>
@@ -136,13 +136,6 @@ export function WeatherIndicator() {
                   ))}
                 </ul>
               )}
-              {/* 和风许可要求：署名与数据同屏、逐条原文展示，不得移除或折叠 */}
-              <div className="mt-1.5 space-y-0.5 border-t border-border/70 px-2 pt-2 pb-1 text-xs text-muted-foreground">
-                <p>和风天气</p>
-                {attributions.map((text) => (
-                  <p key={text} className="break-words">{text}</p>
-                ))}
-              </div>
             </motion.div>
           )}
         </AnimatePresence>

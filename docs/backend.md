@@ -2,7 +2,7 @@
 
 本文件是后端契约的单一事实来源：表结构、状态机、存储布局、运行生命周期、预览鉴权与 HTTP 接口。产品定位与部署步骤见 [README](../README.md)，前端设计契约见 [DESIGN](../DESIGN.md)。
 
-PostgreSQL 16，所有表都在一个库 `phalanx` 的 `public` schema 下。DDL 见 [`packages/db/migrations/0000_init.sql`](../packages/db/migrations/0000_init.sql)，Drizzle 镜像见 [`packages/db/src/schema.ts`](../packages/db/src/schema.ts)。
+PostgreSQL 16，所有表都在一个库 `phalanx` 的 `public` schema 下。DDL 见 [`packages/db/migrations/0000_init.sql`](../packages/db/migrations/0000_init.sql)，Drizzle 镜像见 [`packages/db/src/schema.ts`](../packages/db/src/schema.ts)（按领域拆在 `schema/*.ts`，入口仅 re-export）。
 
 ## 设计原则
 
@@ -153,7 +153,7 @@ stateDiagram-v2
 
 - 活跃状态：`queued / preparing / running / publishing`；终态：`succeeded / failed / canceled / timed_out`（与 `@phalanx/shared` 的 `ACTIVE_RUN_STATUSES` / `TERMINAL_RUN_STATUSES` 一致）。
 - **运行只有生成一种**：历史版本的 `restore` 路径已随版本树一起移除（迁移 `0015_conversation_workbench.sql`）。Run 由 `claimNextRun` 抢占，`runs_one_active_per_project` 保证一个项目同一时刻只有一条活跃 Run；`provider / model` 必填，用量写回 `runs`，`cost_usd` 对自定义端点为 0。
-- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。restore 运行只在排队阶段响应取消，进入构建后不响应。
+- **取消**：`queued` 直接改 `canceled`；活跃运行只写 `cancel_requested_at`，worker 每 2s 轮询到后发 RPC `abort`，等 `agent_settled` 后落 `canceled`。
 - **超时与预算**：超时开关开启时才创建本地定时器，到点发 `abort`；Token 开关开启且总 token（输入+输出+缓存读+缓存写）超限才落 `failed/budget_exceeded`。两者默认关闭。费用 `RUN_MAX_COST_USD` 与轮次 `RUN_MAX_TURNS` 安全闸始终有效；自定义端点 cost 为 0 时费用闸无效，因此轮次闸仍必需。
 - **worker 重启**：单 worker 部署，启动时 `cleanupAfterRestart` 统一清理：遗留的非终态运行标 `failed/worker_restarted`；卡在 `converting` 的材料标 `failed`；删除所有项目残留的 `.pi-run/`（含解密后的 Key，不能留盘）；强删残留的 `phalanx-run-*` 容器；**孤儿产物盘点**（`housekeeping.ts`）——删掉没有成功 Run 引用的 `previews/<pid>/<runId>/`、`storage/runs/<pid>/<runId>/`、非 ready 材料的 `.md`、不存在项目的 `workspaces/<pid>/`；`storage/uploads/` 是 api 写的、可能正有上传在落盘，按 mtime 留 10 分钟宽限期。多 worker 时需改为按 `worker_id` 清理并加租约心跳。
 
@@ -214,7 +214,7 @@ data/
 6. `publishCurrentPreview`：用一次性断网容器重跑 `npm run build` 独立校验 → **B2 站点门禁**（`site-gate.ts`：无外部 URL/网络请求、无路径路由、中文、有交互、模板契约）→ `dist` 拷到 `previews/<pid>/<runId>/` → `zip` 源码到 `storage/runs/<pid>/<runId>/source.zip` → 保存 Run 文件清单并在事务内更新 `projects.current_preview_run_id` 与 Run 状态，不创建版本记录。**构建或门禁失败**：把结构化诊断用 **`prompt`** 回灌同一 pi 会话（不要用 `follow_up`：`agent_settled` 后它只排队、不开新 run，实测会卡死），状态回到 `running`，等下一次 `agent_settled` 后重跑构建，最多两轮修复（共 3 次尝试）；仍失败落 `build_failed` / `gate_failed`。
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
-**多生态依赖仓库与 ChangeSet**（`request_dependencies` → `dependency_requests`）：Agent 提交 npm / Maven / Gradle / Go 直接依赖、精确版本和用途，不提交仓库 URL 或安装参数。平台按项目绑定的 `dependency_repositories` 选择适配器；公开官方仓库固定 `source_only`，企业内部仓库可配置 `allow_all / namespace_only`、artifact hosts 和显式内网 CIDR。Worker 在暂存区解析直接 / 传递依赖、来源、hash 与风险形成 ChangeSet，严格仓库或高风险变更按整批人工审批，成功后更新 `project_dependency_baselines`。私有 Basic/Bearer 凭据与企业 CA 加密存库，只在安装容器中按 origin 注入；Worker 负责 DNS 解析和 hosts 固定，网络只放行本 ChangeSet 需要的仓库目标。npm 校验 lockfile / integrity；Maven/Gradle 分别控制普通仓库、插件与 Wrapper；Go 使用受信 proxy、sumdb / go.sum，默认禁 direct 并不全局关闭 sumdb。所有安装在无 Key / 会话 / 数据库凭据的一次性容器中执行，成功接管、失败回滚。审批等待时 Run 为 `waiting_approval`，释放 Pi 与临时 Key，处理后从同一 Pi Session 回灌结果，执行段用量分别入账后汇总。仓库与凭据管理位于平台设置，项目通过“依赖仓库”对话框绑定。依赖审批只保留拒绝或允许本次，不再维护包级例外规则。
+**系统级 URL 白名单与多生态 ChangeSet**（`mcp__phalanx_dependencies__request_download` → `dependency_requests`）：Agent 提交 npm / Maven / Gradle / Go 直接依赖、精确版本、用途，以及每个依赖的无版本 `dependencyUrl` 和当前完整 `downloadUrl`，不提交秘密或安装参数。Worker 在联网前按系统 `dependency_repositories.url` 做最长路径前缀匹配；未命中先进入 `pending_repository_approval`，owner/editor 可拒绝或按原始快照允许一次，仅管理员可编辑并“允许且加入白名单”，全局生效，无项目级绑定。批准后解析直接 / 传递依赖；每个展开 URL 重新匹配，严格规则、高风险和范围外传递依赖进入 ChangeSet 人工审批，后者仅在当前申请内生成精确一次性权限。规则类型仅 `remote / internal_private`，信任模式为 `source_only / allow_all / namespace_only`。私有 Basic/Bearer 凭据与企业 CA 加密存库，只在隔离容器中按 URL 使用；网络按命中规则最小放行。成功后更新 `project_dependency_baselines`，失败回滚；等待期间释放 Pi 与临时 Key，处理后恢复原会话。
 
 **派生会话**：只能从 Conversation 派生，API 在点击时固定来源 Conversation、Session 与当前 leaf，创建尚未初始化的空会话；来源会话有活跃 Run / 会话操作或没有上下文时拒绝。首次任务由 Worker 打开固定的来源 Session 快照，执行 `navigateTree(sourceEntryId)` 与官方 `clone`，再经 `get_session_stats` 写回新 session ID。来源会话之后续跑、reset、软删除不影响该快照。后续 Run 继续使用独立 Session；所有会话共享项目当前 `site/` 与 `artifacts/`，派生和切换均不恢复源码。
 
@@ -234,7 +234,7 @@ data/
 
 **出站白名单**（`egress-*.ts`）：**默认关闭**，不创建任何 iptables 规则。开启后 worker 在空闲 tick 里（限频每分钟，或 API 保存后立即）读取 `platform_settings.egress_allowlist_enabled / egress_allowlist`，用 `@phalanx/shared/egress` 的纯逻辑合并「内置供应商 + GitHub / npm / pypi + 管理员域名 + 自定义供应商 baseUrl 主机名」，解析成 IPv4（拒绝私网 / 云元数据 / 回环），写入 `DOCKER-USER` 链顶部的 `PHALANX_EGRESS`：对固定网段 `172.18.250.0/24`（Pi）与 `172.18.251.0/24`（技能导入）只放行 DNS 的 UDP 53 与目标 IP 的 TCP 443，其余 `REJECT`。因此这两个容器启动时必须分配固定 IP（`egress-ip.ts`，冲突时换下一个地址），平台自身容器不在网段内、不受影响。解析失败时整体沿用上次的 IP 集合，不会把正在使用的模型 API 移出白名单。开启期间在 `ip6tables` 的 `DOCKER-USER` 拒绝全部 v6 转发：compose 当前 `enable_ipv6=false`，这是一道「会大声失败」的保险，避免将来打开 v6 后静默绕过。识别不到宿主 DNS 时拒绝启用，否则容器连域名都解析不了。
 
-**仓库技能导入**（`skill-import.ts` + runner `resources/skill-import.mjs`）：API 只接受公开 GitHub URL 或 `owner/repo`，拒绝本地路径、SSH、userinfo 与查询参数。worker 在 `skillImport` 用途的一次性加固容器里运行固定 `skills@1.12.2` 的 `resolveSource` / `installSkills`（universal copy、拒绝符号链接与重名目录、关闭遥测），运行时不 npx。发现返回候选；安装后读取临时目录并调用与上传完全相同的 `apps/api/src/lib/skill-validation.ts`（Fastify 无关的纯校验）→ 事务写现有技能与附带文件表 → 记录来源 → 删除容器与临时目录。CLI 只下载，不执行仓库脚本。国内到 GitHub 的链路很不稳，容器经 `GIT_CONFIG_*` 环境变量强制 git 走 HTTP/1.1（HTTP/2 常报 `curl 16 … HTTP2 framing layer`），`skills` CLI 会把它们透传给 simple-git 启动的 git；单次容器上限 150 秒（CLI 自身克隆超时 120 秒），HTTP/2 framing、`Empty reply`、连接重置、DNS、超时等瞬态错误由 `skill-import-errors.ts` 判定后最多重跑 3 次（3s / 8s 退避，每次重建工作区并重新分配固定 IP），最终只把 git / CLI 的 stderr 摘要加中文前缀写进 `skill_imports.error`，不暴露 docker 命令行。 |
+**仓库技能导入**（`skill-import.ts` + runner `resources/skill-import.mjs`）：API 只接受公开 GitHub URL 或 `owner/repo`，拒绝本地路径、SSH、userinfo 与查询参数。worker 在 `skillImport` 用途的一次性加固容器里运行固定 `skills@1.12.2` 的 `resolveSource` / `installSkills`（universal copy、拒绝符号链接与重名目录、关闭遥测），运行时不 npx。发现返回候选；安装后读取临时目录并调用与上传完全相同的 `@phalanx/shared/skill-validation`（Fastify 无关的纯校验）→ 事务写现有技能与附带文件表 → 记录来源 → 删除容器与临时目录。CLI 只下载，不执行仓库脚本。国内到 GitHub 的链路很不稳，容器经 `GIT_CONFIG_*` 环境变量强制 git 走 HTTP/1.1（HTTP/2 常报 `curl 16 … HTTP2 framing layer`），`skills` CLI 会把它们透传给 simple-git 启动的 git；单次容器上限 150 秒（CLI 自身克隆超时 120 秒），HTTP/2 framing、`Empty reply`、连接重置、DNS、超时等瞬态错误由 `skill-import-errors.ts` 判定后最多重跑 3 次（3s / 8s 退避，每次重建工作区并重新分配固定 IP），最终只把 git / CLI 的 stderr 摘要加中文前缀写进 `skill_imports.error`，不暴露 docker 命令行。 |
 
 ## 预览鉴权与分享访问
 
@@ -284,7 +284,7 @@ data/
 | `GET /api/settings/egress` | 已实现 | 任意登录用户可读：开关、管理员域名、内置域名、当前生效域名、IP 数、最近同步时间与错误。`syncedAt === null` 表示已保存但尚未应用 |
 | `PATCH /api/admin/settings/egress` | 已实现 | 仅管理员。body `{ enabled?, hosts? }`（整体替换域名列表，每行一个主机名或 IPv4 / 网段）；格式无效 400 `invalid_egress_host`。落库前规范化，只改开关不丢域名；保存后置 `synced_at = NULL` 让 worker 立即同步 |
 | `GET /api/settings/weather` | 已实现 | 任意登录用户可读，只返回 `{ weather: { ready } }`（服务是否就绪）；凭据与 API Host 一律不出这个接口。前端据此决定是否渲染个人中心「天气城市」行 |
-| `GET /api/weather` | 已实现 | 顶栏天气数据。未设城市或服务未就绪返回 `{ weather: null }`（前端整块不渲染、不弹错误，查询 `meta.silentError`）；否则按选定经纬度并发调和风 current / daily(3 天) / alert 三个 v1 接口，归一化为 `{ place, now, days, alerts, attributions }`。上游用私钥签的 EdDSA JWT（`@phalanx/shared/weather-jwt`，`iat=now-30`、`exp+900`）作 Bearer，归一化纯函数在 `@phalanx/shared`（浏览器安全）。服务端缓存 10 分钟（失败缓存 60 秒）、同坐标 inflight 去重、上限 200 条；`attributions` 逐条原文合并，前端必须与数据同屏展示（和风许可要求） |
+| `GET /api/weather` | 已实现 | 顶栏天气数据。未设城市或服务未就绪返回 `{ weather: null }`（前端整块不渲染、不弹错误，查询 `meta.silentError`）；否则按选定经纬度并发调和风 current / daily(3 天) / alert 三个 v1 接口，归一化为 `{ place, now, days, alerts, attributions }`。上游用私钥签的 EdDSA JWT（`@phalanx/shared/weather-jwt`，`iat=now-30`、`exp+900`）作 Bearer，归一化纯函数在 `@phalanx/shared`（浏览器安全）。服务端缓存 30 分钟（失败缓存 60 秒）、同坐标 inflight 去重、上限 200 条；`attributions` 逐条原文合并并由接口保留（前端当前不展示） |
 | `GET /api/weather/cities?q=` | 已实现 | 任意登录用户；`q` trim 后 2~40 字。服务未就绪 503 `weather_unavailable`，上游失败 502 `weather_upstream_failed`。透传 GeoAPI v2 `city/lookup`（`number=10`、`lang=zh`），**不缓存 / 不落库**（和风许可禁止批量缓存 GeoAPI） |
 | `PUT /api/settings/weather-city` | 已实现 | 仅本人；body `{ name, lat, lon }`（name 1~80 字、lat ±90、lon ±180）。服务未就绪 503 `weather_unavailable`；写入 `users.weather_city/lat/lon`，返回 `{ city }` |
 | `DELETE /api/settings/weather-city` | 已实现 | 仅本人；幂等清空三个天气城市列，返回 `{ city: null }`（不要求服务就绪） |

@@ -1,19 +1,8 @@
 import { createHash } from "node:crypto";
-import {
-  access,
-  chown,
-  cp,
-  lstat,
-  mkdir,
-  readFile,
-  readdir,
-  readlink,
-  rm,
-  writeFile,
-} from "node:fs/promises";
+import { access, chown, cp, lstat, mkdir, readdir, readFile, readlink, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { inspectSkillEntryPath, isValidSkillName, SKILL_MANIFEST_FILENAME } from "@phalanx/shared";
 import { decryptSecret } from "@phalanx/shared/crypto";
-import { SKILL_MANIFEST_FILENAME, inspectSkillEntryPath, isValidSkillName } from "@phalanx/shared";
 import { env } from "./env";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import {
@@ -30,7 +19,7 @@ import {
 } from "./paths";
 import { seedSite } from "./sandbox";
 
-export { RUNNER_UID, RUNNER_GID };
+export { RUNNER_GID, RUNNER_UID };
 
 export interface RunRow {
   id: string;
@@ -141,11 +130,7 @@ async function writeSkillTree(dir: string, skills: SkillForRun[], scope: string)
     for (const file of skill.files) {
       const checked = inspectSkillEntryPath(file.path);
       const base = file.path.split("/").pop()?.toLowerCase() ?? "";
-      if (
-        checked.kind !== "file" ||
-        checked.path !== file.path ||
-        base === SKILL_MANIFEST_FILENAME.toLowerCase()
-      ) {
+      if (checked.kind !== "file" || checked.path !== file.path || base === SKILL_MANIFEST_FILENAME.toLowerCase()) {
         throw new Error(`${scope}技能「${skill.name}」包含不合法的文件路径：${file.path}`);
       }
       const target = path.resolve(skillRoot, ...file.path.split("/"));
@@ -168,11 +153,7 @@ export async function syncPlatformSkills(projectId: string, skills: SkillForRun[
   await writeSkillTree(platformSkillsDir(projectId), skills, "平台");
 }
 
-export async function writeAgentDir(
-  run: GenerateRunRow,
-  credential: CredentialRow,
-  memoryPrompt = "",
-): Promise<void> {
+export async function writeAgentDir(run: GenerateRunRow, credential: CredentialRow, memoryPrompt = ""): Promise<void> {
   const dir = agentDir(run.projectId);
   await rm(dir, { recursive: true, force: true });
   await mkdir(dir, { recursive: true });
@@ -189,6 +170,24 @@ export async function writeAgentDir(
         defaultProjectTrust: "never",
         enableAnalytics: false,
         quietStartup: true,
+      },
+      null,
+      2,
+    ),
+  );
+
+  await writeFile(
+    path.join(dir, "mcp.json"),
+    JSON.stringify(
+      {
+        mcpServers: {
+          phalanx_dependencies: {
+            command: "node",
+            args: ["/opt/dependency-mcp/server.mjs"],
+            exposure: "direct",
+            description: "平台依赖下载申请；由系统 URL 白名单和人工审批控制",
+          },
+        },
       },
       null,
       2,
@@ -254,7 +253,14 @@ export async function chownRecursive(target: string): Promise<void> {
  */
 export async function fixOwnership(projectId: string): Promise<void> {
   await chown(workspaceDir(projectId), RUNNER_UID, RUNNER_GID);
-  for (const dir of [inputsDir(projectId), skillsDir(projectId), platformSkillsDir(projectId), sessionsDir(projectId), artifactsDir(projectId), runTmpDir(projectId)]) {
+  for (const dir of [
+    inputsDir(projectId),
+    skillsDir(projectId),
+    platformSkillsDir(projectId),
+    sessionsDir(projectId),
+    artifactsDir(projectId),
+    runTmpDir(projectId),
+  ]) {
     try {
       await chownRecursive(dir);
     } catch (err) {

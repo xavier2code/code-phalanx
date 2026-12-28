@@ -1,12 +1,8 @@
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
-import type { FastifyInstance } from "fastify";
-import { z } from "zod";
-import { ACTIVE_RUN_STATUSES, LIMITS, isTerminalRunStatus } from "@phalanx/shared";
 import {
   dependencyRequests,
   materials,
-  projects,
   projectConversations,
+  projects,
   providerCredentials,
   runEvents,
   runFiles,
@@ -15,18 +11,17 @@ import {
   runs,
   sessionOperations,
 } from "@phalanx/db/schema";
+import { ACTIVE_RUN_STATUSES, isTerminalRunStatus, LIMITS } from "@phalanx/shared";
+import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import type { FastifyInstance } from "fastify";
+import { z } from "zod";
+import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
 import { requireUser } from "../auth";
 import { db, pool } from "../db";
-import { readConcurrency } from "../lib/platform-settings";
-import {
-  loadEditableConversation,
-  loadEditableProject,
-  loadEditableRun,
-  loadVisibleRun,
-} from "../lib/access";
+import { loadEditableConversation, loadEditableProject, loadEditableRun, loadVisibleRun } from "../lib/access";
 import { HttpError, pgErrorCode } from "../lib/errors";
+import { readConcurrency } from "../lib/platform-settings";
 import { presentRunFile } from "../lib/run-file-presenter";
-import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -159,13 +154,19 @@ export async function runRoutes(app: FastifyInstance) {
 
     const promptHits = dlpScan(body.prompt, "high");
     if (promptHits.length > 0) {
-      throw new HttpError(400, "prompt_contains_secret", `提示词中疑似包含密钥（${promptHits.map((hit) => hit.label).join("、")}），请移除后再试`);
+      throw new HttpError(
+        400,
+        "prompt_contains_secret",
+        `提示词中疑似包含密钥（${promptHits.map((hit) => hit.label).join("、")}），请移除后再试`,
+      );
     }
     const credential = body.credentialId
-      ? (await db
-          .select()
-          .from(providerCredentials)
-          .where(and(eq(providerCredentials.id, body.credentialId), eq(providerCredentials.userId, user.id))))[0]
+      ? (
+          await db
+            .select()
+            .from(providerCredentials)
+            .where(and(eq(providerCredentials.id, body.credentialId), eq(providerCredentials.userId, user.id)))
+        )[0]
       : await loadDefaultCredential(user.id);
     if (!credential) throw new HttpError(400, "no_model_key", "请先在「设置 → 模型与 Key」里配置模型 Key 并设为默认");
     if (!credential.defaultModel) throw new HttpError(400, "no_default_model", "所选模型 Key 还没有指定模型");
@@ -178,7 +179,11 @@ export async function runRoutes(app: FastifyInstance) {
     if (body.materialIds && body.materialIds.length > 0) {
       const notReady = body.materialIds.filter((id) => !readyIds.has(id));
       if (notReady.length > 0) {
-        throw new HttpError(409, "materials_not_ready", `所选材料中有 ${notReady.length} 份尚未转换完成或转换失败，请等待转换完成或取消勾选`);
+        throw new HttpError(
+          409,
+          "materials_not_ready",
+          `所选材料中有 ${notReady.length} 份尚未转换完成或转换失败，请等待转换完成或取消勾选`,
+        );
       }
     }
     const materialIds = body.materialIds && body.materialIds.length > 0 ? [...body.materialIds] : [...readyIds];
@@ -204,10 +209,7 @@ export async function runRoutes(app: FastifyInstance) {
         throw error;
       });
     const now = new Date();
-    await db
-      .update(projectConversations)
-      .set({ updatedAt: now })
-      .where(eq(projectConversations.id, conversation.id));
+    await db.update(projectConversations).set({ updatedAt: now }).where(eq(projectConversations.id, conversation.id));
     await db.update(projects).set({ updatedAt: now }).where(eq(projects.id, project.id));
     reply.code(201);
     return { run };
@@ -218,20 +220,40 @@ export async function runRoutes(app: FastifyInstance) {
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadVisibleRun(user, runId);
     const [entries, files, finalMessage, dependencies, suggestions] = await Promise.all([
-      db.select().from(runSessionEntries).where(eq(runSessionEntries.runId, run.id)).orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
+      db
+        .select()
+        .from(runSessionEntries)
+        .where(eq(runSessionEntries.runId, run.id))
+        .orderBy(asc(runSessionEntries.createdAt), asc(runSessionEntries.entryId)),
       db.select().from(runFiles).where(eq(runFiles.runId, run.id)).orderBy(asc(runFiles.category), asc(runFiles.path)),
-      db.select({ payload: runEvents.payload })
+      db
+        .select({ payload: runEvents.payload })
         .from(runEvents)
         .where(and(eq(runEvents.runId, run.id), eq(runEvents.kind, "message")))
         .orderBy(desc(runEvents.seq))
         .limit(1),
-      db.select().from(dependencyRequests).where(eq(dependencyRequests.runId, run.id)).orderBy(asc(dependencyRequests.createdAt)),
+      db
+        .select()
+        .from(dependencyRequests)
+        .where(eq(dependencyRequests.runId, run.id))
+        .orderBy(asc(dependencyRequests.createdAt)),
       // 追问建议只对成功的 Run 展示：失败 / 中止的 Run 里的半成品建议不显示
       run.status === "succeeded"
-        ? db.select({ idx: runFollowUpSuggestions.idx, text: runFollowUpSuggestions.text }).from(runFollowUpSuggestions).where(eq(runFollowUpSuggestions.runId, run.id)).orderBy(asc(runFollowUpSuggestions.idx))
+        ? db
+            .select({ idx: runFollowUpSuggestions.idx, text: runFollowUpSuggestions.text })
+            .from(runFollowUpSuggestions)
+            .where(eq(runFollowUpSuggestions.runId, run.id))
+            .orderBy(asc(runFollowUpSuggestions.idx))
         : Promise.resolve([]),
     ]);
-    return { run, entries, files: files.map(presentRunFile), dependencyRequests: dependencies, finalResponse: finalMessageText(finalMessage[0]?.payload), suggestions };
+    return {
+      run,
+      entries,
+      files: files.map(presentRunFile),
+      dependencyRequests: dependencies,
+      finalResponse: finalMessageText(finalMessage[0]?.payload),
+      suggestions,
+    };
   });
 
   app.get("/runs/:runId", async (req) => {
@@ -247,13 +269,33 @@ export async function runRoutes(app: FastifyInstance) {
     const now = new Date();
     if (run.status === "waiting_approval") {
       const [updated] = await db.transaction(async (tx) => {
-        const [runRow] = await tx.update(runs).set({
-          status: "canceled", cancelRequestedAt: now, finishedAt: now, updatedAt: now,
-        }).where(eq(runs.id, run.id)).returning();
-        await tx.update(dependencyRequests).set({
-          status: "denied", decision: "deny", error: "用户取消了运行", decidedBy: user.id,
-          decidedAt: now, finishedAt: now, updatedAt: now,
-        }).where(and(eq(dependencyRequests.runId, run.id), eq(dependencyRequests.status, "pending_approval")));
+        const [runRow] = await tx
+          .update(runs)
+          .set({
+            status: "canceled",
+            cancelRequestedAt: now,
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(eq(runs.id, run.id))
+          .returning();
+        await tx
+          .update(dependencyRequests)
+          .set({
+            status: "denied",
+            decision: "deny",
+            error: "用户取消了运行",
+            decidedBy: user.id,
+            decidedAt: now,
+            finishedAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(dependencyRequests.runId, run.id),
+              inArray(dependencyRequests.status, ["pending_repository_approval", "pending_approval"]),
+            ),
+          );
         return [runRow];
       });
       return { run: updated };
@@ -304,7 +346,9 @@ export async function runRoutes(app: FastifyInstance) {
           .limit(200);
         for (const event of events) {
           lastSeq = event.seq;
-          raw.write(`id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify({ seq: event.seq, ...(event.payload as object) })}\n\n`);
+          raw.write(
+            `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify({ seq: event.seq, ...(event.payload as object) })}\n\n`,
+          );
         }
         const [current] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.id));
         if (current && isTerminalRunStatus(current.status) && events.length === 0) {

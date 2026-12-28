@@ -1,12 +1,18 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { repositoryNetworkTargets, repositoryWorkingUrl, writeCaBundles } from "./dependency-adapter-utils";
+import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 import { env } from "./env";
 import { runDependencyContainer } from "./sandbox";
 import { chownRecursive } from "./workspace";
-import { repositoryNetworkTargets, writeCaBundles } from "./dependency-adapter-utils";
-import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 
-const xml = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+const xml = (value: string) =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
 const shell = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 
 function projectDependenciesRange(pom: string): { start: number; close: number } | null {
@@ -20,7 +26,8 @@ function projectDependenciesRange(pom: string): { start: number; close: number }
       if (name === "dependencies" && start >= 0 && stack.length === 2) return { start, close: match.index! };
       stack.pop();
     } else {
-      if (name === "dependencies" && stack.length === 1 && stack[0] === "project") start = match.index! + match[0].length;
+      if (name === "dependencies" && stack.length === 1 && stack[0] === "project")
+        start = match.index! + match[0].length;
       if (!match[0].endsWith("/>")) stack.push(name);
     }
   }
@@ -45,9 +52,15 @@ export function upsertMavenDependencies(pom: string, dependencies: Array<{ name:
     const dependencyRe = /<dependency\b[^>]*>[\s\S]*?<\/dependency>/g;
     let replaced = false;
     block = block.replace(dependencyRe, (candidate) => {
-      if (replaced || !candidate.includes(`<groupId>${groupId}</groupId>`) || !candidate.includes(`<artifactId>${artifactId}</artifactId>`)) return candidate;
+      if (
+        replaced ||
+        !candidate.includes(`<groupId>${groupId}</groupId>`) ||
+        !candidate.includes(`<artifactId>${artifactId}</artifactId>`)
+      )
+        return candidate;
       replaced = true;
-      if (/<version>[\s\S]*?<\/version>/.test(candidate)) return candidate.replace(/<version>[\s\S]*?<\/version>/, `<version>${xml(dependency.version)}</version>`);
+      if (/<version>[\s\S]*?<\/version>/.test(candidate))
+        return candidate.replace(/<version>[\s\S]*?<\/version>/, `<version>${xml(dependency.version)}</version>`);
       return candidate.replace("</dependency>", `  <version>${xml(dependency.version)}</version>\n    </dependency>`);
     });
     if (!replaced) block += `${declaration}\n  `;
@@ -57,14 +70,18 @@ export function upsertMavenDependencies(pom: string, dependencies: Array<{ name:
 }
 
 async function mavenOptions(context: DependencyAdapterContext) {
-  if (context.repositories.length !== 1) throw new Error("Maven ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
+  if (context.repositories.length !== 1)
+    throw new Error("Maven ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
   const repository = context.repositories[0]!;
+  const workingUrl = repositoryWorkingUrl(repository, context.request);
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
   const credential = context.credentials.get(repository.id);
-  const server = credential ? `<server><id>phalanx-repository</id><username>${xml(credential.username ?? "")}</username><password>${xml(credential.secret)}</password></server>` : "";
-  const settings = `<settings><servers>${server}</servers><mirrors><mirror><id>phalanx-repository</id><url>${xml(repository.base_url)}</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>phalanx</id><repositories><repository><id>phalanx-repository</id><url>${xml(repository.base_url)}</url><releases><checksumPolicy>fail</checksumPolicy></releases><snapshots><enabled>${repository.allow_snapshots}</enabled></snapshots></repository></repositories><pluginRepositories><pluginRepository><id>phalanx-repository</id><url>${xml(repository.base_url)}</url></pluginRepository></pluginRepositories></profile></profiles><activeProfiles><activeProfile>phalanx</activeProfile></activeProfiles></settings>`;
+  const server = credential
+    ? `<server><id>phalanx-repository</id><username>${xml(credential.username ?? "")}</username><password>${xml(credential.secret)}</password></server>`
+    : "";
+  const settings = `<settings><servers>${server}</servers><mirrors><mirror><id>phalanx-repository</id><url>${xml(workingUrl)}</url><mirrorOf>*</mirrorOf></mirror></mirrors><profiles><profile><id>phalanx</id><repositories><repository><id>phalanx-repository</id><url>${xml(workingUrl)}</url><releases><checksumPolicy>fail</checksumPolicy></releases><snapshots><enabled>${repository.allow_snapshots}</enabled></snapshots></repository></repositories><pluginRepositories><pluginRepository><id>phalanx-repository</id><url>${xml(workingUrl)}</url></pluginRepository></pluginRepositories></profile></profiles><activeProfiles><activeProfile>phalanx</activeProfile></activeProfiles></settings>`;
   await writeFile(path.join(configDir, "settings.xml"), settings, { mode: 0o644 });
   const ca = await writeCaBundles(root, context.credentials);
   await chownRecursive(configDir);
@@ -77,7 +94,11 @@ async function runMaven(context: DependencyAdapterContext, args: string[], netwo
   let command = ["mvn", "-s", "/phalanx-config/settings.xml", `-Dmaven.repo.local=/cache/m2`, ...args];
   if (options.hasCa) {
     const invocation = command.map(shell).join(" ");
-    command = ["sh", "-lc", `keytool -importcert -noprompt -alias phalanx -file /phalanx-secrets/ca.pem -keystore /tmp/phalanx-truststore.p12 -storepass changeit >/dev/null 2>&1 && ${invocation} -Djavax.net.ssl.trustStore=/tmp/phalanx-truststore.p12`];
+    command = [
+      "sh",
+      "-lc",
+      `keytool -importcert -noprompt -alias phalanx -file /phalanx-secrets/ca.pem -keystore /tmp/phalanx-truststore.p12 -storepass changeit >/dev/null 2>&1 && ${invocation} -Djavax.net.ssl.trustStore=/tmp/phalanx-truststore.p12`,
+    ];
   }
   return runDependencyContainer({
     containerName: `phalanx-dependency-${context.request.id}-maven-${network}`,
@@ -85,7 +106,7 @@ async function runMaven(context: DependencyAdapterContext, args: string[], netwo
     cacheDir: context.cache,
     command,
     network,
-    networkTargets: repositoryNetworkTargets(context.repositories),
+    networkTargets: repositoryNetworkTargets(context.downloadRepositories),
     image: env.MAVEN_RUNNER_IMAGE,
     configDir: options.configDir,
     secretDir: options.secretDir,
@@ -101,13 +122,40 @@ export const mavenAdapter: DependencyAdapter = {
     const pom = upsertMavenDependencies(await readFile(pomPath, "utf8"), context.request.dependencies);
     await writeFile(pomPath, pom);
     const output = path.join(context.staging, ".phalanx-maven-deps.txt");
-    await runMaven(context, ["-DskipTests", "dependency:go-offline", "dependency:list", "-DoutputFile=/workspace/site/.phalanx-maven-deps.txt"], "registry");
+    await runMaven(
+      context,
+      [
+        "-DskipTests",
+        "dependency:go-offline",
+        "dependency:list",
+        "-DoutputFile=/workspace/site/.phalanx-maven-deps.txt",
+      ],
+      "registry",
+    );
     const lockText = await readFile(output, "utf8");
-    const artifacts = [...lockText.matchAll(/^\s*([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?)/gm)].map((match) => ({ coordinate: match[1] }));
+    const artifacts = [
+      ...lockText.matchAll(
+        /^\s*([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+(?::[A-Za-z0-9_.-]+)?)/gm,
+      ),
+    ].map((match) => {
+      const coordinate = match[1]!;
+      const [group, artifact, packaging, ...rest] = coordinate.split(":");
+      const version = rest.at(-1)!;
+      const classifier = rest.length > 1 ? rest[0] : "";
+      const filename = `${artifact}-${version}${classifier ? `-${classifier}` : ""}.${packaging}`;
+      const downloadUrl = `${repositoryWorkingUrl(context.repositories[0]!, context.request)}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${filename}`;
+      return { coordinate, downloadUrl };
+    });
     const riskFlags = [];
     if (/<plugins?>|<plugin>/.test(pom)) riskFlags.push("build_plugins");
     if (/<annotationProcessorPaths>/.test(pom)) riskFlags.push("annotation_processors");
-    return { artifacts, riskFlags, lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length }, manifestText: pom, lockText };
+    return {
+      artifacts,
+      riskFlags,
+      lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length },
+      manifestText: pom,
+      lockText,
+    };
   },
   async install(context) {
     await runMaven(context, ["-DskipTests", "package"], "none");

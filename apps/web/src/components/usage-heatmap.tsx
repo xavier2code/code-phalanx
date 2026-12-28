@@ -197,10 +197,9 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                   </span>
                 ))}
               </div>
-              <div
-                className="grid"
+              <fieldset
+                className="grid min-w-0 border-0"
                 style={{ ...gridStyle, rowGap: "var(--heat-gap)" }}
-                role="group"
                 aria-label="每日 Token 消耗热力图"
               >
                 {WEEKDAY_LABELS.map((label, weekday) => (
@@ -252,7 +251,7 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
                     })}
                   </Fragment>
                 ))}
-              </div>
+              </fieldset>
             </div>
           </div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
@@ -277,12 +276,14 @@ export function UsageHeatmap({ daily, from, to }: UsageHeatmapProps) {
           </div>
         </CardContent>
       </Card>
+      {/* 日期浮层是指针跟踪的图表 hover（数百个格子共用一个 fixed 层，需随滚动 / 缩放重定位），
+          刻意不走 Radix Tooltip：沿用同一玻璃配方、即时出现、不加入场动画。 */}
       {hot &&
         hotDay &&
         createPortal(
           <div
             aria-hidden="true"
-            className="popover-enter pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85"
+            className="pointer-events-none fixed z-50 w-max max-w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-border/80 bg-popover/95 px-3 py-2 text-xs text-popover-foreground shadow-(--shadow-overlay) backdrop-blur-xl dark:bg-popover/85"
             style={{
               left: hot.left,
               top: hot.top,

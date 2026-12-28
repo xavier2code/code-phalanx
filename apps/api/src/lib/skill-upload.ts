@@ -7,7 +7,7 @@ import {
   bundleTooLargeError,
   skillTooLargeError,
   tooManyFilesError,
-} from "./skill-validation";
+} from "@phalanx/shared/skill-validation";
 
 export {
   bundleTooLargeError,
@@ -16,8 +16,8 @@ export {
   tooManyFilesError,
   validateSkillContent,
   validateSkillUpload,
-} from "./skill-validation";
-export type { ValidatedSkillUpload } from "./skill-validation";
+} from "@phalanx/shared/skill-validation";
+export type { ValidatedSkillUpload } from "@phalanx/shared/skill-validation";
 
 const MB = 1024 * 1024;
 const MAX_SKILL_KB = Math.round(LIMITS.maxSkillBytes / 1024);
@@ -35,6 +35,7 @@ function isTooLarge(err: unknown): boolean {
 }
 function cleanFilename(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 上传文件名必须清理控制字符，不能放宽
   return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 

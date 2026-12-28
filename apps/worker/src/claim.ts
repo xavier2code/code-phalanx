@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import type { Dirent } from "node:fs";
 import { access, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -103,7 +104,7 @@ async function resetStaleDependencyRequests(): Promise<number> {
 
 async function removeStaleAgentDirs(): Promise<number> {
   let removed = 0;
-  let entries;
+  let entries: Dirent[];
   try {
     entries = await readdir(workspacesDir, { withFileTypes: true });
   } catch {

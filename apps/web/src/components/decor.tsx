@@ -2,21 +2,36 @@ import type { WeatherKind } from "@phalanx/shared";
 import decorMarch from "@/assets/decor-march.gif";
 import decorPhalanx from "@/assets/decor-phalanx.gif";
 import decorPreview from "@/assets/decor-preview.gif";
-import decorWeatherClear from "@/assets/decor-weather-clear.gif";
-import decorWeatherCloudy from "@/assets/decor-weather-cloudy.gif";
-import decorWeatherCold from "@/assets/decor-weather-cold.gif";
-import decorWeatherDust from "@/assets/decor-weather-dust.gif";
-import decorWeatherFog from "@/assets/decor-weather-fog.gif";
-import decorWeatherHaze from "@/assets/decor-weather-haze.gif";
-import decorWeatherHeavyRain from "@/assets/decor-weather-heavy-rain.gif";
-import decorWeatherHot from "@/assets/decor-weather-hot.gif";
-import decorWeatherOvercast from "@/assets/decor-weather-overcast.gif";
-import decorWeatherPartly from "@/assets/decor-weather-partly.gif";
-import decorWeatherRain from "@/assets/decor-weather-rain.gif";
-import decorWeatherSleet from "@/assets/decor-weather-sleet.gif";
-import decorWeatherSnow from "@/assets/decor-weather-snow.gif";
-import decorWeatherThunder from "@/assets/decor-weather-thunder.gif";
-import decorWeatherUnknown from "@/assets/decor-weather-unknown.gif";
+import weatherClearDay from "@/assets/meteocons/fill/clear-day.svg";
+import weatherCloudy from "@/assets/meteocons/fill/cloudy.svg";
+import weatherDust from "@/assets/meteocons/fill/dust.svg";
+import weatherExtremeRain from "@/assets/meteocons/fill/extreme-rain.svg";
+import weatherFog from "@/assets/meteocons/fill/fog.svg";
+import weatherHaze from "@/assets/meteocons/fill/haze.svg";
+import weatherNotAvailable from "@/assets/meteocons/fill/not-available.svg";
+import weatherOvercast from "@/assets/meteocons/fill/overcast.svg";
+import weatherPartlyCloudyDay from "@/assets/meteocons/fill/partly-cloudy-day.svg";
+import weatherRain from "@/assets/meteocons/fill/rain.svg";
+import weatherSleet from "@/assets/meteocons/fill/sleet.svg";
+import weatherSnow from "@/assets/meteocons/fill/snow.svg";
+import weatherSunHot from "@/assets/meteocons/fill/sun-hot.svg";
+import weatherThermometerColder from "@/assets/meteocons/fill/thermometer-colder.svg";
+import weatherThunderstorms from "@/assets/meteocons/fill/thunderstorms.svg";
+import weatherClearDayStatic from "@/assets/meteocons/fill-static/clear-day.svg";
+import weatherCloudyStatic from "@/assets/meteocons/fill-static/cloudy.svg";
+import weatherDustStatic from "@/assets/meteocons/fill-static/dust.svg";
+import weatherExtremeRainStatic from "@/assets/meteocons/fill-static/extreme-rain.svg";
+import weatherFogStatic from "@/assets/meteocons/fill-static/fog.svg";
+import weatherHazeStatic from "@/assets/meteocons/fill-static/haze.svg";
+import weatherNotAvailableStatic from "@/assets/meteocons/fill-static/not-available.svg";
+import weatherOvercastStatic from "@/assets/meteocons/fill-static/overcast.svg";
+import weatherPartlyCloudyDayStatic from "@/assets/meteocons/fill-static/partly-cloudy-day.svg";
+import weatherRainStatic from "@/assets/meteocons/fill-static/rain.svg";
+import weatherSleetStatic from "@/assets/meteocons/fill-static/sleet.svg";
+import weatherSnowStatic from "@/assets/meteocons/fill-static/snow.svg";
+import weatherSunHotStatic from "@/assets/meteocons/fill-static/sun-hot.svg";
+import weatherThermometerColderStatic from "@/assets/meteocons/fill-static/thermometer-colder.svg";
+import weatherThunderstormsStatic from "@/assets/meteocons/fill-static/thunderstorms.svg";
 import { BrandMark } from "@/components/brand-mark";
 import { cn } from "@/lib/utils";
 
@@ -82,45 +97,44 @@ export function MarchDecor({ className }: { className?: string }) {
   );
 }
 
-/** 现象 → 素材与静态替代色；点缀色取中间调，浅色与暗色底上都可见 */
-const WEATHER_DECOR: Record<WeatherKind, { src: string; color: string }> = {
-  clear: { src: decorWeatherClear, color: "#F59E0B" },
-  partly: { src: decorWeatherPartly, color: "#FCD34D" },
-  cloudy: { src: decorWeatherCloudy, color: "#A5B4FC" },
-  overcast: { src: decorWeatherOvercast, color: "#818CF8" },
-  rain: { src: decorWeatherRain, color: "#38BDF8" },
-  "heavy-rain": { src: decorWeatherHeavyRain, color: "#0EA5E9" },
-  thunder: { src: decorWeatherThunder, color: "#FBBF24" },
-  snow: { src: decorWeatherSnow, color: "#7DD3FC" },
-  sleet: { src: decorWeatherSleet, color: "#C7D2FE" },
-  fog: { src: decorWeatherFog, color: "#CBD5E1" },
-  haze: { src: decorWeatherHaze, color: "#94A3B8" },
-  dust: { src: decorWeatherDust, color: "#FB923C" },
-  hot: { src: decorWeatherHot, color: "#F97316" },
-  cold: { src: decorWeatherCold, color: "#0284C7" },
-  unknown: { src: decorWeatherUnknown, color: "#6366F1" },
+/** 现象 → Meteocons fill 图标（MIT，映射固定见 DESIGN.md）；动画版与 reduced-motion 静态降级版 */
+const WEATHER_DECOR: Record<WeatherKind, { animated: string; still: string }> = {
+  clear: { animated: weatherClearDay, still: weatherClearDayStatic },
+  partly: { animated: weatherPartlyCloudyDay, still: weatherPartlyCloudyDayStatic },
+  cloudy: { animated: weatherCloudy, still: weatherCloudyStatic },
+  overcast: { animated: weatherOvercast, still: weatherOvercastStatic },
+  rain: { animated: weatherRain, still: weatherRainStatic },
+  "heavy-rain": { animated: weatherExtremeRain, still: weatherExtremeRainStatic },
+  thunder: { animated: weatherThunderstorms, still: weatherThunderstormsStatic },
+  snow: { animated: weatherSnow, still: weatherSnowStatic },
+  sleet: { animated: weatherSleet, still: weatherSleetStatic },
+  fog: { animated: weatherFog, still: weatherFogStatic },
+  haze: { animated: weatherHaze, still: weatherHazeStatic },
+  dust: { animated: weatherDust, still: weatherDustStatic },
+  hot: { animated: weatherSunHot, still: weatherSunHotStatic },
+  cold: { animated: weatherThermometerColder, still: weatherThermometerColderStatic },
+  unknown: { animated: weatherNotAvailable, still: weatherNotAvailableStatic },
 };
 
-/** 顶栏天气与天气详情的现象像素 GIF（原生 20×20，1:1 不缩放）；reduced-motion 下退回同色静态像素块。 */
-export function WeatherDecor({ kind, className }: { kind: WeatherKind; className?: string }) {
-  const { src, color } = WEATHER_DECOR[kind] ?? WEATHER_DECOR.unknown;
+/** 顶栏天气与天气详情的现象图标（24px 托板 + 20px 图标）；reduced-motion 下经 picture 切到静态 SVG。 */
+export function WeatherDecor({ kind }: { kind: WeatherKind }) {
+  const { animated, still } = WEATHER_DECOR[kind] ?? WEATHER_DECOR.unknown;
   return (
-    <>
-      <img
-        src={src}
-        width={20}
-        height={20}
-        alt=""
-        draggable={false}
-        aria-hidden="true"
-        className={cn("decor-gif block size-5 shrink-0 select-none", className)}
-      />
-      <span
-        aria-hidden="true"
-        className={cn("decor-static size-5 shrink-0 items-center justify-center", className)}
-      >
-        <span className="size-3 rounded-[3px]" style={{ backgroundColor: color }} />
-      </span>
-    </>
+    <span
+      aria-hidden="true"
+      className="inline-flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/10"
+    >
+      <picture>
+        <source srcSet={still} media="(prefers-reduced-motion: reduce)" />
+        <img
+          src={animated}
+          width={20}
+          height={20}
+          alt=""
+          draggable={false}
+          className="block size-5 select-none"
+        />
+      </picture>
+    </span>
   );
 }

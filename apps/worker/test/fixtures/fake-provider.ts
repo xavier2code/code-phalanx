@@ -5,10 +5,7 @@
  * 场景由环境变量 FAKE_SCENARIO 选择（happy | error | compact | stream），默认 happy。
  * 只在 worker 的集成测试里用，不进 runner 镜像。
  */
-import {
-  createAssistantMessageEventStream,
-  type AssistantMessage,
-} from "@earendil-works/pi-ai";
+import { type AssistantMessage, createAssistantMessageEventStream } from "@earendil-works/pi-ai";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 const PROVIDER = "fake";
@@ -74,14 +71,36 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
   ],
   memory: [
     {
-      calls: [{ name: "suggest_project_memory", args: { content: "项目统一使用北京时间展示业务日期。", reason: "团队已确认的长期数据口径。" } }],
+      calls: [
+        {
+          name: "suggest_project_memory",
+          args: { content: "项目统一使用北京时间展示业务日期。", reason: "团队已确认的长期数据口径。" },
+        },
+      ],
       stopReason: "toolUse",
     },
     { text: "已提交建议记忆，等待成员确认。", stopReason: "stop" },
   ],
   dependency: [
     {
-      calls: [{ name: "request_dependencies", args: { ecosystem: "npm", dependencies: [{ name: "lodash-es", version: "4.17.21" }], reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。" } }],
+      calls: [
+        {
+          name: "mcp__phalanx_dependencies__request_download",
+          args: {
+            ecosystem: "npm",
+            dependencies: [
+              {
+                name: "lodash-es",
+                version: "4.17.21",
+                dependencyUrl: "https://registry.npmjs.org/lodash-es",
+                downloadUrl: "https://registry.npmjs.org/lodash-es/-/lodash-es-4.17.21.tgz",
+              },
+            ],
+            repository: { name: "npm lodash-es", repositoryKind: "remote", trustMode: "source_only" },
+            reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。",
+          },
+        },
+      ],
       stopReason: "toolUse",
     },
     { text: "依赖申请已提交。", stopReason: "stop" },
@@ -221,7 +240,12 @@ export default function fakeProvider(pi: ExtensionAPI): void {
       }
 
       for (const call of step.calls ?? []) {
-        const block = { type: "toolCall" as const, id: `call_${turn}_${index}`, name: call.name, arguments: {} as Record<string, unknown> };
+        const block = {
+          type: "toolCall" as const,
+          id: `call_${turn}_${index}`,
+          name: call.name,
+          arguments: {} as Record<string, unknown>,
+        };
         content.push(block);
         stream.push({ type: "toolcall_start", contentIndex: index, partial: snap([...content], "pending") });
         stream.push({
@@ -242,10 +266,20 @@ export default function fakeProvider(pi: ExtensionAPI): void {
         stream.push({ type: "text_start", contentIndex: index, partial: snap([...content], "pending") });
         if (stepText) {
           content[index] = { ...block, text: stepText };
-          stream.push({ type: "text_delta", contentIndex: index, delta: stepText, partial: snap([...content], "pending") });
+          stream.push({
+            type: "text_delta",
+            contentIndex: index,
+            delta: stepText,
+            partial: snap([...content], "pending"),
+          });
         }
         content[index] = { ...block, text: stepText };
-        stream.push({ type: "text_end", contentIndex: index, content: stepText, partial: snap([...content], "pending") });
+        stream.push({
+          type: "text_end",
+          contentIndex: index,
+          content: stepText,
+          partial: snap([...content], "pending"),
+        });
       }
 
       stream.push({ type: "done", reason: step.stopReason, message: snap([...content], step.stopReason) });

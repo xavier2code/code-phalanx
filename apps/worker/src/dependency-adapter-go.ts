@@ -1,13 +1,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { goModulePathForUrl } from "@phalanx/shared";
+import { repositoryNetworkTargets, repositoryWorkingUrl, writeCaBundles } from "./dependency-adapter-utils";
+import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 import { env } from "./env";
 import { runDependencyContainer } from "./sandbox";
 import { chownRecursive } from "./workspace";
-import { repositoryNetworkTargets, writeCaBundles } from "./dependency-adapter-utils";
-import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 
 async function goOptions(context: DependencyAdapterContext) {
-  if (context.repositories.length === 0) throw new Error("项目未绑定 Go module proxy");
+  if (context.repositories.length === 0) throw new Error("没有命中系统白名单的 Go module proxy");
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
@@ -15,10 +16,11 @@ async function goOptions(context: DependencyAdapterContext) {
   for (const repository of context.repositories) {
     const credential = context.credentials.get(repository.id);
     if (!credential) continue;
-    const header = credential.authType === "bearer"
-      ? `Bearer ${credential.secret}`
-      : `Basic ${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`;
-    authBlocks.push(`${repository.base_url.replace(/\/$/, "")}/\n\nAuthorization: ${header}\n`);
+    const header =
+      credential.authType === "bearer"
+        ? `Bearer ${credential.secret}`
+        : `Basic ${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`;
+    authBlocks.push(`${repository.url.replace(/\/$/, "")}/\n\nAuthorization: ${header}\n`);
   }
   let goauth = "off";
   if (authBlocks.length > 0) {
@@ -30,14 +32,18 @@ async function goOptions(context: DependencyAdapterContext) {
   await chownRecursive(configDir);
   if (ca.dir) await chownRecursive(ca.dir);
   const privatePrefixes = context.repositories
-    .filter((repository) => repository.repository_kind !== "public")
-    .flatMap((repository) => repository.namespace_rules.length > 0 ? repository.namespace_rules : context.request.dependencies.map((dependency) => dependency.name));
+    .filter((repository) => repository.repository_kind === "internal_private")
+    .flatMap((repository) =>
+      repository.namespace_rules.length > 0
+        ? repository.namespace_rules
+        : context.request.dependencies.map((dependency) => dependency.name),
+    );
   return {
     configDir,
     secretDir: ca.dir,
     extraEnv: {
       ...ca.env,
-      GOPROXY: context.repositories.map((repository) => repository.base_url).join(","),
+      GOPROXY: context.repositories.map((repository) => repositoryWorkingUrl(repository, context.request)).join(","),
       GOSUMDB: "sum.golang.org",
       GONOPROXY: "none",
       GONOSUMDB: [...new Set(privatePrefixes)].join(","),
@@ -58,7 +64,7 @@ async function runGo(context: DependencyAdapterContext, command: string[], netwo
     cacheDir: context.cache,
     command,
     network,
-    networkTargets: repositoryNetworkTargets(context.repositories, ["sum.golang.org"]),
+    networkTargets: repositoryNetworkTargets(context.downloadRepositories, ["sum.golang.org"]),
     image: env.GO_RUNNER_IMAGE,
     configDir: options.configDir,
     secretDir: options.secretDir,
@@ -79,9 +85,17 @@ export const goAdapter: DependencyAdapter = {
     await runGo(context, ["go", "get", ...specs], "registry");
     const downloaded = await runGo(context, ["go", "mod", "download", "-json", "all"], "registry");
     const modules = parseDownloadJson(downloaded.stdout);
-    const artifacts = modules.filter((module) => module.Path && module.Version).map((module) => ({
-      path: module.Path, version: module.Version, sum: module.Sum, goModSum: module.GoModSum, origin: module.Origin,
-    }));
+    const workingUrl = repositoryWorkingUrl(context.repositories[0]!, context.request);
+    const artifacts = modules
+      .filter((module) => module.Path && module.Version)
+      .map((module) => ({
+        path: module.Path,
+        version: module.Version,
+        sum: module.Sum,
+        goModSum: module.GoModSum,
+        origin: module.Origin,
+        downloadUrl: `${workingUrl}/${goModulePathForUrl(String(module.Path))}/@v/${String(module.Version)}.zip`,
+      }));
     if (artifacts.some((artifact) => !artifact.sum)) throw new Error("Go module 缺少 go.sum 校验值");
     return {
       artifacts,

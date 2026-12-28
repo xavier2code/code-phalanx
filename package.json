@@ -10,7 +10,13 @@
     "dev:api": "pnpm --filter @phalanx/api dev",
     "dev:worker": "pnpm --filter @phalanx/worker dev",
     "typecheck": "pnpm -r typecheck",
+    "lint": "biome lint .",
+    "format": "biome format --write .",
+    "format:check": "biome format .",
     "db:migrate": "pnpm --filter @phalanx/db migrate",
     "build:runner": "docker build -t phalanx/pi-runner:local runner"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12"
   }
 }

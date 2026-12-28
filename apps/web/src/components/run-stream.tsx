@@ -1,22 +1,22 @@
 import {
-  compactionEndLabel as sharedCompactionEndLabel,
-  compactionStartLabel,
-  isTerminalRunStatus,
   type CompactionPayload,
+  compactionStartLabel,
   type DependencyRequest,
+  isTerminalRunStatus,
+  compactionEndLabel as sharedCompactionEndLabel,
 } from "@phalanx/shared";
 import { Brain, ChevronDown, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { MarchDecor } from "@/components/decor";
+import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { AnimatedDisclosure } from "@/components/ui/animated-disclosure";
-import { TextSwap } from "@/components/ui/text-swap";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StepProgress } from "@/components/ui/step-progress";
-import { Markdown } from "@/components/markdown";
-import { MarchDecor } from "@/components/decor";
-import { ToolCallCard, type ToolCallItem } from "@/components/workbench/tool-call-card";
+import { TextSwap } from "@/components/ui/text-swap";
 import { DependencyRequestCard } from "@/components/workbench/dependency-request-card";
+import { ToolCallCard, type ToolCallItem } from "@/components/workbench/tool-call-card";
 import { useActiveRuns } from "@/hooks/use-active-runs";
 import { apiFetch } from "@/lib/api";
 import { runFailureAdvice } from "@/lib/run-advice";
@@ -62,7 +62,13 @@ function ThinkingBlock({ text, active }: { text: string; active: boolean }) {
         <span>{active ? "思考中…" : `思考过程（${text.length} 字）`}</span>
         <ChevronDown className={cn("ml-auto size-3.5 transition-transform", open && "rotate-180")} />
       </button>
-      <AnimatedDisclosure open={open} id={contentId} className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground">{text}</AnimatedDisclosure>
+      <AnimatedDisclosure
+        open={open}
+        id={contentId}
+        className="border-t border-border/70 px-3 py-2 text-xs leading-relaxed break-words whitespace-pre-wrap text-muted-foreground"
+      >
+        {text}
+      </AnimatedDisclosure>
     </div>
   );
 }
@@ -74,6 +80,7 @@ interface Props {
   scrollRef: RefObject<HTMLDivElement | null>;
   dependencyRequests?: DependencyRequest[];
   canApproveDependencies?: boolean;
+  canWhitelistDependencies?: boolean;
   onDependencyChanged?: () => void;
   /** 成功 Run 的追问建议（来自 /runs/:id/details）：只填入创作区，不自动发起 */
   suggestions?: FollowUpSuggestion[];
@@ -88,7 +95,18 @@ export interface FollowUpSuggestion {
 }
 
 /** 同一 SSE 组件服务实时运行和历史回放；新事件形成详细时间线，旧事件降级为 Turn 0 摘要。 */
-export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], canApproveDependencies = false, onDependencyChanged, suggestions = [], onUseSuggestion, onContinueInNewConversation }: Props) {
+export function RunStream({
+  run,
+  onDone,
+  scrollRef,
+  dependencyRequests = [],
+  canApproveDependencies = false,
+  canWhitelistDependencies = false,
+  onDependencyChanged,
+  suggestions = [],
+  onUseSuggestion,
+  onContinueInNewConversation,
+}: Props) {
   const [status, setStatus] = useState(run.status);
   useEffect(() => setStatus(run.status), [run.status]);
   const [stage, setStage] = useState<{ label: string } | null>(null);
@@ -100,7 +118,9 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
   const [thinkingActive, setThinkingActive] = useState(false);
   const [reachedStep, setReachedStep] = useState(() => runStatusStep(run.status) ?? 0);
   const [error, setError] = useState<{ code?: string; message: string } | null>(() =>
-    isTerminalRunStatus(run.status) && run.errorMessage ? { code: run.errorCode ?? undefined, message: run.errorMessage } : null,
+    isTerminalRunStatus(run.status) && run.errorMessage
+      ? { code: run.errorCode ?? undefined, message: run.errorMessage }
+      : null,
   );
   const [conn, setConn] = useState<ConnectionState>("connecting");
   const [stick, setStick] = useState(true);
@@ -121,7 +141,7 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
     const source = new EventSource(`/api/runs/${run.id}/events`);
     const parse = (event: Event): Record<string, any> => JSON.parse((event as MessageEvent).data);
     const ensureEntry = (entry: Entry) => {
-      setEntries((current) => current.some((item) => item.key === entry.key) ? current : [...current, entry]);
+      setEntries((current) => (current.some((item) => item.key === entry.key) ? current : [...current, entry]));
     };
     const messageDelta = (data: Record<string, any>, kind: "text" | "thinking") => {
       const turnSeq = typeof data.turnSeq === "number" ? data.turnSeq : 0;
@@ -133,7 +153,13 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
         const previous = current[key] ?? { turnSeq, messageSeq, blocks: {} };
         const blockKey = `${kind}:${index}`;
         const old = previous.blocks[blockKey];
-        return { ...current, [key]: { ...previous, blocks: { ...previous.blocks, [blockKey]: { kind, index, text: (old?.text ?? "") + data.delta } } } };
+        return {
+          ...current,
+          [key]: {
+            ...previous,
+            blocks: { ...previous.blocks, [blockKey]: { kind, index, text: (old?.text ?? "") + data.delta } },
+          },
+        };
       });
     };
 
@@ -162,7 +188,12 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
       ensureEntry({ key, type: "message", turnSeq, order: Number(data.seq ?? 0) });
       setMessages((current) => ({
         ...current,
-        [key]: { turnSeq, messageSeq, blocks: contentBlocks(content), ...(typeof data.stopReason === "string" ? { stopReason: data.stopReason } : {}) },
+        [key]: {
+          turnSeq,
+          messageSeq,
+          blocks: contentBlocks(content),
+          ...(typeof data.stopReason === "string" ? { stopReason: data.stopReason } : {}),
+        },
       }));
       setThinkingActive(false);
     });
@@ -174,20 +205,23 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
       ensureEntry({ key: `tool:${id}`, type: "tool", turnSeq, order: Number(data.seq ?? 0) });
       setTools((current) => {
         const previous = current[id];
-        return { ...current, [id]: {
-          id,
-          tool: String(data.tool ?? previous?.tool ?? "tool"),
-          label: previous?.label ?? String(data.label ?? "执行操作"),
-          state: ["start", "update", "end"].includes(data.state) ? data.state : "start",
-          turnSeq,
-          detail: data.detail ?? previous?.detail,
-          input: data.input ?? previous?.input,
-          output: data.output ?? previous?.output,
-          isError: data.isError ?? previous?.isError,
-          durationMs: data.durationMs ?? previous?.durationMs,
-          inputTruncated: data.inputTruncated ?? previous?.inputTruncated,
-          outputTruncated: data.outputTruncated ?? previous?.outputTruncated,
-        } };
+        return {
+          ...current,
+          [id]: {
+            id,
+            tool: String(data.tool ?? previous?.tool ?? "tool"),
+            label: previous?.label ?? String(data.label ?? "执行操作"),
+            state: ["start", "update", "end"].includes(data.state) ? data.state : "start",
+            turnSeq,
+            detail: data.detail ?? previous?.detail,
+            input: data.input ?? previous?.input,
+            output: data.output ?? previous?.output,
+            isError: data.isError ?? previous?.isError,
+            durationMs: data.durationMs ?? previous?.durationMs,
+            inputTruncated: data.inputTruncated ?? previous?.inputTruncated,
+            outputTruncated: data.outputTruncated ?? previous?.outputTruncated,
+          },
+        };
       });
     });
     source.addEventListener("compaction", (event) => {
@@ -206,18 +240,28 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
       const data = (event as MessageEvent).data;
       if (typeof data === "string" && data) {
         const parsed = JSON.parse(data);
-        setError((current) => ({ code: parsed.code ?? current?.code, message: current?.message || parsed.message || "生成失败" }));
+        setError((current) => ({
+          code: parsed.code ?? current?.code,
+          message: current?.message || parsed.message || "生成失败",
+        }));
       }
     });
     source.addEventListener("dependency", () => dependencyChangedRef.current?.());
     source.addEventListener("done", (event) => {
       const data = parse(event);
       setThinkingActive(false);
-      setTools((current) => Object.fromEntries(Object.entries(current).map(([id, tool]) => [id, {
-        ...tool,
-        state: "end" as const,
-        ...(data.status !== "succeeded" && tool.state !== "end" ? { isError: true } : {}),
-      }])));
+      setTools((current) =>
+        Object.fromEntries(
+          Object.entries(current).map(([id, tool]) => [
+            id,
+            {
+              ...tool,
+              state: "end" as const,
+              ...(data.status !== "succeeded" && tool.state !== "end" ? { isError: true } : {}),
+            },
+          ]),
+        ),
+      );
       setStatus(data.status);
       source.close();
       finish(data.status);
@@ -241,14 +285,22 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
         if (stopped) return;
         setStatus(latest.status);
         if (isTerminalRunStatus(latest.status)) {
-          if (!finishedRef.current) { finishedRef.current = true; onDoneRef.current(latest.status); }
+          if (!finishedRef.current) {
+            finishedRef.current = true;
+            onDoneRef.current(latest.status);
+          }
           return;
         }
-      } catch { /* 下一轮继续 */ }
+      } catch {
+        /* 下一轮继续 */
+      }
       if (!stopped) timer = window.setTimeout(poll, 2000);
     };
     void poll();
-    return () => { stopped = true; if (timer !== undefined) window.clearTimeout(timer); };
+    return () => {
+      stopped = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+    };
   }, [conn, run.id]);
 
   const [now, setNow] = useState(() => Date.now());
@@ -298,16 +350,19 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
     .at(-1);
   const finalMessageKey = finalMessage?.[0];
   const finalResponse = finalMessage
-    ? Object.values(finalMessage[1].blocks).filter((block) => block.kind === "text").sort((a, b) => a.index - b.index).map((block) => block.text).join("\n\n")
+    ? Object.values(finalMessage[1].blocks)
+        .filter((block) => block.kind === "text")
+        .sort((a, b) => a.index - b.index)
+        .map((block) => block.text)
+        .join("\n\n")
     : "";
   const meta = runStatusMeta(status);
   const progress = runProgress(status, reachedStep);
 
   // main：排队位置与全局活跃运行使用同一数据源。
   const activeRuns = useActiveRuns();
-  const queueInfo = active && status === "queued"
-    ? (activeRuns.data?.runs ?? []).find((item) => item.id === run.id)
-    : undefined;
+  const queueInfo =
+    active && status === "queued" ? (activeRuns.data?.runs ?? []).find((item) => item.id === run.id) : undefined;
   const queueText = (() => {
     if (status !== "queued" || !activeRuns.data) return null;
     const concurrency = activeRuns.data.concurrency;
@@ -315,9 +370,10 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
       return `等待调度${concurrency != null ? `（当前并发 ${concurrency}）` : ""}，通常几秒内开始`;
     }
     const ahead = queueInfo.queuePosition - 1;
-    const eta = queueInfo.estimatedWaitSec != null && queueInfo.estimatedWaitSec > 0
-      ? `，预计约 ${Math.max(1, Math.round(queueInfo.estimatedWaitSec / 60))} 分钟`
-      : "";
+    const eta =
+      queueInfo.estimatedWaitSec != null && queueInfo.estimatedWaitSec > 0
+        ? `，预计约 ${Math.max(1, Math.round(queueInfo.estimatedWaitSec / 60))} 分钟`
+        : "";
     const parallel = concurrency != null && concurrency > 1 ? `（同时执行 ${concurrency} 个）` : "";
     return ahead === 0
       ? `下一个执行${parallel}，马上开始`
@@ -330,17 +386,41 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant={meta.variant}>{meta.label}</Badge>
           {active && <MarchDecor className="opacity-90" />}
-          {active && stage && <TextSwap stateKey={stage.label} className="text-xs text-muted-foreground">{stage.label}</TextSwap>}
-          <span className="ml-auto text-xs text-muted-foreground tabular-nums">{active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}</span>
+          {active && stage && (
+            <TextSwap stateKey={stage.label} className="text-xs text-muted-foreground">
+              {stage.label}
+            </TextSwap>
+          )}
+          <span className="ml-auto text-xs text-muted-foreground tabular-nums">
+            {active ? "已用时" : "用时"} {formatElapsed(elapsed ?? 0)}
+          </span>
         </div>
-        {active && (conn === "reconnecting" || conn === "polling") && <Alert><AlertDescription>{conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}</AlertDescription></Alert>}
-        {queueText && <Alert><AlertDescription>{queueText}</AlertDescription></Alert>}
-        {active && compaction !== null && <Alert><AlertDescription>{compactionStartLabel(compaction as CompactionPayload["reason"])}</AlertDescription></Alert>}
+        {active && (conn === "reconnecting" || conn === "polling") && (
+          <Alert>
+            <AlertDescription>
+              {conn === "reconnecting" ? "实时连接断开，正在重连…" : "实时连接不可用，已切换为轮询更新"}
+            </AlertDescription>
+          </Alert>
+        )}
+        {queueText && (
+          <Alert>
+            <AlertDescription>{queueText}</AlertDescription>
+          </Alert>
+        )}
+        {active && compaction !== null && (
+          <Alert>
+            <AlertDescription>{compactionStartLabel(compaction as CompactionPayload["reason"])}</AlertDescription>
+          </Alert>
+        )}
         <StepProgress steps={RUN_STEPS} current={progress.current} state={progress.state} />
         {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
 
         <div className="space-y-3" aria-live="polite">
-          {visibleEntries.length === 0 && dependencyRequests.length === 0 && <p className="py-6 text-center text-xs text-muted-foreground">{active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}</p>}
+          {visibleEntries.length === 0 && dependencyRequests.length === 0 && (
+            <p className="py-6 text-center text-xs text-muted-foreground">
+              {active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}
+            </p>
+          )}
           {visibleEntries.map((entry, index) => {
             const previous = visibleEntries[index - 1];
             const showTurn = entry.turnSeq > 0 && entry.turnSeq !== previous?.turnSeq;
@@ -357,15 +437,32 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
                 const isFinal = entry.key === finalMessageKey;
                 content = (
                   <div className="space-y-2">
-                    {thinking.map((block) => <ThinkingBlock key={`${block.kind}:${block.index}`} text={block.text} active={active && thinkingActive && index === visibleEntries.length - 1} />)}
-                    {!isFinal && text.map((block) => <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/60 p-3 text-xs"><Markdown>{block.text}</Markdown></div>)}
+                    {thinking.map((block) => (
+                      <ThinkingBlock
+                        key={`${block.kind}:${block.index}`}
+                        text={block.text}
+                        active={active && thinkingActive && index === visibleEntries.length - 1}
+                      />
+                    ))}
+                    {!isFinal &&
+                      text.map((block) => (
+                        <div key={`${block.kind}:${block.index}`} className="rounded-lg bg-muted/60 p-3 text-xs">
+                          <Markdown>{block.text}</Markdown>
+                        </div>
+                      ))}
                   </div>
                 );
               }
             }
             return (
               <Fragment key={entry.key}>
-                {showTurn && <div className="flex items-center gap-2 pt-2 text-xs font-medium text-muted-foreground"><span className="h-px flex-1 bg-border/70" />Turn {entry.turnSeq}<span className="h-px flex-1 bg-border/70" /></div>}
+                {showTurn && (
+                  <div className="flex items-center gap-2 pt-2 text-xs font-medium text-muted-foreground">
+                    <span className="h-px flex-1 bg-border/70" />
+                    Turn {entry.turnSeq}
+                    <span className="h-px flex-1 bg-border/70" />
+                  </div>
+                )}
                 {content}
               </Fragment>
             );
@@ -375,13 +472,19 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
               key={request.id}
               request={request}
               canApprove={canApproveDependencies}
+              canWhitelist={canWhitelistDependencies}
               onChanged={() => dependencyChangedRef.current?.()}
             />
           ))}
           {finalResponse && (
             <section className="rounded-lg bg-success/10 p-3" aria-label="最终回复">
-              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground"><CircleCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />最终回复</p>
-              <div className="text-xs"><Markdown>{finalResponse}</Markdown></div>
+              <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-foreground">
+                <CircleCheck className="size-3.5 shrink-0 text-success" aria-hidden="true" />
+                最终回复
+              </p>
+              <div className="text-xs">
+                <Markdown>{finalResponse}</Markdown>
+              </div>
             </section>
           )}
           {/* 追问建议：只在 Run 成功后显示；点击只填入创作区，由用户决定是否发送（不自动发起） */}
@@ -391,9 +494,26 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
               <ul className="space-y-1.5">
                 {suggestions.map((suggestion) => (
                   <li key={suggestion.idx} className="flex flex-wrap items-center gap-1.5">
-                    <Button type="button" variant="outline" size="xs" className="h-auto max-w-full whitespace-normal py-1 text-left font-normal" disabled={!onUseSuggestion} onClick={() => onUseSuggestion?.(suggestion.text)}>{suggestion.text}</Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      className="h-auto max-w-full whitespace-normal py-1 text-left font-normal"
+                      disabled={!onUseSuggestion}
+                      onClick={() => onUseSuggestion?.(suggestion.text)}
+                    >
+                      {suggestion.text}
+                    </Button>
                     {onContinueInNewConversation && (
-                      <Button type="button" variant="ghost" size="xs" className="text-muted-foreground" onClick={() => onContinueInNewConversation(suggestion.text)}>在新会话中继续</Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="text-muted-foreground"
+                        onClick={() => onContinueInNewConversation(suggestion.text)}
+                      >
+                        在新会话中继续
+                      </Button>
                     )}
                   </li>
                 ))}
@@ -402,11 +522,27 @@ export function RunStream({ run, onDone, scrollRef, dependencyRequests = [], can
           )}
         </div>
 
-        {error && <div className="space-y-1"><p className="flex items-start gap-1.5 text-sm break-words text-destructive"><TriangleAlert className="mt-0.5 size-4 shrink-0" />{error.message}</p><p className="pl-[22px] text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p></div>}
+        {error && (
+          <div className="space-y-1">
+            <p className="flex items-start gap-1.5 text-sm break-words text-destructive">
+              <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+              {error.message}
+            </p>
+            <p className="pl-[22px] text-xs text-muted-foreground">{runFailureAdvice(error.code)}</p>
+          </div>
+        )}
       </div>
       {!stick && (
         <div className="pointer-events-none sticky bottom-2 z-10 flex justify-end">
-          <Button type="button" variant="secondary" size="xs" className="pointer-events-auto shadow-(--shadow-soft-sm)" onClick={scrollToBottom}>回到底部</Button>
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            className="pointer-events-auto shadow-(--shadow-soft-sm)"
+            onClick={scrollToBottom}
+          >
+            回到底部
+          </Button>
         </div>
       )}
     </div>

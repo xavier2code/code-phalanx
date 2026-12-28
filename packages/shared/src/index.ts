@@ -3,6 +3,7 @@
 export * from "./compaction";
 export * from "./dependency";
 export * from "./egress";
+export * from "./errors";
 export * from "./presets";
 export * from "./prompt-wizard";
 export * from "./prompt-optimizer";

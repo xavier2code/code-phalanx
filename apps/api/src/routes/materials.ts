@@ -29,6 +29,7 @@ function isTooLarge(err: unknown): boolean {
 // 去掉客户端可能带上的路径，只保留文件名本身
 function cleanFilename(raw: string): string {
   const base = raw.split(/[\\/]/).pop() ?? "";
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: 材料文件名必须清理控制字符，规则有意如此
   return base.replace(/[\u0000-\u001f\u007f]/g, "").trim();
 }
 
@@ -82,7 +83,7 @@ export async function materialRoutes(app: FastifyInstance) {
       );
     }
 
-    let file;
+    let file: Awaited<ReturnType<typeof req.file>>;
     try {
       file = await req.file();
     } catch (err) {

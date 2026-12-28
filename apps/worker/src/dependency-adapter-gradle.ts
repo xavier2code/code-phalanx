@@ -1,32 +1,46 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { repositoryNetworkTargets, repositoryWorkingUrl, writeCaBundles } from "./dependency-adapter-utils";
+import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 import { env } from "./env";
 import { runDependencyContainer } from "./sandbox";
 import { chownRecursive } from "./workspace";
-import { repositoryNetworkTargets, writeCaBundles } from "./dependency-adapter-utils";
-import type { DependencyAdapter, DependencyAdapterContext } from "./dependency-repositories";
 
 const groovy = (value: string) => value.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
 const shell = (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`;
 
-export function upsertGradleDependencies(manifest: string, kotlin: boolean, dependencies: Array<{ name: string; version: string }>): string {
-  const declarations = dependencies.map((dependency) => kotlin ? `    implementation("${dependency.name}:${dependency.version}")` : `    implementation '${dependency.name}:${dependency.version}'`).join("\n");
+export function upsertGradleDependencies(
+  manifest: string,
+  kotlin: boolean,
+  dependencies: Array<{ name: string; version: string }>,
+): string {
+  const declarations = dependencies
+    .map((dependency) =>
+      kotlin
+        ? `    implementation("${dependency.name}:${dependency.version}")`
+        : `    implementation '${dependency.name}:${dependency.version}'`,
+    )
+    .join("\n");
   return `${manifest.trimEnd()}\n\ndependencies {\n${declarations}\n}\n`;
 }
 
 async function gradleOptions(context: DependencyAdapterContext) {
-  if (context.repositories.length !== 1) throw new Error("Gradle ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
+  if (context.repositories.length !== 1)
+    throw new Error("Gradle ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
   const repository = context.repositories[0]!;
+  const workingUrl = repositoryWorkingUrl(repository, context.request);
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
   const credential = context.credentials.get(repository.id);
-  const credentials = credential ? `credentials { username = '${groovy(credential.username ?? "")}'; password = '${groovy(credential.secret)}' }` : "";
+  const credentials = credential
+    ? `credentials { username = '${groovy(credential.username ?? "")}'; password = '${groovy(credential.secret)}' }`
+    : "";
   const script = `beforeSettings { settings ->
-  settings.pluginManagement.repositories { clear(); maven { url = uri('${groovy(repository.base_url)}'); ${credentials} } }
-  settings.dependencyResolutionManagement.repositories { clear(); maven { url = uri('${groovy(repository.base_url)}'); ${credentials} } }
+  settings.pluginManagement.repositories { clear(); maven { url = uri('${groovy(workingUrl)}'); ${credentials} } }
+  settings.dependencyResolutionManagement.repositories { clear(); maven { url = uri('${groovy(workingUrl)}'); ${credentials} } }
 }
-allprojects { repositories { clear(); maven { url = uri('${groovy(repository.base_url)}'); ${credentials} } } }
+allprojects { repositories { clear(); maven { url = uri('${groovy(workingUrl)}'); ${credentials} } } }
 `;
   await writeFile(path.join(configDir, "init.gradle"), script, { mode: 0o644 });
   const ca = await writeCaBundles(root, context.credentials);
@@ -40,7 +54,11 @@ async function runGradle(context: DependencyAdapterContext, args: string[], netw
   let command = ["gradle", "--no-daemon", "--init-script", "/phalanx-config/init.gradle", ...args];
   if (options.hasCa) {
     const invocation = command.map(shell).join(" ");
-    command = ["sh", "-lc", `keytool -importcert -noprompt -alias phalanx -file /phalanx-secrets/ca.pem -keystore /tmp/phalanx-truststore.p12 -storepass changeit >/dev/null 2>&1 && ${invocation} -Djavax.net.ssl.trustStore=/tmp/phalanx-truststore.p12`];
+    command = [
+      "sh",
+      "-lc",
+      `keytool -importcert -noprompt -alias phalanx -file /phalanx-secrets/ca.pem -keystore /tmp/phalanx-truststore.p12 -storepass changeit >/dev/null 2>&1 && ${invocation} -Djavax.net.ssl.trustStore=/tmp/phalanx-truststore.p12`,
+    ];
   }
   return runDependencyContainer({
     containerName: `phalanx-dependency-${context.request.id}-gradle-${network}`,
@@ -48,7 +66,7 @@ async function runGradle(context: DependencyAdapterContext, args: string[], netw
     cacheDir: context.cache,
     command,
     network,
-    networkTargets: repositoryNetworkTargets(context.repositories),
+    networkTargets: repositoryNetworkTargets(context.downloadRepositories),
     image: env.GRADLE_RUNNER_IMAGE,
     configDir: options.configDir,
     secretDir: options.secretDir,
@@ -70,15 +88,38 @@ export const gradleAdapter: DependencyAdapter = {
   ecosystem: "gradle",
   async resolve(context) {
     const manifestPath = await gradleManifestPath(context.staging);
-    const manifest = upsertGradleDependencies(await readFile(manifestPath, "utf8"), manifestPath.endsWith(".kts"), context.request.dependencies);
+    const manifest = upsertGradleDependencies(
+      await readFile(manifestPath, "utf8"),
+      manifestPath.endsWith(".kts"),
+      context.request.dependencies,
+    );
     await writeFile(manifestPath, manifest);
-    const result = await runGradle(context, ["dependencies", "--write-locks", "--write-verification-metadata", "sha256"], "registry");
+    const result = await runGradle(
+      context,
+      ["dependencies", "--write-locks", "--write-verification-metadata", "sha256"],
+      "registry",
+    );
     const lockText = result.stdout;
-    const artifacts = [...lockText.matchAll(/[+|\\]---\s+([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)/g)].map((match) => ({ coordinate: match[1] }));
+    const artifacts = [...lockText.matchAll(/[+|\\]---\s+([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)/g)].map(
+      (match) => {
+        const coordinate = match[1]!;
+        const [group, artifact, version] = coordinate.split(":");
+        return {
+          coordinate,
+          downloadUrl: `${repositoryWorkingUrl(context.repositories[0]!, context.request)}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${artifact}-${version}.jar`,
+        };
+      },
+    );
     const riskFlags = [];
     if (/\bbuildscript\b|\bplugins\s*\{/.test(manifest)) riskFlags.push("build_plugins");
     if (/annotationProcessor/.test(manifest)) riskFlags.push("annotation_processors");
-    return { artifacts, riskFlags, lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length }, manifestText: manifest, lockText };
+    return {
+      artifacts,
+      riskFlags,
+      lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length },
+      manifestText: manifest,
+      lockText,
+    };
   },
   async install(context) {
     const result = await runGradle(context, ["build", "-x", "test"], "none");

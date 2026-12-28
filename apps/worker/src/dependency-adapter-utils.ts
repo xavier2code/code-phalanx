@@ -1,15 +1,20 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { dependencyUrlMatches, packageManagerWorkingUrl } from "@phalanx/shared";
 import { decryptSecret } from "@phalanx/shared/crypto";
-import { env } from "./env";
 import { pool } from "./db";
 import type { DependencyNetworkTarget } from "./dependency-egress";
 import type { DependencyRepositoryRow, RepositoryCredential } from "./dependency-repositories";
+import type { DependencyRequestRow } from "./dependency-requests";
+import { env } from "./env";
 
-export function repositoryNetworkTargets(repositories: DependencyRepositoryRow[], extraHosts: string[] = []): DependencyNetworkTarget[] {
+export function repositoryNetworkTargets(
+  repositories: DependencyRepositoryRow[],
+  extraHosts: string[] = [],
+): DependencyNetworkTarget[] {
   const targets = new Map<string, DependencyNetworkTarget>();
   for (const repository of repositories) {
-    const url = new URL(repository.base_url);
+    const url = new URL(repository.url);
     targets.set(url.hostname, {
       host: url.hostname,
       port: url.port ? Number(url.port) : 443,
@@ -17,20 +22,47 @@ export function repositoryNetworkTargets(repositories: DependencyRepositoryRow[]
     });
     for (const host of repository.artifact_hosts) {
       const parsed = host.includes("://") ? new URL(host) : new URL(`https://${host}`);
-      if (!targets.has(parsed.hostname)) targets.set(parsed.hostname, { host: parsed.hostname, port: parsed.port ? Number(parsed.port) : 443, privateCidrs: repository.network_cidrs });
+      if (!targets.has(parsed.hostname))
+        targets.set(parsed.hostname, {
+          host: parsed.hostname,
+          port: parsed.port ? Number(parsed.port) : 443,
+          privateCidrs: repository.network_cidrs,
+        });
     }
     for (const host of extraHosts) {
       const parsed = host.includes("://") ? new URL(host) : new URL(`https://${host}`);
-      if (!targets.has(parsed.hostname)) targets.set(parsed.hostname, { host: parsed.hostname, port: parsed.port ? Number(parsed.port) : 443, privateCidrs: [] });
+      if (!targets.has(parsed.hostname))
+        targets.set(parsed.hostname, {
+          host: parsed.hostname,
+          port: parsed.port ? Number(parsed.port) : 443,
+          privateCidrs: [],
+        });
     }
   }
   return [...targets.values()];
 }
 
-export async function loadRepositoryCredentials(repositories: DependencyRepositoryRow[]): Promise<Map<string, RepositoryCredential>> {
+export function repositoryWorkingUrl(repository: DependencyRepositoryRow, request: DependencyRequestRow): string {
+  const dependency = request.dependencies.find(
+    (candidate) =>
+      dependencyUrlMatches(candidate.dependencyUrl, repository.url) &&
+      dependencyUrlMatches(candidate.downloadUrl, repository.url),
+  );
+  if (!dependency) throw new Error(`白名单 ${repository.url} 没有对应的直接依赖`);
+  return packageManagerWorkingUrl(dependency, repository.ecosystem);
+}
+
+export async function loadRepositoryCredentials(
+  repositories: DependencyRepositoryRow[],
+): Promise<Map<string, RepositoryCredential>> {
   const result = new Map<string, RepositoryCredential>();
   for (const repository of repositories) {
-    const { rows } = await pool.query<{ auth_type: "basic" | "bearer"; username: string | null; secret_enc: Buffer; ca_bundle_enc: Buffer | null }>(
+    const { rows } = await pool.query<{
+      auth_type: "basic" | "bearer";
+      username: string | null;
+      secret_enc: Buffer;
+      ca_bundle_enc: Buffer | null;
+    }>(
       "SELECT auth_type, username, secret_enc, ca_bundle_enc FROM dependency_repository_credentials WHERE repository_id = $1",
       [repository.id],
     );
@@ -47,7 +79,10 @@ export async function loadRepositoryCredentials(repositories: DependencyReposito
   return result;
 }
 
-export async function writeCaBundles(root: string, credentials: Map<string, RepositoryCredential>): Promise<{ dir?: string; env: Record<string, string> }> {
+export async function writeCaBundles(
+  root: string,
+  credentials: Map<string, RepositoryCredential>,
+): Promise<{ dir?: string; env: Record<string, string> }> {
   const ca = [...credentials.values()].find((credential) => credential.caBundle)?.caBundle;
   if (!ca) return { env: {} };
   const dir = path.join(root, "secrets");
@@ -61,11 +96,12 @@ export function artifactUrlAllowed(value: string, repositories: DependencyReposi
     const url = new URL(value);
     if (url.protocol !== "https:" || url.username || url.password) return false;
     return repositories.some((repository) => {
-      const base = new URL(repository.base_url);
-      if (url.hostname === base.hostname && url.port === base.port && url.pathname.startsWith(base.pathname.replace(/\/$/, ""))) return true;
+      const base = new URL(repository.url);
+      if (url.hostname === base.hostname && url.port === base.port && dependencyUrlMatches(value, repository.url))
+        return true;
       return repository.artifact_hosts.some((entry) => {
         const host = entry.includes("://") ? new URL(entry) : new URL(`https://${entry}`);
-        return url.hostname === host.hostname && url.port === host.port && url.pathname.startsWith(host.pathname.replace(/\/$/, ""));
+        return url.hostname === host.hostname && url.port === host.port && dependencyUrlMatches(value, host.href);
       });
     });
   } catch {

@@ -1,41 +1,58 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  artifactUrlAllowed,
+  repositoryNetworkTargets,
+  repositoryWorkingUrl,
+  writeCaBundles,
+} from "./dependency-adapter-utils";
+import type { DependencyAdapter, DependencyAdapterContext, DependencyResolution } from "./dependency-repositories";
 import { runDependencyContainer } from "./sandbox";
 import { assertSiteGateAt } from "./site-gate";
 import { chownRecursive } from "./workspace";
-import { artifactUrlAllowed, repositoryNetworkTargets, writeCaBundles } from "./dependency-adapter-utils";
-import type { DependencyAdapter, DependencyAdapterContext, DependencyResolution } from "./dependency-repositories";
 
 async function npmContext(context: DependencyAdapterContext) {
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
   const defaultRepository = context.repositories[0];
-  if (!defaultRepository) throw new Error("项目未绑定 npm 仓库");
+  if (!defaultRepository) throw new Error("没有命中系统白名单的 npm 规则");
+  const defaultWorkingUrl = repositoryWorkingUrl(defaultRepository, context.request);
   const lines = [
-    `registry=${defaultRepository.base_url.replace(/\/$/, "")}/`,
-    "ignore-scripts=true", "audit=false", "fund=false", "update-notifier=false",
+    `registry=${defaultWorkingUrl.replace(/\/$/, "")}/`,
+    "ignore-scripts=true",
+    "audit=false",
+    "fund=false",
+    "update-notifier=false",
   ];
   for (const repository of context.repositories) {
     for (const rule of repository.namespace_rules) {
-      if (rule.startsWith("@")) lines.push(`${rule.replace(/\/$/, "")}:registry=${repository.base_url.replace(/\/$/, "")}/`);
+      if (rule.startsWith("@"))
+        lines.push(
+          `${rule.replace(/\/$/, "")}:registry=${repositoryWorkingUrl(repository, context.request).replace(/\/$/, "")}/`,
+        );
     }
     const credential = context.credentials.get(repository.id);
     if (!credential) continue;
-    const url = new URL(repository.base_url);
+    const url = new URL(repository.url);
     const prefix = `//${url.host}${url.pathname.replace(/\/$/, "")}/`;
-    if (credential.authType === "bearer") lines.push(`${prefix}:_token=${credential.secret}`, `${prefix}:always-auth=true`);
-    else lines.push(`${prefix}:_auth=${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`, `${prefix}:always-auth=true`);
+    if (credential.authType === "bearer")
+      lines.push(`${prefix}:_token=${credential.secret}`, `${prefix}:always-auth=true`);
+    else
+      lines.push(
+        `${prefix}:_auth=${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`,
+        `${prefix}:always-auth=true`,
+      );
   }
-  await writeFile(path.join(configDir, "npmrc"), lines.join("\n") + "\n", { mode: 0o644 });
+  await writeFile(path.join(configDir, "npmrc"), `${lines.join("\n")}\n`, { mode: 0o644 });
   const ca = await writeCaBundles(root, context.credentials);
   await chownRecursive(configDir);
   if (ca.dir) await chownRecursive(ca.dir);
   return {
     configDir,
     secretDir: ca.dir,
-    extraEnv: { ...ca.env, NPM_CONFIG_REGISTRY: defaultRepository.base_url },
-    networkTargets: repositoryNetworkTargets(context.repositories),
+    extraEnv: { ...ca.env, NPM_CONFIG_REGISTRY: defaultWorkingUrl },
+    networkTargets: repositoryNetworkTargets(context.downloadRepositories),
   };
 }
 
@@ -63,12 +80,18 @@ function readLock(lock: any, repositories: DependencyAdapterContext["repositorie
       continue;
     }
     if (entry.inBundle || entry.bundled) continue;
-    if (typeof entry.resolved !== "string" || !artifactUrlAllowed(entry.resolved, repositories)) {
-      throw new Error(`${packagePath} 的下载地址不在项目绑定仓库中`);
-    }
-    if (typeof entry.integrity !== "string" || !entry.integrity.startsWith("sha")) throw new Error(`${packagePath} 缺少有效 integrity`);
+    const inScope = typeof entry.resolved === "string" && artifactUrlAllowed(entry.resolved, repositories);
+    if (typeof entry.resolved !== "string") throw new Error(`${packagePath} 缺少完整下载地址`);
+    if (typeof entry.integrity !== "string" || !entry.integrity.startsWith("sha"))
+      throw new Error(`${packagePath} 缺少有效 integrity`);
     if (entry.hasInstallScript) riskFlags.add("install_scripts");
-    artifacts.push({ path: packagePath, version: entry.version, resolved: entry.resolved, integrity: entry.integrity });
+    artifacts.push({
+      path: packagePath,
+      version: entry.version,
+      resolved: entry.resolved,
+      integrity: entry.integrity,
+      ...(inScope ? {} : { outOfScope: true }),
+    });
   }
   return {
     artifacts,
@@ -81,10 +104,14 @@ export const npmAdapter: DependencyAdapter = {
   ecosystem: "npm",
   async resolve(context) {
     const specs = context.request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`);
-    await runNpm(context, ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact", ...specs], "registry");
+    await runNpm(
+      context,
+      ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact", ...specs],
+      "registry",
+    );
     const lockText = await readFile(path.join(context.staging, "package-lock.json"), "utf8");
     const manifestText = await readFile(path.join(context.staging, "package.json"), "utf8");
-    const result = readLock(JSON.parse(lockText), context.repositories);
+    const result = readLock(JSON.parse(lockText), context.downloadRepositories);
     result.lockDiff = { ...result.lockDiff, directCount: specs.length };
     return { ...result, manifestText, lockText };
   },

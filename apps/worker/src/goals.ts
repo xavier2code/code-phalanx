@@ -3,8 +3,6 @@
  */
 import { pool } from "./db";
 import { decideGoalNextAction, type GoalState, type GoalReport } from "../../../runner/resources/extensions/goal-rules";
-import { budgetExceededDetail } from "./run-limits";
-import { env } from "./env";
 
 export interface GoalRow {
   id: string;
@@ -56,7 +54,7 @@ export async function readLatestGoalReport(runId: string): Promise<GoalReport | 
 /** Run 成功结束后调用：决定目标下一步，必要时创建下一个 Run。 */
 export async function advanceGoalIfNeeded(runId: string): Promise<void> {
   const goal = await loadGoalForRun(runId);
-  if (!goal || goal.status !== "active") return;
+  if (goal?.status !== "active") return;
 
   const report = await readLatestGoalReport(runId);
   const totalRuns = await countGoalRuns(goal.id);

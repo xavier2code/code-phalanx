@@ -2,7 +2,7 @@ import { and, desc, eq, inArray } from "drizzle-orm";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { ACTIVE_RUN_STATUSES, LIMITS } from "@phalanx/shared";
-import { projectConversations, providerCredentials, runs, sessionOperations } from "@phalanx/db/schema";
+import { providerCredentials, runs, sessionOperations } from "@phalanx/db/schema";
 import { requireUser, type SessionUser } from "../auth";
 import { db } from "../db";
 import {

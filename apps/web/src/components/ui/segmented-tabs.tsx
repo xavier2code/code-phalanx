@@ -33,11 +33,10 @@ export function SegmentedTabs<T extends string>({
 
   return (
     <ReducedMotionConfig>
-      <div
-        role="group"
+      <fieldset
         aria-label={ariaLabel}
         className={cn(
-          "relative inline-flex flex-wrap items-center gap-1 rounded-lg bg-muted p-1 shadow-(--shadow-inset)",
+          "relative inline-flex min-w-0 flex-wrap items-center gap-1 rounded-lg border-0 bg-muted p-1 shadow-(--shadow-inset)",
           className,
         )}
       >
@@ -76,7 +75,7 @@ export function SegmentedTabs<T extends string>({
             </button>
           );
         })}
-      </div>
+      </fieldset>
     </ReducedMotionConfig>
   );
 }

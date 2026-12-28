@@ -1,36 +1,36 @@
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { rm } from "node:fs/promises";
-import { env } from "./env";
 import { pool } from "./db";
-import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
+import { dependencyResultPrompt, discardDependencyRequest, installDependencyRequest } from "./dependency-install";
+import { actionableDependencyRequest, DependencyRequestTracker, loadDependencyRequest } from "./dependency-requests";
+import { env } from "./env";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
-import { agentDir } from "./paths";
-import { publishCurrentPreview, isRetryablePublishError } from "./publish";
-import { DependencyRequestTracker, actionableDependencyRequest, loadDependencyRequest } from "./dependency-requests";
-import { installDependencyRequest, dependencyResultPrompt, discardDependencyRequest } from "./dependency-install";
-import { RunSessionTracker, sessionIdForRunStart } from "./run-session";
-import { PiRpc } from "./rpc";
-import { captureSessionStats } from "./session";
-import type { WorkerRuntimeSettings } from "./platform-settings";
-import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
-import { rmContainerForce, startPiContainer } from "./sandbox";
-import { loadPlatformSkills, loadProjectSkills } from "./skills";
-import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
+import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
 import { FollowUpToolTracker } from "./follow-ups";
-import { SkillSuggestionToolTracker } from "./skill-evolution";
 import { advanceGoalIfNeeded } from "./goals";
+import { loadPersonalMemoryState, loadProjectMemoryState, ProjectMemoryToolTracker } from "./memory";
 import { combinedMemoryPrompt } from "./memory-prompt";
+import { agentDir } from "./paths";
+import type { WorkerRuntimeSettings } from "./platform-settings";
+import { isRetryablePublishError, publishCurrentPreview } from "./publish";
+import { PiRpc } from "./rpc";
+import { budgetExceededDetail, configuredTimeoutMs } from "./run-limits";
+import { RunSessionTracker, sessionIdForRunStart } from "./run-session";
+import { rmContainerForce, startPiContainer } from "./sandbox";
+import { captureSessionStats } from "./session";
+import { SkillSuggestionToolTracker } from "./skill-evolution";
+import { loadPlatformSkills, loadProjectSkills } from "./skills";
 import {
+  type CredentialRow,
   fingerprintRunOutputs,
   fixOwnership,
+  type MaterialForRun,
   prepareProjectWorkspace,
+  type RunRow,
   syncInputs,
   syncPlatformSkills,
   syncSkills,
   writeAgentDir,
-  type CredentialRow,
-  type MaterialForRun,
-  type RunRow,
 } from "./workspace";
 
 /** 随 runner 镜像分发的守卫扩展（路径保护 / bash 拦截 / DLP），见 runner/resources/extensions/ */
@@ -193,16 +193,16 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const personalMemory = await loadPersonalMemoryState(run.userId, run.projectId);
     await writeAgentDir(run, credential, combinedMemoryPrompt(projectMemory, personalMemory));
     await fixOwnership(run.projectId);
-    const beforeFingerprint = run.initialOutputHash ?? await fingerprintRunOutputs(run.projectId);
+    const beforeFingerprint = run.initialOutputHash ?? (await fingerprintRunOutputs(run.projectId));
     if (!run.initialOutputHash) {
       await createRunBaseline(run);
       await pool.query("UPDATE runs SET initial_output_hash = $2 WHERE id = $1", [run.id, beforeFingerprint]);
     }
 
-    await pool.query(
-      "UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1",
-      [run.id, containerName],
-    );
+    await pool.query("UPDATE runs SET status = 'running', container_id = $2, updated_at = now() WHERE id = $1", [
+      run.id,
+      containerName,
+    ]);
     await recorder.append("status", { status: "running" });
 
     // 普通会话直接打开自身 Session；派生首次运行先打开来源 Session，随后由 tracker clone。
@@ -254,13 +254,20 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const followUpTracker = new FollowUpToolTracker();
     const skillSuggestionTracker = new SkillSuggestionToolTracker();
     rpc.onRecord((record) => {
-      const task = dependencyTracker.handle(run.projectId, run.conversationId, run.id, record, recorder)
+      const task = dependencyTracker
+        .handle(run.projectId, run.conversationId, run.id, record, recorder)
         .catch((err) => console.error("[worker] dependency request error:", err))
         .finally(() => dependencyTasks.delete(task));
       dependencyTasks.add(task);
-      void memoryTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] memory suggestion error:", err));
-      void followUpTracker.handle(run.id, record).catch((err) => console.error("[worker] follow-up suggestion error:", err));
-      void skillSuggestionTracker.handle(run.projectId, run.id, record).catch((err) => console.error("[worker] skill suggestion error:", err));
+      void memoryTracker
+        .handle(run.projectId, run.id, record)
+        .catch((err) => console.error("[worker] memory suggestion error:", err));
+      void followUpTracker
+        .handle(run.id, record)
+        .catch((err) => console.error("[worker] follow-up suggestion error:", err));
+      void skillSuggestionTracker
+        .handle(run.projectId, run.id, record)
+        .catch((err) => console.error("[worker] skill suggestion error:", err));
       void normalizer.handle(record).catch((err) => console.error("[worker] event handle error:", err));
     });
     const sessionTracker = new RunSessionTracker(run, rpc);
@@ -299,10 +306,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
 
     cancelTimer = setInterval(() => {
       void pool
-        .query<{ cancel_requested_at: Date | null }>(
-          "SELECT cancel_requested_at FROM runs WHERE id = $1",
-          [run.id],
-        )
+        .query<{ cancel_requested_at: Date | null }>("SELECT cancel_requested_at FROM runs WHERE id = $1", [run.id])
         .then(({ rows }) => {
           if (rows[0]?.cancel_requested_at && !abortReason) {
             abortReason = "canceled";
@@ -343,7 +347,9 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       throw Object.assign(new Error("提示词被作为命令处理，未启动生成任务"), { code: "prompt_rejected" });
     }
     if (run.resumeDependencyRequestId) {
-      await pool.query("UPDATE runs SET resume_dependency_request_id = NULL, updated_at = now() WHERE id = $1", [run.id]);
+      await pool.query("UPDATE runs SET resume_dependency_request_id = NULL, updated_at = now() WHERE id = $1", [
+        run.id,
+      ]);
     }
 
     const outcome = await waitForSettled();
@@ -403,7 +409,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
         await drainDependencyTasks();
         const request = await actionableDependencyRequest(run.id);
         if (!request) return "done";
-        if (request.status === "pending_approval") {
+        if (request.status === "pending_approval" || request.status === "pending_repository_approval") {
           preserveBaseline = true;
           await pool.query(
             `UPDATE runs
@@ -415,7 +421,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
           return "waiting";
         }
         const result = await installDependencyRequest(request, recorder);
-        if (result.status === "pending_approval") {
+        if (result.status === "pending_approval" || result.status === "pending_repository_approval") {
           preserveBaseline = true;
           await pool.query(
             `UPDATE runs
@@ -475,9 +481,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
 
     // B2：独立构建 / 门禁失败时，把结构化诊断 followUp 回灌同一会话，最多两轮修复
     for (let publishAttempt = 1; publishAttempt <= 3; publishAttempt++) {
-      await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [
-        run.id,
-      ]);
+      await pool.query("UPDATE runs SET status = 'publishing', updated_at = now() WHERE id = $1", [run.id]);
       await recorder.append("status", { status: "publishing" });
       await recorder.append("stage", { stage: "publish", label: "整理产物并更新当前预览" });
 
@@ -499,9 +503,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
         if (!isRetryablePublishError(err) || publishAttempt === 3) throw err;
 
         // 修复期间回到 running，允许用户取消；超时 / 预算 / 取消计时器全程有效
-        await pool.query("UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1", [
-          run.id,
-        ]);
+        await pool.query("UPDATE runs SET status = 'running', updated_at = now() WHERE id = $1", [run.id]);
         await recorder.append("status", { status: "running" });
         await recorder.append("stage", {
           stage: "verify",
@@ -533,10 +535,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     clearTimers();
     // 当前预览指针、文件清单与 succeeded 已在 publish 事务原子提交；后续遥测失败不能反向降级。
     try {
-      const { rows } = await pool.query<{ status: string }>(
-        "SELECT status FROM runs WHERE id = $1",
-        [run.id],
-      );
+      const { rows } = await pool.query<{ status: string }>("SELECT status FROM runs WHERE id = $1", [run.id]);
       if (rows[0]?.status === "succeeded") {
         console.error(`[worker] run ${run.id} succeeded; post-commit event failed:`, err);
         return;

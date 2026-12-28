@@ -70,7 +70,6 @@ export function Composer({ project, materials, credentials, providers, active, p
   const [optimizePending, setOptimizePending] = useState(false);
   const [optimizeResult, setOptimizeResult] = useState<{ id: string; optimized: string; remainingToday: number } | null>(null);
   const [optimizeOpen, setOptimizeOpen] = useState(false);
-  const [optimizeError, setOptimizeError] = useState<string | null>(null);
   const promptBeforeOptimize = useRef("");
   const archived = project.status === "archived";
   const ready = materials.filter((material) => material.status === "ready");
@@ -122,7 +121,6 @@ export function Composer({ project, materials, credentials, providers, active, p
     const text = prompt.trim();
     if (!text || optimizePending) return;
     setOptimizePending(true);
-    setOptimizeError(null);
     promptBeforeOptimize.current = prompt;
     try {
       const result = await apiFetch<{ id: string; optimized: string; remainingToday: number }>("/api/settings/prompt-optimize", {
@@ -132,7 +130,6 @@ export function Composer({ project, materials, credentials, providers, active, p
       setOptimizeResult(result);
       setOptimizeOpen(true);
     } catch (err) {
-      setOptimizeError(errorMessage(err));
       toast.error(errorMessage(err));
     } finally {
       setOptimizePending(false);

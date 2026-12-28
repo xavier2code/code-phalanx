@@ -26,6 +26,13 @@ RUN python3 -m venv /opt/markitdown \
 RUN npm install -g @earendil-works/pi-coding-agent@1.10.0 \
 	&& npm cache clean --force
 
+# 平台依赖申请 MCP：固定官方 SDK；进程只接收结构化申请，不提供网络或安装能力。
+COPY resources/dependency-mcp.mjs /opt/dependency-mcp/server.mjs
+RUN cd /opt/dependency-mcp \
+	&& npm init -y >/dev/null \
+	&& npm install --omit=dev --ignore-scripts --no-audit --no-fund @modelcontextprotocol/sdk@1.32.3 zod@4.0.0 \
+	&& npm cache clean --force
+
 # 技能仓库导入：固定 CLI 版本，运行时不执行 npx 下载，避免上游变化影响可复现性
 COPY resources/skill-import.mjs /opt/skills-cli/import.mjs
 # 这两个包版本在国内镜像可能尚未同步；固定版本只从官方 npm 源安装，其余依赖仍走镜像源

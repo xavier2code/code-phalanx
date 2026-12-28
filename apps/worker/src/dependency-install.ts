@@ -1,29 +1,33 @@
-import { cp, mkdir, readFile, rename, rm } from "node:fs/promises";
+import { cp, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "./db";
-import { dependencyInstallDir, siteDir } from "./paths";
-import { chownRecursive } from "./workspace";
-import {
-  emitDependencyRequest,
-  loadDependencyRequest,
-  type DependencyRequestRow,
-} from "./dependency-requests";
+import { loadRepositoryCredentials } from "./dependency-adapter-utils";
 import { getDependencyAdapter } from "./dependency-adapters";
 import {
+  deserializeRepository,
   hashText,
-  loadProjectRepositories,
+  loadDependencyRepositories,
+  matchResolutionArtifacts,
   requiresApproval,
   selectRepositories,
+  serializeRepository,
 } from "./dependency-repositories";
-import { loadRepositoryCredentials } from "./dependency-adapter-utils";
+import { type DependencyRequestRow, emitDependencyRequest, loadDependencyRequest } from "./dependency-requests";
 import type { RunRecorder } from "./events";
+import { dependencyInstallDir, siteDir } from "./paths";
+import { chownRecursive } from "./workspace";
 
 function errorDetail(error: unknown): string {
   const e = error as { message?: string; stderr?: string };
   return (e.stderr || e.message || String(error)).slice(-1800);
 }
 
-async function updateRequest(id: string, status: DependencyRequestRow["status"], recorder: RunRecorder, error: string | null = null): Promise<DependencyRequestRow> {
+async function updateRequest(
+  id: string,
+  status: DependencyRequestRow["status"],
+  recorder: RunRecorder,
+  error: string | null = null,
+): Promise<DependencyRequestRow> {
   await pool.query(
     `UPDATE dependency_requests
         SET status = $2, error = $3,
@@ -40,9 +44,13 @@ async function updateRequest(id: string, status: DependencyRequestRow["status"],
 }
 
 export function dependencyResultPrompt(request: DependencyRequestRow): string {
-  const specs = request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`).join(", ") || `${request.name}@${request.version}`;
-  if (request.status === "succeeded") return `平台已在隔离容器中完成 ${request.ecosystem} 依赖变更集（${specs}）安装，构建与验证通过，项目依赖基线已更新。请继续完成当前任务并执行项目构建。`;
-  if (request.status === "denied") return `平台未允许 ${request.ecosystem} 依赖变更集（${specs}）。请改用项目已有依赖或原生能力完成当前任务，不要重复申请同一变更集。`;
+  const specs =
+    request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`).join(", ") ||
+    `${request.name}@${request.version}`;
+  if (request.status === "succeeded")
+    return `平台已在隔离容器中完成 ${request.ecosystem} 依赖变更集（${specs}）安装，构建与验证通过，项目依赖基线已更新。请继续完成当前任务并执行项目构建。`;
+  if (request.status === "denied")
+    return `平台未允许 ${request.ecosystem} 依赖变更集（${specs}）。请改用项目已有依赖或原生能力完成当前任务，不要重复申请同一变更集。`;
   return `平台未能完成 ${request.ecosystem} 依赖变更集（${specs}），正式项目依赖未改变。原因：${request.error ?? "未知错误"}。请修复或改用已有依赖，不要反复申请同一变更集。`;
 }
 
@@ -61,13 +69,27 @@ async function prepareStaging(request: DependencyRequestRow) {
 }
 
 async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) {
-  const bound = await loadProjectRepositories(request.project_id, request.ecosystem);
-  const repositories = selectRepositories(bound, request.dependencies);
-  const credentials = await loadRepositoryCredentials(repositories);
+  const global = await loadDependencyRepositories(request.ecosystem);
+  const snapshots = request.repositories.map(deserializeRepository);
+  const oneTime = request.one_time_repositories.map(deserializeRepository);
+  const available = [...new Map([...global, ...snapshots].map((repository) => [repository.id, repository])).values()];
+  const directIds = Array.isArray(request.lock_diff.directRepositoryIds)
+    ? request.lock_diff.directRepositoryIds.filter((id): id is string => typeof id === "string")
+    : [];
+  const repositories =
+    directIds.length > 0
+      ? snapshots.filter((repository) => directIds.includes(repository.id))
+      : selectRepositories(available, request.dependencies, oneTime);
+  const downloadRepositories =
+    directIds.length > 0
+      ? [...new Map([...snapshots, ...oneTime].map((repository) => [repository.id, repository])).values()]
+      : repositories;
+  const credentials = await loadRepositoryCredentials(downloadRepositories);
   const root = dependencyInstallDir(request.id);
   return {
     request,
     repositories,
+    downloadRepositories,
     credentials,
     root,
     staging: path.join(root, "site"),
@@ -77,21 +99,52 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
 }
 
 /** 在暂存区解析直接 / 传递依赖；source_only 解析完成后才进入人工审批。 */
-export async function resolveDependencyRequest(request: DependencyRequestRow, recorder: RunRecorder): Promise<DependencyRequestRow> {
-  let current = await updateRequest(request.id, "resolving", recorder);
+export async function resolveDependencyRequest(
+  request: DependencyRequestRow,
+  recorder: RunRecorder,
+): Promise<DependencyRequestRow> {
+  const current = await updateRequest(request.id, "resolving", recorder);
   const { root } = await prepareStaging(request);
   try {
     const context = await contextFor(current, recorder);
     const adapter = getDependencyAdapter(request.ecosystem);
     const resolution = await adapter.resolve(context);
-    const approval = await requiresApproval(current, context.repositories, resolution.riskFlags);
+    const global = await loadDependencyRepositories(request.ecosystem);
+    const available = [
+      ...new Map(
+        [...global, ...context.downloadRepositories].map((repository) => [repository.id, repository]),
+      ).values(),
+    ];
+    const artifactMatches = matchResolutionArtifacts(resolution.artifacts, available);
+    const repositories = [
+      ...new Map(
+        [...context.repositories, ...artifactMatches.repositories].map((repository) => [repository.id, repository]),
+      ).values(),
+    ];
+    const riskFlags = [
+      ...new Set([
+        ...resolution.riskFlags,
+        ...(artifactMatches.outOfScopeUrls.length > 0 ? ["out_of_scope_artifacts"] : []),
+      ]),
+    ];
+    const approval = await requiresApproval(current, repositories, riskFlags);
     await pool.query(
       `UPDATE dependency_requests
           SET status = $2, repositories = $3::jsonb, resolved_artifacts = $4::jsonb,
               risk_flags = $5::jsonb, lock_diff = $6::jsonb, staging_ready = true, updated_at = now()
         WHERE id = $1`,
-      [request.id, approval ? "pending_approval" : "approved", JSON.stringify(context.repositories),
-        JSON.stringify(resolution.artifacts), JSON.stringify(resolution.riskFlags), JSON.stringify(resolution.lockDiff)],
+      [
+        request.id,
+        approval ? "pending_approval" : "approved",
+        JSON.stringify(repositories.map(serializeRepository)),
+        JSON.stringify(resolution.artifacts),
+        JSON.stringify(riskFlags),
+        JSON.stringify({
+          ...resolution.lockDiff,
+          directRepositoryIds: context.repositories.map((repository) => repository.id),
+          outOfScopeUrls: artifactMatches.outOfScopeUrls,
+        }),
+      ],
     );
     const updated = await loadDependencyRequest(request.id);
     if (!updated) throw new Error("依赖申请不存在");
@@ -125,13 +178,23 @@ async function saveBaseline(request: DependencyRequestRow, manifestText?: string
        manifest_text = EXCLUDED.manifest_text, lock_text = EXCLUDED.lock_text,
        manifest_sha256 = EXCLUDED.manifest_sha256, lock_sha256 = EXCLUDED.lock_sha256,
        source_request_id = EXCLUDED.source_request_id, updated_at = now()`,
-    [request.project_id, request.ecosystem, manifestText ?? null, lockText ?? null,
-      manifestText ? hashText(manifestText) : null, lockText ? hashText(lockText) : null, request.id],
+    [
+      request.project_id,
+      request.ecosystem,
+      manifestText ?? null,
+      lockText ?? null,
+      manifestText ? hashText(manifestText) : null,
+      lockText ? hashText(lockText) : null,
+      request.id,
+    ],
   );
 }
 
-export async function installDependencyRequest(request: DependencyRequestRow, recorder: RunRecorder): Promise<DependencyRequestRow> {
-  if (request.status === "denied") return request;
+export async function installDependencyRequest(
+  request: DependencyRequestRow,
+  recorder: RunRecorder,
+): Promise<DependencyRequestRow> {
+  if (request.status === "denied" || request.status === "pending_repository_approval") return request;
   let current = request;
   if (!current.staging_ready) {
     current = await resolveDependencyRequest(current, recorder);
