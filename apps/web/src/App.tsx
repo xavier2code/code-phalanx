@@ -143,17 +143,9 @@ function Layout() {
               to="/account"
               title="个人中心"
               aria-label="个人中心"
-              className="flex min-w-0 items-center gap-2 rounded-md px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+              className="flex items-center rounded-md px-1.5 py-1 transition-colors hover:bg-accent/70 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
             >
               <UserAvatar name={user?.name ?? ""} image={user?.image} size="xs" />
-              <span className="hidden min-w-0 text-right sm:block">
-                <span className="block truncate text-xs leading-tight font-medium">
-                  {user?.name}
-                </span>
-                <span className="block truncate text-xs leading-tight text-muted-foreground">
-                  {user?.email}
-                </span>
-              </span>
             </NavLink>
             <ThemeToggle />
           </div>

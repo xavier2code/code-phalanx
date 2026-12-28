@@ -155,7 +155,7 @@ assert.deepEqual(mergeAttributions(currentRaw, dailyRaw, alertRaw), [
 ]);
 assert.deepEqual(mergeAttributions(null, {}), []);
 assert.deepEqual(mergeAttributions({ metadata: { attributions: ["  ", "a", "a"] } }), ["a"]);
-console.log("✓ attributions 跨接口去重合并，空白丢弃（许可要求必须同屏展示）");
+console.log("✓ attributions 跨接口去重合并，空白丢弃");
 
 // --- 坐标与缓存键 -----------------------------------------------------------
 assert.equal(roundCoord(30.5928), 30.59);

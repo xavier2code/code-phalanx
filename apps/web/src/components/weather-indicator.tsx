@@ -59,7 +59,7 @@ export function WeatherIndicator() {
 
   const weather = data?.weather;
   if (!weather) return null;
-  const { place, now, days, alerts, attributions } = weather;
+  const { place, now, days, alerts } = weather;
   const metrics = [
     { label: "体感", value: formatTemp(now.feelsLike) },
     { label: "湿度", value: `${now.humidity}%` },
@@ -136,13 +136,6 @@ export function WeatherIndicator() {
                   ))}
                 </ul>
               )}
-              {/* 和风许可要求：署名与数据同屏、逐条原文展示，不得移除或折叠 */}
-              <div className="mt-1.5 space-y-0.5 border-t border-border/70 px-2 pt-2 pb-1 text-xs text-muted-foreground">
-                <p>和风天气</p>
-                {attributions.map((text) => (
-                  <p key={text} className="break-words">{text}</p>
-                ))}
-              </div>
             </motion.div>
           )}
         </AnimatePresence>

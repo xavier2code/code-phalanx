@@ -133,7 +133,7 @@ export interface WeatherSnapshot {
   now: WeatherNow;
   days: WeatherDay[];
   alerts: WeatherAlert[];
-  /** 和风要求与数据同屏展示的署名 / 声明原文，逐条保留不改写 */
+  /** 上游返回的署名 / 声明原文，逐条保留不改写（前端当前不展示） */
   attributions: string[];
 }
 

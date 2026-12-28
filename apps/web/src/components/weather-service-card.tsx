@@ -196,7 +196,7 @@ export function WeatherServiceCard() {
             </Button>
 
             <section className="space-y-2 rounded-lg bg-muted/60 p-3 text-xs text-muted-foreground">
-              <p>天气数据由平台统一调用和风接口，成员只需在个人中心选择城市。顶栏天气详情会按和风许可要求，同屏展示「和风天气」署名与接口返回的数据声明原文。</p>
+              <p>天气数据由平台统一调用和风接口，成员只需在个人中心选择城市。</p>
               <p>配置步骤：在和风天气控制台创建项目与凭据 → 生成 Ed25519 密钥对并把公钥上传到控制台 → 将 API Host、凭据 ID、开发者 ID、项目 ID 与私钥填入上方。</p>
               <p className="font-mono">openssl genpkey -algorithm ED25519 -out ed25519-private.pem</p>
             </section>
