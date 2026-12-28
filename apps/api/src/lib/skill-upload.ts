@@ -7,7 +7,7 @@ import {
   bundleTooLargeError,
   skillTooLargeError,
   tooManyFilesError,
-} from "./skill-validation";
+} from "@phalanx/shared/skill-validation";
 
 export {
   bundleTooLargeError,
@@ -16,8 +16,8 @@ export {
   tooManyFilesError,
   validateSkillContent,
   validateSkillUpload,
-} from "./skill-validation";
-export type { ValidatedSkillUpload } from "./skill-validation";
+} from "@phalanx/shared/skill-validation";
+export type { ValidatedSkillUpload } from "@phalanx/shared/skill-validation";
 
 const MB = 1024 * 1024;
 const MAX_SKILL_KB = Math.round(LIMITS.maxSkillBytes / 1024);

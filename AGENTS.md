@@ -33,7 +33,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 
 这些都是联调中真实踩过的，每条都有对应的提交。
 
-1. **`@phalanx/shared` 的桶文件被浏览器引用**。任何依赖 `node:crypto` / Node API 的东西不能从 `packages/shared/src/index.ts` re-export，否则 `vite build` 失败。Node 端走深路径 `@phalanx/shared/crypto`。
+1. **`@phalanx/shared` 的桶文件被浏览器引用**。任何依赖 `node:crypto` / Node API 的东西不能从 `packages/shared/src/index.ts` re-export，否则 `vite build` 失败。Node 端走深路径 `@phalanx/shared/crypto` 或 `@phalanx/shared/skill-validation`。
 2. **`agent_settled{aborted:false}` 不等于成功**。provider 失败、模型只回文字、被守卫全部拦掉，都会正常 settle。发布前必须过三道检查：最后一条 assistant 的 `stopReason`、是否有响应、`site/` 内容指纹是否变化（`executor.ts`）。不要为了"提高成功率"绕过它们。
 3. **pi 早退是常态路径**。`PiRpc` 监听了 `stdin` 的 `error` 与 `stdout` 的 `end`，并在流关闭时拒绝所有 pending 命令、resolve `closed`。调用方必须让 `agent_settled` 与 `rpc.closed` 竞速，不能只等 settled。不要在没有 error 监听的情况下向 `child.stdin` 写数据——会以未捕获异常拖垮整个 worker。
 4. **RPC 分帧只按 `\n`**，不要用 `readline`（它把 U+2028/U+2029 也当行边界）。命令带 `id`，按 `id` 关联响应；`prompt` 的 response 只代表受理。
@@ -70,6 +70,7 @@ pnpm build:runner                              # 重建 runner 镜像（国内�
 - 提交：conventional commits，中文标题（`feat:` / `fix:` / `test:` / `docs:` / `build:` / `chore:`），正文写"为什么"和"怎么验证的"。
 - 规范工具链是 Biome（`biome.json`）：`pnpm lint` 必须与 typecheck 一起通过；`pnpm format` 只做格式化并单独提交。CI 暂不做全库格式检查，避免把历史样式差异变成阻塞项。
 - 页面组件只负责查询、路由状态与布局组装；业务面板 / 弹窗与 mutation 放 `components/` 或 `hooks/`，不要把成员、邀请、Key、会话操作继续堆回 `Admin.tsx` / `Settings.tsx` / `ProjectDetail.tsx`。
+- 数据表按领域拆在 `packages/db/src/schema/*.ts`，`schema.ts` 只负责 re-export；前端与 shared 的领域类型同理（`lib/types.ts` / `packages/shared/src/types.ts` 保持入口不变）。技能校验走 Node 专用 `@phalanx/shared/skill-validation`，不要重新 import API 内部路径。
 - 面向用户的文案一律简体中文；`run_events` 是给非技术用户看的，工具动作要翻译成人话（`events.ts` 的 `TOOL_LABELS`）。
 - 不引入 Redis / MQ / 外部 SaaS：队列就是 `runs` 表 + `FOR UPDATE SKIP LOCKED`，并发靠部分唯一索引兜底。
 - 不要信任 agent 自报的构建结果：发布前由 worker 在断网容器里重跑 `npm run build`。

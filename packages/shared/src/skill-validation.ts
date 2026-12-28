@@ -1,5 +1,6 @@
-import { LIMITS, SKILL_MANIFEST_FILENAME, normalizeSkillBundle, parseSkillManifest, type RawSkillEntry } from "@phalanx/shared";
-import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
+import { LIMITS } from "./runs";
+import { SKILL_MANIFEST_FILENAME, normalizeSkillBundle, parseSkillManifest, type RawSkillEntry } from "./skills";
+import { dlpScan } from "../../../runner/resources/extensions/dlp-rules";
 import { HttpError } from "./errors";
 
 const MB = 1024 * 1024;

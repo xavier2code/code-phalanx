@@ -12,8 +12,8 @@ import { hardenedArgs, RUNNER_GID, RUNNER_UID } from "./hardening";
 import { skillImportJobDir } from "./paths";
 import { isTransientCloneError, SKILL_IMPORT_ATTEMPT_TIMEOUT_MS, SKILL_IMPORT_MAX_ATTEMPTS, SKILL_IMPORT_RETRY_DELAYS_MS, summarizeImportFailure } from "./skill-import-errors";
 import { rmContainerForce } from "./sandbox";
-import { validateSkillUpload } from "../../api/src/lib/skill-validation";
-import { pgErrorCode } from "../../api/src/lib/errors";
+import { validateSkillUpload } from "@phalanx/shared/skill-validation";
+import { pgErrorCode } from "@phalanx/shared";
 
 const execFileAsync = promisify(execFile);
 const CLI_VERSION = "1.12.2";

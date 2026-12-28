@@ -45,7 +45,7 @@
 - **规则 20 — 模型 Key 是每人各自的 BYOK**，`provider_credentials` 严格按 `user_id` 隔离。任何"平台替用户调模型"的功能（提示词优化、建议生成）都必须用**发起人自己的 Key**、计入发起人的用量；不要做组织级 Key 池。
 - **规则 24 — 手动 compact / reset 只能经 `session_operations` 在 worker 执行**（现在按 `conversation_id` 归属会话：`POST /api/conversations/:conversationId/session/compact|reset`）；与 runs 的互斥按 `claim.ts`，不要在两侧都排除 queued。
 - **规则 25 — 向导 / 模板只填入创作区，不得自动发起生成**。追问建议同样**只填入、由用户确认发送**。
-- **规则 26 / 16 — 技能只走 `--skill` 整目录加载**；frontmatter / 多文件路径校验只在 `@phalanx/shared/skills`，上传与仓库导入复用同一管线；DLP 规则只在 `runner/resources/extensions/dlp-rules.ts`。Agent 产出的 SKILL.md **必须**过 `apps/api/src/lib/skill-validation.ts` 的 `validateSkillUpload`。
+- **规则 26 / 16 — 技能只走 `--skill` 整目录加载**；frontmatter / 多文件路径校验只在 `@phalanx/shared/skills`，上传与仓库导入复用同一管线；DLP 规则只在 `runner/resources/extensions/dlp-rules.ts`。Agent 产出的 SKILL.md **必须**过 `@phalanx/shared/skill-validation` 的 `validateSkillUpload`。
 - **规则 27 / 29 — 新增出网用途只能加新的固定 IP 用途**（现有 `pi` / `skillImport`，见 `apps/worker/src/egress-ip.ts` 的 `EgressIpPool`），不要给断网容器开口。
 - **规则 28 — Agent 建议只能经工具提交**（`suggest_project_memory` 模式：worker 防重放、DLP、开关检查；建议永远 pending 到成员采纳）。功能 1 / 5 直接复用这个模式。
 - **规则 31 — 系统提示词按 base + runtime profile + 任务 / 设计 + 记忆组合**，纯函数、有 profile 隔离测试；新增提示片段不能堆成巨型文件。
@@ -59,7 +59,7 @@
 | **Agent 建议模式**：守卫扩展定义 `suggest_project_memory` 工具 → worker 在 tool_call 时写库 → API 列表 / 采纳 → 前端弹窗 | `runner/resources/extensions/phalanx-guard.ts:180`、`apps/worker/src/memory.ts:40`（`captureProjectMemorySuggestion`）、`apps/api/src/routes/memories.ts`、`apps/web/src/components/project-memory-dialog.tsx`；集成测试场景在 `apps/worker/test/pi-rpc.it.ts`、假 provider 脚本在 `test/fixtures/fake-provider.ts:77` | 1、4、5 |
 | **API 内直连模型**：解密后调用 provider 的通用封装 | `apps/api/src/lib/provider-test.ts:141`（`testProviderConnection`） | 2 |
 | **生成向导**：结构化提示词、纯函数、只填入创作区 | `apps/web/src/components/prompt-library-dialog.tsx`、`packages/shared/src/prompt-wizard.ts:71`（`buildGuidedPrompt`） | 2 |
-| **技能校验**（Fastify 无关，上传 / 仓库导入共用） | `apps/api/src/lib/skill-validation.ts:52`（`validateSkillUpload`）、`@phalanx/shared` 的 `isValidSkillName` / `LIMITS` / `normalizeSkillBundle` | 5 |
+| **技能校验**（Fastify 无关，上传 / 仓库导入共用） | `@phalanx/shared/skill-validation`（`validateSkillUpload`）、`@phalanx/shared` 的 `isValidSkillName` / `LIMITS` / `normalizeSkillBundle` | 5 |
 | **安全闸**：单次运行的费用 / Token / 轮次 | `apps/worker/src/run-limits.ts`、平台设置 `apps/web/src/pages/AdminSettings.tsx` | 4 |
 | **主输入框 / 运行过程** | `apps/web/src/components/workbench/composer.tsx`、`apps/web/src/components/run-stream.tsx` | 1、2、4 |
 | **项目级开关的先例** | `projects.memory_enabled`（迁移 0013）、`users.personal_memory_enabled`（迁移 0015_personal_memories） | 5 |

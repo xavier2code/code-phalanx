@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./crypto": "./src/crypto.ts",
+    "./skill-validation": "./src/skill-validation.ts",
     "./weather-jwt": "./src/weather-jwt.ts"
   },
   "scripts": {
