@@ -38,7 +38,7 @@ export function WeatherIndicator() {
   const { data } = useQuery({
     queryKey: ["weather"],
     queryFn: () => apiFetch<{ weather: WeatherSnapshot | null }>("/api/weather"),
-    // 实时天气上游 5–10 分钟更新一次，服务端缓存 10 分钟；5 分钟轮询足够新鲜又不打爆上游
+    // 实时天气上游 5–10 分钟更新一次，服务端缓存 30 分钟；5 分钟轮询足够更快看到缓存刷新又不打爆上游
     refetchInterval: 5 * 60_000,
     meta: { silentError: true },
   });

@@ -18,8 +18,8 @@ import { db } from "../db";
 import { env } from "../env";
 
 const UPSTREAM_TIMEOUT_MS = 8000;
-/** 实时天气上游 5–10 分钟更新一次，官方建议缓存 10–30 分钟 */
-const CACHE_TTL_MS = 10 * 60 * 1000;
+/** 实时天气上游 5–10 分钟更新一次，官方建议缓存 10–30 分钟；取上限减少上游调用 */
+const CACHE_TTL_MS = 30 * 60 * 1000;
 /** 失败也短暂缓存，避免上游挂掉时每次刷新都打三个请求 */
 const FAILURE_TTL_MS = 60 * 1000;
 const CACHE_MAX = 200;
