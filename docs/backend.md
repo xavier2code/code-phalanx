@@ -284,7 +284,7 @@ data/
 | `GET /api/settings/egress` | 已实现 | 任意登录用户可读：开关、管理员域名、内置域名、当前生效域名、IP 数、最近同步时间与错误。`syncedAt === null` 表示已保存但尚未应用 |
 | `PATCH /api/admin/settings/egress` | 已实现 | 仅管理员。body `{ enabled?, hosts? }`（整体替换域名列表，每行一个主机名或 IPv4 / 网段）；格式无效 400 `invalid_egress_host`。落库前规范化，只改开关不丢域名；保存后置 `synced_at = NULL` 让 worker 立即同步 |
 | `GET /api/settings/weather` | 已实现 | 任意登录用户可读，只返回 `{ weather: { ready } }`（服务是否就绪）；凭据与 API Host 一律不出这个接口。前端据此决定是否渲染个人中心「天气城市」行 |
-| `GET /api/weather` | 已实现 | 顶栏天气数据。未设城市或服务未就绪返回 `{ weather: null }`（前端整块不渲染、不弹错误，查询 `meta.silentError`）；否则按选定经纬度并发调和风 current / daily(3 天) / alert 三个 v1 接口，归一化为 `{ place, now, days, alerts, attributions }`。上游用私钥签的 EdDSA JWT（`@phalanx/shared/weather-jwt`，`iat=now-30`、`exp+900`）作 Bearer，归一化纯函数在 `@phalanx/shared`（浏览器安全）。服务端缓存 10 分钟（失败缓存 60 秒）、同坐标 inflight 去重、上限 200 条；`attributions` 逐条原文合并，前端必须与数据同屏展示（和风许可要求） |
+| `GET /api/weather` | 已实现 | 顶栏天气数据。未设城市或服务未就绪返回 `{ weather: null }`（前端整块不渲染、不弹错误，查询 `meta.silentError`）；否则按选定经纬度并发调和风 current / daily(3 天) / alert 三个 v1 接口，归一化为 `{ place, now, days, alerts, attributions }`。上游用私钥签的 EdDSA JWT（`@phalanx/shared/weather-jwt`，`iat=now-30`、`exp+900`）作 Bearer，归一化纯函数在 `@phalanx/shared`（浏览器安全）。服务端缓存 30 分钟（失败缓存 60 秒）、同坐标 inflight 去重、上限 200 条；`attributions` 逐条原文合并，前端必须与数据同屏展示（和风许可要求） |
 | `GET /api/weather/cities?q=` | 已实现 | 任意登录用户；`q` trim 后 2~40 字。服务未就绪 503 `weather_unavailable`，上游失败 502 `weather_upstream_failed`。透传 GeoAPI v2 `city/lookup`（`number=10`、`lang=zh`），**不缓存 / 不落库**（和风许可禁止批量缓存 GeoAPI） |
 | `PUT /api/settings/weather-city` | 已实现 | 仅本人；body `{ name, lat, lon }`（name 1~80 字、lat ±90、lon ±180）。服务未就绪 503 `weather_unavailable`；写入 `users.weather_city/lat/lon`，返回 `{ city }` |
 | `DELETE /api/settings/weather-city` | 已实现 | 仅本人；幂等清空三个天气城市列，返回 `{ city: null }`（不要求服务就绪） |
