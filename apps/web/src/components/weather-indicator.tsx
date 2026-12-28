@@ -76,7 +76,7 @@ export function WeatherIndicator() {
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           aria-label={`${place.name} ${formatTemp(now.temperature)} ${now.text}`}
-          className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+          className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/70 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
         >
           <WeatherDecor kind={now.kind} />
           <span className="tabular-nums">{formatTemp(now.temperature)}</span>
