@@ -36,7 +36,7 @@ const REPOSITORY_KIND_HINTS: Record<string, string> = {
 
 const TRUST_MODE_HINTS: Record<string, string> = {
   source_only: "仅信任来源：只确认构件来自该仓库，新增或升级依赖仍需依赖变更审批。",
-  allow_all: "信任仓库内全部依赖：无风险标记时可免人工审批，仍受锁定文件、网络和构建门禁约束。",
+  allow_all: "仓库内放行：无风险标记时可免人工审批。",
   namespace_only: "限定命名空间：只允许匹配 Namespace 规则的依赖，其他命名空间不可用。",
 };
 
