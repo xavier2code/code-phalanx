@@ -311,6 +311,7 @@ export function DependencyRequestCard({
                   <Label>Namespace 规则</Label>
                   <Input
                     value={draft.namespaceRules}
+                    disabled={draft.trustMode !== "namespace_only"}
                     onChange={(event) => updateDraft(index, { namespaceRules: event.target.value })}
                     placeholder="限定命名空间时必填"
                   />

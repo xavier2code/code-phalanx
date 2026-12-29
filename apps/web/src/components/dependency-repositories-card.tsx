@@ -536,6 +536,7 @@ export function DependencyRepositoriesCard() {
               <Label>Namespace 规则（逗号分隔）</Label>
               <Input
                 value={form.namespaceRules}
+                disabled={form.trustMode !== "namespace_only"}
                 onChange={(event) => setForm({ ...form, namespaceRules: event.target.value })}
                 placeholder="@company, com.company, git.company.example/team"
               />
