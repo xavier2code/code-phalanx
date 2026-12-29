@@ -6,7 +6,7 @@ import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SettingsSection } from "@/components/settings-section";
 import {
   Dialog,
   DialogContent,
@@ -210,20 +210,19 @@ export function DependencyRepositoriesCard() {
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-base">依赖与规则</CardTitle>
-          <CardDescription>
-            统一维护受信仓库及其信任策略。仓库类型、信任模式与网络边界由管理员配置；私有凭据加密保存并按 origin 使用。
-          </CardDescription>
-          <CardAction>
-            <Button type="button" onClick={() => setRepositoryOpen(true)}>
-              <Plus />
-              新增仓库
-            </Button>
-          </CardAction>
-        </CardHeader>
-        <CardContent className="space-y-4">
+      <SettingsSection
+        id="dependency-repositories"
+        title="依赖与规则"
+        description="统一维护受信仓库及其信任策略。仓库类型、信任模式与网络边界由管理员配置；私有凭据加密保存并按 origin 使用。"
+        summary={`${rows.length} 个仓库`}
+        action={
+          <Button type="button" onClick={() => setRepositoryOpen(true)}>
+            <Plus />
+            新增仓库
+          </Button>
+        }
+      >
+        <div className="space-y-4">
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
             <div className="relative sm:col-span-2 xl:col-span-5">
               <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -453,8 +452,8 @@ export function DependencyRepositoriesCard() {
               </Button>
             </div>
           </div>
-        </CardContent>
-      </Card>
+        </div>
+      </SettingsSection>
 
       <Dialog open={repositoryOpen} onOpenChange={setRepositoryOpen}>
         <DialogContent className="subtle-scrollbar max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">

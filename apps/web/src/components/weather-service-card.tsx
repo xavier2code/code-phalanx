@@ -4,7 +4,7 @@ import { toast } from "sonner";
 import { normalizeWeatherHost } from "@phalanx/shared";
 import { ErrorState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SettingsSection } from "@/components/settings-section";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -83,14 +83,13 @@ export function WeatherServiceCard() {
   const showKeyInput = !data?.hasPrivateKey || replacingKey;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">天气服务</CardTitle>
-        <CardDescription>
-          接入和风天气，在顶栏显示成员所选城市的实时天气。默认关闭；开启并配置完成后，成员在个人中心选定城市即可看到。
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
+    <SettingsSection
+      id="weather-service"
+      title="天气服务"
+      description="接入和风天气，在顶栏显示成员所选城市的实时天气。默认关闭；开启并配置完成后，成员在个人中心选定城市即可看到。"
+      summary={data ? (canSave ? "有未保存修改" : data.ready ? "已就绪" : data.enabled ? "待配置完成" : "未启用") : "加载中…"}
+    >
+      <div className="space-y-5">
         {state.isLoading && <Skeleton className="h-40 w-full" />}
         {state.isError && <ErrorState message={errorMessage(state.error)} onRetry={() => void state.refetch()} />}
         {data && draft && (
@@ -202,7 +201,7 @@ export function WeatherServiceCard() {
             </section>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   );
 }
