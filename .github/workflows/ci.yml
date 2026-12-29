@@ -64,6 +64,12 @@ jobs:
           npm install -g @earendil-works/pi-coding-agent@1.10.0
           echo "PI_BIN=$(npm prefix -g)/bin/pi" >> "$GITHUB_ENV"
           pi --version
+      - name: 准备平台依赖 MCP 测试服务
+        run: |
+          mkdir -p "$RUNNER_TEMP/dependency-mcp"
+          cp runner/resources/dependency-mcp.mjs "$RUNNER_TEMP/dependency-mcp/server.mjs"
+          npm install --prefix "$RUNNER_TEMP/dependency-mcp" --omit=dev --ignore-scripts --no-audit --no-fund @modelcontextprotocol/sdk@1.32.3 zod@4.0.0
+          echo "PHALANX_TEST_DEPENDENCY_MCP=$RUNNER_TEMP/dependency-mcp/server.mjs" >> "$GITHUB_ENV"
       # 零 token、不联网：守卫拦截/放行/脱敏、agent_error 判定、pi 早退快速失败
       - run: pnpm --filter @phalanx/worker test:it
       # 加固 flag 单一来源：TS 与 Python 拼装结果逐字节一致、策略断言

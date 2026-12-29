@@ -83,7 +83,7 @@ def chown_to_runner(ws):
         raise RuntimeError(f"chown via container failed: {r.stderr[-300:]}")
 
 
-def mk_ws(name, scenario_settings, skills=None, platform_skills=None):
+def mk_ws(name, scenario_settings, skills=None, platform_skills=None, mcp=False):
     ws = os.path.join(ROOT, name)
     shutil.rmtree(ws, ignore_errors=True)
     for d in ["site/src", "inputs", "skills", "platform-skills", ".pi-run/agent", ".pi-sessions"]:
@@ -104,6 +104,11 @@ def mk_ws(name, scenario_settings, skills=None, platform_skills=None):
         json.dump({"fake": {"type": "api_key", "key": "not-a-real-key"}}, f)
     with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w") as f:
         json.dump(scenario_settings, f)
+    if mcp:
+        with open(os.path.join(ws, ".pi-run/agent/mcp.json"), "w") as f:
+            json.dump({"mcpServers": {"phalanx_dependencies": {
+                "command": "node", "args": ["/opt/dependency-mcp/server.mjs"], "exposure": "direct",
+            }}}, f)
     chown_to_runner(ws)
     return ws
 
@@ -243,11 +248,7 @@ def main():
     check("demo-skill=true" in skill_text, "项目 /workspace/skills（demo-skill）进入系统提示技能索引", skill_text)
 
     print("\n[2c] 平台依赖 MCP：双 URL 申请，不直接联网下载")
-    ws = mk_ws("dependency-mcp", BASE_SETTINGS)
-    with open(os.path.join(ws, ".pi-run", "agent", "mcp.json"), "w") as f:
-        json.dump({"mcpServers": {"phalanx_dependencies": {
-            "command": "node", "args": ["/opt/dependency-mcp/server.mjs"], "exposure": "direct",
-        }}}, f)
+    ws = mk_ws("dependency-mcp", BASE_SETTINGS, mcp=True)
     records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
     calls = tool_calls(records)
     call = next((c for c in calls if c["tool"] == "mcp__phalanx_dependencies__request_download"), None)
