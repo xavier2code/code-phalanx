@@ -153,7 +153,7 @@ function validateEcoDependencyUrls(
 }
 
 export function validateDependencyRuleUrl(ecosystem: string, value: string): string {
-  const normalized = normalizeDependencyRepositoryUrl(value);
+  const normalized = normalizeDependencyRepositoryUrl(ecosystem === "npm" ? value.replace(/%2f/gi, "/") : value);
   const path = new URL(normalized).pathname;
   if (ecosystem === "npm" && (path.includes("/-/") || path.endsWith(".tgz") || VERSION_PATH_RE.test(path))) {
     throw new Error("npm 白名单地址不能包含版本或 tarball 路径");

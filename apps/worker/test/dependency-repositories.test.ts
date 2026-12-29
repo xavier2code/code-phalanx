@@ -33,6 +33,18 @@ const npmInput = {
 const npm = parseDependencyChangeInput(npmInput);
 assert.equal(npm.dependencies.length, 1);
 assert.equal(packageManagerWorkingUrl(npm.dependencies[0]!, "npm"), "https://registry.npmjs.org");
+const scopedNpm = parseDependencyChangeInput({
+  ...npmInput,
+  dependencies: [{
+    name: "@types/three",
+    version: "0.180.0",
+    dependencyUrl: "https://registry.npmjs.org/@types%2fthree",
+    downloadUrl: "https://registry.npmjs.org/@types/three/-/three-0.180.0.tgz",
+  }],
+});
+assert.equal(scopedNpm.dependencies[0]!.dependencyUrl, "https://registry.npmjs.org/@types/three");
+assert.equal(dependencyUrlMatches(scopedNpm.dependencies[0]!.downloadUrl, scopedNpm.dependencies[0]!.dependencyUrl), true);
+console.log("✓ npm scoped 包的 %2f 依赖级 URL 规范化为真实 scope 路径");
 
 const mavenInput = {
   ecosystem: "maven",

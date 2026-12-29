@@ -1,5 +1,6 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chown, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import { pool } from "./db";
 import { installDependencyRequest } from "./dependency-install";
 import { createDependencyRequest } from "./dependency-requests";
@@ -21,6 +22,10 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function atomicWrite(file: string, value: unknown) {
   const temp = `${file}.${process.pid}.tmp`;
   await writeFile(temp, JSON.stringify(value), { mode: 0o600 });
+  // 结果由 root Worker 写出，但必须仍由 Pi 的 UID 1000 读取；保留 0600 而不是放开给所有用户。
+  if (process.platform !== "win32" && process.getuid?.() === 0) {
+    await chown(temp, RUNNER_UID, RUNNER_GID);
+  }
   await rename(temp, file);
 }
 
