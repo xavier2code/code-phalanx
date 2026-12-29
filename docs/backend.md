@@ -299,7 +299,7 @@ data/
 | `GET /api/conversations/:conversationId/session` | 已实现 | 仅会话本人可见：当前 `session_stats`、统计更新时间与最近 10 次 compact / reset 操作；不含对话或摘要原文 |
 | `POST /api/conversations/:conversationId/session/compact` | 已实现 | 会话本人且项目 editor+、未归档；body `{ customInstructions?, credentialId? }`。整理要求走高危 DLP；与生成互斥，摘要 token / 费用计入管理页用量 |
 | `POST /api/conversations/:conversationId/session/reset` | 已实现 | 会话本人且项目 editor+、未归档；入队 `new_session`，成功后只更新当前会话 ID 与 leaf，项目文件、其他会话和历史 Run 不受影响 |
-| `GET/POST /api/projects/:id/conversations` | 已实现 | 当前用户在该项目下的会话列表 / 新建；列表支持 `?q=` 搜索并包含每个会话的平铺 Run，不返回其他用户会话 |
+| `GET/POST /api/projects/:id/conversations` | 已实现 | 当前用户在该项目下的会话列表 / 新建；`?q=` 在服务端搜索。列表默认 `limit=50`（1~100），返回 `pagination.total/hasMore`；每个会话只带最近 20 次 Run，附 `runCount/hasMoreRuns`。深链用 `includeConversation` / `includeRun` 补带选中项，旧 Run 不在最近 20 条时也会返回 |
 | `PATCH/DELETE /api/conversations/:conversationId` | 已实现 | 本人重命名 / 软删除；活跃 Run 或会话操作期间禁止删除，派生出的其他会话独立保留 |
 | `POST /api/conversations/:conversationId/derive` | 已实现 | 从本人会话的当前 leaf 创建独立派生会话，固定来源 Session / Entry 快照；允许多次派生，只复制 Pi 上下文，不恢复源码 |
 | `POST /api/conversations/:conversationId/runs` | 已实现 | 每次提交在选中会话下创建新 Run，复用会话 Pi Session；项目级活跃 Run 与会话操作互斥 |
