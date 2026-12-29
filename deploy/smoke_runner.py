@@ -24,7 +24,6 @@ import subprocess
 import sys
 import time
 import uuid
-import threading
 
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -117,34 +116,21 @@ def mk_ws(name, scenario_settings, skills=None, platform_skills=None, mcp=False)
 
 
 def start_dependency_channel_stub(ws):
-    """模拟 Worker 写回结果，验证 MCP 在结果到达前保持 pending。"""
-    directory = os.path.join(ws, ".pi-run", "mcp")
-    os.makedirs(directory, exist_ok=True)
-    stop = threading.Event()
-
-    def worker():
-        while not stop.is_set():
-            for name in os.listdir(directory):
-                if not name.endswith(".request.json"):
-                    continue
-                request_path = os.path.join(directory, name)
-                request_id = name[:-len(".request.json")]
-                try:
-                    with open(request_path, encoding="utf-8") as f:
-                        json.load(f)
-                    time.sleep(0.2)
-                    result_path = os.path.join(directory, f"{request_id}.result.json")
-                    temp_path = result_path + ".tmp"
-                    with open(temp_path, "w", encoding="utf-8") as f:
-                        json.dump({"status": "succeeded", "message": "依赖处理完成：测试依赖已安装"}, f)
-                    os.replace(temp_path, result_path)
-                except (FileNotFoundError, json.JSONDecodeError):
-                    pass
-            time.sleep(0.05)
-
-    thread = threading.Thread(target=worker, daemon=True)
-    thread.start()
-    return stop, thread
+    """以 Worker 的 root 权限写回结果，验证 MCP 在结果到达前保持 pending。"""
+    script = r'''for i in $(seq 1 600); do
+  for request in /workspace/.pi-run/mcp/*.request.json; do
+    [ -e "$request" ] || continue
+    id=$(basename "$request" .request.json)
+    sleep 0.2
+    printf '%s' '{"status":"succeeded","message":"依赖处理完成：测试依赖已安装"}' > "/workspace/.pi-run/mcp/$id.result.json"
+    rm -f "$request"
+  done
+  sleep 0.1
+done'''
+    return subprocess.Popen([
+        "docker", "run", "--rm", "--network", "none", "--user", "0:0",
+        "-v", f"{ws}:/workspace", IMAGE, "sh", "-lc", script,
+    ])
 
 
 def pi_rpc(ws, scenario, session_id, timeout=180):
@@ -283,12 +269,12 @@ def main():
 
     print("\n[2c] 平台同步依赖 MCP：Worker 写回结果后工具才返回")
     ws = mk_ws("dependency-mcp", BASE_SETTINGS, mcp=True)
-    stop, channel_thread = start_dependency_channel_stub(ws)
+    channel = start_dependency_channel_stub(ws)
     try:
         records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
     finally:
-        stop.set()
-        channel_thread.join(timeout=2)
+        channel.terminate()
+        channel.wait(timeout=5)
     calls = tool_calls(records)
     call = next((c for c in calls if c["tool"] == "mcp__phalanx_dependencies__request_download"), None)
     check(call is not None and not call["isError"], "平台依赖 MCP 在加固 Runner 中注册并执行", stderr[-400:])
