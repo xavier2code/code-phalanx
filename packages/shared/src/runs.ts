@@ -12,6 +12,8 @@ export const RUN_STATUSES = [
 
 export type RunStatus = (typeof RUN_STATUSES)[number];
 
+export const RUN_EVENT_NOTIFY_CHANNEL = "phalanx_run_events";
+
 export const ACTIVE_RUN_STATUSES: readonly RunStatus[] = [
   "queued",
   "preparing",

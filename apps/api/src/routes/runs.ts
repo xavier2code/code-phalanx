@@ -21,6 +21,7 @@ import { db, pool } from "../db";
 import { loadEditableConversation, loadEditableProject, loadEditableRun, loadVisibleRun } from "../lib/access";
 import { HttpError, pgErrorCode } from "../lib/errors";
 import { readConcurrency } from "../lib/platform-settings";
+import { runEventBus } from "../lib/run-event-bus";
 import { presentRunFile } from "../lib/run-file-presenter";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -335,29 +336,48 @@ export async function runRoutes(app: FastifyInstance) {
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
     });
+    // 立即发出注释帧，让代理与客户端确认连接已建立；EventSource 会忽略它。
+    raw.write(": connected\n\n");
+    let finished = false;
+    // 通知与兜底补拉串行执行，避免同一连接上的并发查询打乱事件顺序。
+    let chain: Promise<void> = Promise.resolve();
+    const push = async () => {
+      if (finished || raw.destroyed) return;
+      const events = await db
+        .select()
+        .from(runEvents)
+        .where(and(eq(runEvents.runId, run.id), gt(runEvents.seq, lastSeq)))
+        .orderBy(asc(runEvents.seq))
+        .limit(200);
+      for (const event of events) {
+        lastSeq = event.seq;
+        raw.write(
+          `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify({ seq: event.seq, ...(event.payload as object) })}\n\n`,
+        );
+      }
+      const [current] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.id));
+      if (current && isTerminalRunStatus(current.status)) {
+        raw.write(`event: done\ndata: ${JSON.stringify({ status: current.status })}\n\n`);
+        finished = true;
+      }
+    };
+    const trigger = () => {
+      chain = chain.then(push).catch((err) => {
+        req.log.warn({ err }, "run event push failed");
+      });
+      return chain;
+    };
+    const unsubscribe = runEventBus.subscribe(run.id, () => { void trigger(); });
     const deadline = Date.now() + 20 * 60 * 1000;
     try {
-      while (!raw.destroyed && Date.now() < deadline) {
-        const events = await db
-          .select()
-          .from(runEvents)
-          .where(and(eq(runEvents.runId, run.id), gt(runEvents.seq, lastSeq)))
-          .orderBy(asc(runEvents.seq))
-          .limit(200);
-        for (const event of events) {
-          lastSeq = event.seq;
-          raw.write(
-            `id: ${event.seq}\nevent: ${event.kind}\ndata: ${JSON.stringify({ seq: event.seq, ...(event.payload as object) })}\n\n`,
-          );
-        }
-        const [current] = await db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.id));
-        if (current && isTerminalRunStatus(current.status) && events.length === 0) {
-          raw.write(`event: done\ndata: ${JSON.stringify({ status: current.status })}\n\n`);
-          break;
-        }
-        await sleep(400);
+      await trigger();
+      // 通知负责即时推送；5 秒兜底补拉覆盖 LISTEN 断线或通知丢失。
+      while (!raw.destroyed && !finished && Date.now() < deadline) {
+        await sleep(5000);
+        if (!raw.destroyed && !finished) await trigger();
       }
     } finally {
+      unsubscribe();
       if (!raw.destroyed) raw.end();
     }
   });

@@ -18,7 +18,7 @@ function fakePool() {
   const pool = {
     query: async (text: string, params?: unknown[]) => {
       if (text.includes("COALESCE")) return { rows: [{ seq: 0 }] };
-      if (text.startsWith("INSERT INTO run_events")) {
+      if (text.includes("INSERT INTO run_events")) {
         inserted.push({ seq: params![1] as number, kind: params![2] as string, payload: JSON.parse(params![3] as string) });
         return { rows: [] };
       }

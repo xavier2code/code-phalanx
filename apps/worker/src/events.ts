@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { RUN_EVENT_NOTIFY_CHANNEL } from "@phalanx/shared";
 import type {
   CompactionPayload,
   RunEventKind,
@@ -64,7 +65,10 @@ export class RunRecorder {
     await this.flushDelta();
     this.seq += 1;
     await this.pool.query(
-      "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
+      `WITH inserted AS (
+         INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)
+         RETURNING run_id
+       ) SELECT pg_notify('${RUN_EVENT_NOTIFY_CHANNEL}', (SELECT run_id::text FROM inserted))`,
       [this.runId, this.seq, kind, JSON.stringify(payload)],
     );
   }
@@ -81,7 +85,10 @@ export class RunRecorder {
       this.deltaFlushChain = this.deltaFlushChain.then(async () => {
         this.seq += 1;
         await this.pool.query(
-          "INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)",
+          `WITH inserted AS (
+             INSERT INTO run_events (run_id, seq, kind, payload) VALUES ($1, $2, $3, $4)
+             RETURNING run_id
+           ) SELECT pg_notify('${RUN_EVENT_NOTIFY_CHANNEL}', (SELECT run_id::text FROM inserted))`,
           [this.runId, this.seq, pending.kind, JSON.stringify({ ...pending.meta, delta })],
         );
       });
