@@ -1,12 +1,10 @@
 /** 按本次 ChangeSet 的仓库目标生成最小出站规则；支持显式私有 CIDR，默认只允许公网 HTTPS。 */
-import { execFile } from "node:child_process";
 import { resolve4 } from "node:dns/promises";
-import { promisify } from "node:util";
 import { ipv4InCidr } from "@phalanx/shared";
 import { DEPENDENCY_INSTALL_CONTAINER_SUBNET } from "./egress-constants";
 import { isForbiddenTarget, resolveEgressHosts } from "./egress-rules";
+import { execIptables } from "./iptables-backend";
 
-const execFileAsync = promisify(execFile);
 const CHAIN = "PHALANX_DEP_INSTALL";
 const JUMP_COMMENT = "phalanx-dependency-install";
 
@@ -22,11 +20,11 @@ export interface ResolvedDependencyTarget extends DependencyNetworkTarget {
 }
 
 async function iptables(args: string[]): Promise<void> {
-  await execFileAsync("iptables", args, { timeout: 15_000 });
+  await execIptables(args);
 }
 
 async function removeJump(): Promise<void> {
-  const { stdout } = await execFileAsync("iptables", ["-S", "DOCKER-USER"], { timeout: 15_000 }).catch(() => ({ stdout: "" }));
+  const stdout = await execIptables(["-S", "DOCKER-USER"]);
   for (const line of stdout.split("\n")) {
     if (line.includes(`-j ${CHAIN}`)) await iptables(["-D", "DOCKER-USER", ...line.replace(/^-A DOCKER-USER\s+/, "").split(/\s+/)]).catch(() => {});
   }

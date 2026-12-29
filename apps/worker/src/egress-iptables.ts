@@ -6,23 +6,19 @@
  * 顺序固定：放行 DNS → 放行目标 IP 的 TCP → REJECT 其余。
  * 用一条专用链 PHALANX_EGRESS 承载，更新 = 整体重建，避免残留旧规则。
  */
-import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { promisify } from "node:util";
 import { PI_CONTAINER_SUBNET, SKILL_IMPORT_CONTAINER_SUBNET } from "./egress-constants";
-const execFileAsync = promisify(execFile);
+import { execIp6tables, execIptables } from "./iptables-backend";
 
 const CHAIN = "PHALANX_EGRESS";
 const JUMP_COMMENT = "phalanx-egress";
 
 async function iptables(args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync("iptables", args, { timeout: 15_000, maxBuffer: 1024 * 1024 });
-  return stdout;
+  return execIptables(args);
 }
 
 async function ip6tables(args: string[]): Promise<string> {
-  const { stdout } = await execFileAsync("ip6tables", args, { timeout: 15_000, maxBuffer: 1024 * 1024 });
-  return stdout;
+  return execIp6tables(args);
 }
 
 async function chainExists(): Promise<boolean> {
