@@ -113,7 +113,7 @@ erDiagram
 
 | 表 | 关键列 | 说明 |
 |---|---|---|
-| `runs` | `project_id`、`conversation_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`（派生首次 clone 前可空）、`start_entry_id` / `end_entry_id`、`provider` / `model`、`thinking_level`、`credential_id`（ON DELETE SET NULL）、worker / 时间 / 错误 / 用量字段 | 每次提示词产生一条 Run；同一会话的 Run 平铺并继续同一 Pi Session。队列与状态全在这一张表。 |
+| `runs` | `project_id`、`conversation_id`、`user_id`、`status`（8 态）、`prompt`、`material_ids uuid[]`、`agent_session_id`（派生首次 clone 前可空）、`start_entry_id` / `end_entry_id`、`provider` / `model`、`artifacts_expired_at`（产物已清理标记）、`thinking_level`、`credential_id`（ON DELETE SET NULL）、worker / 时间 / 错误 / 用量字段 | 每次提示词产生一条 Run；同一会话的 Run 平铺并继续同一 Pi Session。队列与状态全在这一张表。 |
 | `goals` | `project_id`、`conversation_id`、`title`、`description`、`max_rounds`（默认不限）、`status`（active / paused / done / blocked / usage_limited / rounds_exhausted）、`current_round`、`created_by`、`created_at`、`finished_at`、`last_error` | 目标驱动执行：目标归属于某个会话，每轮推进就是同一会话下的一个新 Run（`runs.goal_id` 关联）。累计上限 50 次运行 / 24 小时。 |
 | `run_files` | `run_id`、`category` (`source`/`artifact`/`input`/`build`)、`path`、`change_type`、存储键、预览类型与元数据 | 保存运行文件清单和当前项目文件，不包含版本 ID 或版本恢复语义。 |
 | `run_events` | `run_id`、`seq`（`UNIQUE(run_id, seq)`）、`kind` (`status`/`stage`/`text_delta`/`thinking_delta`/`tool_activity`/`compaction`/`error`/`usage`)、`payload jsonb` | 面向非技术用户的归一化事件流。SSE 接口按 `seq > lastSeq` 轮询回放，支持 `Last-Event-ID` 断点续传。`text_delta` 与 `thinking_delta` 在 worker 侧各自按 100ms 窗口合并（`RunRecorder`），切换类型或非增量事件到来时先 flush 保证顺序 |
@@ -215,6 +215,8 @@ data/
 7. `finally`：强制删容器、杀子进程、删除含 Key 的 `.pi-run/agent`。
 
 **系统级 URL 白名单与多生态 ChangeSet**（`mcp__phalanx_dependencies__request_download` → `dependency_requests`）：Agent 提交 npm / Maven / Gradle / Go 直接依赖、精确版本、用途，以及每个依赖的无版本 `dependencyUrl` 和当前完整 `downloadUrl`，不提交秘密或安装参数。Worker 在联网前按系统 `dependency_repositories.url` 做最长路径前缀匹配；未命中先进入 `pending_repository_approval`，owner/editor 可拒绝或按原始快照允许一次，仅管理员可编辑并“允许且加入白名单”，全局生效，无项目级绑定。批准后解析直接 / 传递依赖；每个展开 URL 重新匹配，严格规则、高风险和范围外传递依赖进入 ChangeSet 人工审批，后者仅在当前申请内生成精确一次性权限。规则类型仅 `remote / internal_private`，信任模式为 `source_only / allow_all / namespace_only`。私有 Basic/Bearer 凭据与企业 CA 加密存库，只在隔离容器中按 URL 使用；网络按命中规则最小放行。成功后更新 `project_dependency_baselines`，失败回滚；同步 MCP 在原工具调用上等待，审批期间保留 Pi 进程与临时 Key，最终结果直接作为工具返回，不再先完成当前轮次再回灌。
+
+**运行历史保留**（`run-retention.ts` + `run-retention-policy.ts`，迁移 `0030_run_retention.sql`）：`runs` 元数据与最终回复长期保留；`text_delta` / `thinking_delta` / `tool_activity` 与 `run_session_entries` 保留 30 天；未分享且非当前的 `run_files`、`storage/runs/<pid>/<runId>/` 与 `previews/<pid>/<runId>/` 保留 90 天。当前预览 Run 与有效分享（未撤销且未过期，另加 30 天宽限）一律豁免；`.pi-sessions` 不按 Run 清理。Worker 空闲时每日批处理，过程事件每批 200 条、Run 每批 50 个，成功后写 `runs.artifacts_expired_at` 防重复，失败 10 分钟后重试。该任务与启动时的孤儿产物清理分开。
 
 **派生会话**：只能从 Conversation 派生，API 在点击时固定来源 Conversation、Session 与当前 leaf，创建尚未初始化的空会话；来源会话有活跃 Run / 会话操作或没有上下文时拒绝。首次任务由 Worker 打开固定的来源 Session 快照，执行 `navigateTree(sourceEntryId)` 与官方 `clone`，再经 `get_session_stats` 写回新 session ID。来源会话之后续跑、reset、软删除不影响该快照。后续 Run 继续使用独立 Session；所有会话共享项目当前 `site/` 与 `artifacts/`，派生和切换均不恢复源码。
 
