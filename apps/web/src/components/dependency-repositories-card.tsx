@@ -212,7 +212,7 @@ export function DependencyRepositoriesCard() {
     <>
       <SettingsSection
         id="dependency-repositories"
-        title="依赖与规则"
+        title="依赖仓库白名单"
         description="统一维护受信仓库及其信任策略。仓库类型、信任模式与网络边界由管理员配置；私有凭据加密保存并按 origin 使用。"
         summary={`${rows.length} 个仓库`}
         action={
@@ -537,7 +537,7 @@ export function DependencyRepositoriesCard() {
               <Input
                 value={form.namespaceRules}
                 onChange={(event) => setForm({ ...form, namespaceRules: event.target.value })}
-                placeholder="@company、com.company、git.company.example/team"
+                placeholder="@company, com.company, git.company.example/team"
               />
             </div>
             <div className="space-y-1.5">
