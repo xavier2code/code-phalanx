@@ -7,6 +7,7 @@ import { auth } from "./auth";
 import { env } from "./env";
 import { HttpError, pgErrorCode } from "./lib/errors";
 import { previewRoutes } from "./routes/preview";
+import { runEventBus } from "./lib/run-event-bus";
 import { registerRoutes } from "./routes";
 
 /**
@@ -68,5 +69,8 @@ export async function buildApp(): Promise<FastifyInstance> {
   // /s/<token> 与 /access/<grant> 由预览域的 Caddy 直接反代到这里；
   // /api/preview/auth 是 forward_auth 子请求。它们不能挂进 app 域的 SPA。
   await app.register(previewRoutes);
+  app.addHook("onClose", async () => {
+    await runEventBus.close();
+  });
   return app;
 }

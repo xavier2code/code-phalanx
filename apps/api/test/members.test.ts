@@ -10,7 +10,8 @@ test("API smoke：成员候选——姓名 / 邮箱模糊搜索、权限、现�
   const target = await newSession(app);
   const disabled = await newSession(app);
   const projectId = await createProject(app, owner);
-  await db.update(users).set({ name: "张三" }).where(eq(users.id, target.userId));
+  const marker = `张${Date.now().toString(36)}`;
+  await db.update(users).set({ name: `目标${marker}` }).where(eq(users.id, target.userId));
   await db.update(users).set({ name: "李四", status: "disabled" }).where(eq(users.id, disabled.userId));
 
   const search = async (q: string, cookie = owner.cookie) => app.inject({
@@ -20,7 +21,7 @@ test("API smoke：成员候选——姓名 / 邮箱模糊搜索、权限、现�
   });
 
   // 姓名与邮箱片段均可；项目 owner 不出现在候选里
-  const byName = await search("张");
+  const byName = await search(marker);
   assert.equal(byName.statusCode, 200, byName.body);
   const byNameUsers = (byName.json() as { users: Array<{ email: string }> }).users;
   assert.equal(byNameUsers.length, 1);
@@ -54,11 +55,11 @@ test("API smoke：成员候选——姓名 / 邮箱模糊搜索、权限、现�
     headers: { cookie: owner.cookie, origin: APP },
   });
   assert.equal(added.statusCode, 201, added.body);
-  const afterAdd = await search("张");
+  const afterAdd = await search(marker);
   assert.deepEqual((afterAdd.json() as { users: unknown[] }).users, []);
 
   // viewer 只有查看权，不能搜索候选
-  const forbidden = await search("张", target.cookie);
+  const forbidden = await search(marker, target.cookie);
   assert.equal(forbidden.statusCode, 403, forbidden.body);
   assert.equal((forbidden.json() as { error: string }).error, "forbidden");
 });
