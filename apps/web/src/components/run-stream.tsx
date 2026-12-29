@@ -3,10 +3,11 @@ import {
   compactionStartLabel,
   type DependencyRequest,
   isTerminalRunStatus,
+  limitRunHistory,
   compactionEndLabel as sharedCompactionEndLabel,
 } from "@phalanx/shared";
 import { Brain, ChevronDown, CircleCheck, Loader2, TriangleAlert } from "lucide-react";
-import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type RefObject, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { MarchDecor } from "@/components/decor";
 import { Markdown } from "@/components/markdown";
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -130,6 +131,7 @@ export function RunStream({
   const dependencyChangedRef = useRef(onDependencyChanged);
   dependencyChangedRef.current = onDependencyChanged;
   const finishedRef = useRef(false);
+  const [showAllHistory, setShowAllHistory] = useState(false);
 
   useEffect(() => {
     const finish = (finalStatus: string) => {
@@ -331,7 +333,7 @@ export function RunStream({
     if (!scroller || !content) return;
     const delta = content.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom;
     if (delta > 0) scroller.scrollTop += delta;
-  }, [entries, messages, tools, error, stick, scrollRef]);
+  }, [entries, messages, tools, error, stick, scrollRef, showAllHistory]);
 
   const scrollToBottom = () => {
     const scroller = scrollRef.current;
@@ -343,7 +345,14 @@ export function RunStream({
     setStick(true);
   };
 
-  const visibleEntries = entries.filter((entry) => entry.type === "tool" || messages[entry.key]);
+  const visibleEntries = useMemo(
+    () => entries.filter((entry) => entry.type === "tool" || messages[entry.key]),
+    [entries, messages],
+  );
+  const { displayedEntries, hiddenEntryCount } = useMemo(
+    () => limitRunHistory(visibleEntries, showAllHistory),
+    [visibleEntries, showAllHistory],
+  );
   const finalMessage = Object.entries(messages)
     .filter(([, message]) => message.stopReason === "stop")
     .sort((a, b) => a[1].turnSeq - b[1].turnSeq || a[1].messageSeq - b[1].messageSeq)
@@ -416,13 +425,20 @@ export function RunStream({
         {compactionNote && <p className="text-xs text-muted-foreground">{compactionNote}</p>}
 
         <div className="space-y-3" aria-live="polite">
-          {visibleEntries.length === 0 && dependencyRequests.length === 0 && (
+          {displayedEntries.length === 0 && dependencyRequests.length === 0 && (
             <p className="py-6 text-center text-xs text-muted-foreground">
               {active ? "等待 Agent 输出…" : "本次旧版记录没有详细时间线"}
             </p>
           )}
-          {visibleEntries.map((entry, index) => {
-            const previous = visibleEntries[index - 1];
+          {(showAllHistory || hiddenEntryCount > 0) && (
+            <div className="text-center">
+              <Button type="button" variant="ghost" size="xs" onClick={() => setShowAllHistory((value) => !value)}>
+                {showAllHistory ? "收起较早过程" : `显示更早的 ${hiddenEntryCount} 条过程`}
+              </Button>
+            </div>
+          )}
+          {displayedEntries.map((entry, index) => {
+            const previous = displayedEntries[index - 1];
             const showTurn = entry.turnSeq > 0 && entry.turnSeq !== previous?.turnSeq;
             let content = null;
             if (entry.type === "tool") {
@@ -441,7 +457,7 @@ export function RunStream({
                       <ThinkingBlock
                         key={`${block.kind}:${block.index}`}
                         text={block.text}
-                        active={active && thinkingActive && index === visibleEntries.length - 1}
+                        active={active && thinkingActive && index === displayedEntries.length - 1}
                       />
                     ))}
                     {!isFinal &&
