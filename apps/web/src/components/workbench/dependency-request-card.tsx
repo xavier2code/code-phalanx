@@ -221,27 +221,34 @@ export function DependencyRequestCard({
           </div>
         )}
         {request.status === "pending_approval" && canApprove && (
-          <div className="flex flex-wrap gap-2 border-t border-border/60 pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="xs"
-              disabled={decision.isPending}
-              onClick={() => decision.mutate({ value: "deny" })}
-            >
-              <CircleX />
-              不允许
-            </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              size="xs"
-              disabled={decision.isPending}
-              onClick={() => decision.mutate({ value: "allow" })}
-            >
-              <CircleCheck />
-              允许
-            </Button>
+          <div className="space-y-2 border-t border-border/60 pt-2">
+            {request.riskFlags.includes("install_scripts") && (
+              <p className="text-[10px] text-warning">
+                批准后将在隔离安装容器内执行依赖包安装脚本，请确认来源可信。
+              </p>
+            )}
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="xs"
+                disabled={decision.isPending}
+                onClick={() => decision.mutate({ value: "deny" })}
+              >
+                <CircleX />
+                不允许
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="xs"
+                disabled={decision.isPending}
+                onClick={() => decision.mutate({ value: "allow" })}
+              >
+                <CircleCheck />
+                允许
+              </Button>
+            </div>
           </div>
         )}
         {["pending_repository_approval", "pending_approval"].includes(request.status) && !canApprove && (

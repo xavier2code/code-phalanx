@@ -48,6 +48,8 @@ export interface DependencyAdapterContext {
   repositories: DependencyRepositoryRow[];
   /** 实际构件可用的系统 / 一次性 URL 规则，可能多于直接依赖的仓库配置。 */
   downloadRepositories: DependencyRepositoryRow[];
+  /** 仅人工审批通过且存在安装脚本风险时，安装阶段才允许执行依赖脚本。 */
+  allowInstallScripts: boolean;
   credentials: Map<string, RepositoryCredential>;
   staging: string;
   cache: string;
@@ -187,6 +189,13 @@ export async function requiresApproval(
 ): Promise<boolean> {
   if (riskFlags.length > 0) return true;
   return repositories.some((repository) => repository.trust_mode === "source_only");
+}
+
+export function installScriptsApproved(
+  request: Pick<DependencyRequestRow, "decision" | "risk_flags">,
+): boolean {
+  const approved = request.decision === "allow" || request.decision === "allow_whitelist";
+  return approved && request.risk_flags.includes("install_scripts");
 }
 
 export function hashText(value: string): string {

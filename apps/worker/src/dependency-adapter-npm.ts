@@ -11,7 +11,22 @@ import { runDependencyContainer } from "./sandbox";
 import { assertSiteGateAt } from "./site-gate";
 import { chownRecursive } from "./workspace";
 
-async function npmContext(context: DependencyAdapterContext) {
+export interface NpmScriptPolicy {
+  configLine: string;
+  installCommand: string[];
+  env: Record<string, string>;
+}
+
+export function npmScriptPolicy(allowInstallScripts: boolean): NpmScriptPolicy {
+  const value = allowInstallScripts ? "false" : "true";
+  return {
+    configLine: `ignore-scripts=${value}`,
+    installCommand: allowInstallScripts ? ["npm", "ci"] : ["npm", "ci", "--ignore-scripts"],
+    env: { NPM_CONFIG_IGNORE_SCRIPTS: value },
+  };
+}
+
+async function npmContext(context: DependencyAdapterContext, policy: NpmScriptPolicy) {
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
@@ -20,7 +35,7 @@ async function npmContext(context: DependencyAdapterContext) {
   const defaultWorkingUrl = repositoryWorkingUrl(defaultRepository, context.request);
   const lines = [
     `registry=${defaultWorkingUrl.replace(/\/$/, "")}/`,
-    "ignore-scripts=true",
+    policy.configLine,
     "audit=false",
     "fund=false",
     "update-notifier=false",
@@ -51,13 +66,18 @@ async function npmContext(context: DependencyAdapterContext) {
   return {
     configDir,
     secretDir: ca.dir,
-    extraEnv: { ...ca.env, NPM_CONFIG_REGISTRY: defaultWorkingUrl },
+    extraEnv: { ...ca.env, NPM_CONFIG_REGISTRY: defaultWorkingUrl, ...policy.env },
     networkTargets: repositoryNetworkTargets(context.downloadRepositories),
   };
 }
 
-async function runNpm(context: DependencyAdapterContext, command: string[], network: "registry" | "none") {
-  const options = await npmContext(context);
+async function runNpm(
+  context: DependencyAdapterContext,
+  command: string[],
+  network: "registry" | "none",
+  policy = npmScriptPolicy(false),
+) {
+  const options = await npmContext(context, policy);
   return runDependencyContainer({
     containerName: `phalanx-dependency-${context.request.id}-${network === "registry" ? "npm" : "build"}-${command[1] ?? "run"}`,
     stagingSiteDir: context.staging,
@@ -116,7 +136,8 @@ export const npmAdapter: DependencyAdapter = {
     return { ...result, manifestText, lockText };
   },
   async install(context) {
-    await runNpm(context, ["npm", "ci", "--ignore-scripts"], "registry");
+    const policy = npmScriptPolicy(context.allowInstallScripts);
+    await runNpm(context, policy.installCommand, "registry", policy);
     await runNpm(context, ["npm", "run", "build"], "none");
     await assertSiteGateAt(context.staging);
     return {

@@ -6,6 +6,7 @@ import { getDependencyAdapter } from "./dependency-adapters";
 import {
   deserializeRepository,
   hashText,
+  installScriptsApproved,
   loadDependencyRepositories,
   matchResolutionArtifacts,
   requiresApproval,
@@ -90,6 +91,7 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
     request,
     repositories,
     downloadRepositories,
+    allowInstallScripts: installScriptsApproved(request),
     credentials,
     root,
     staging: path.join(root, "site"),

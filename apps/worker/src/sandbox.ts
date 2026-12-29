@@ -147,7 +147,6 @@ export async function runDependencyContainer(opts: {
     "--memory", "1024m", "--memory-swap", "1536m", "--cpus", String(env.RUN_CPUS),
     ...hardenedArgs(opts.network === "registry" ? "dependencyInstall" : "oneShot"),
     "--user", `${RUNNER_UID}:${RUNNER_GID}`,
-    "-e", "NPM_CONFIG_IGNORE_SCRIPTS=true",
     "-e", "NPM_CONFIG_AUDIT=false",
     "-e", "NPM_CONFIG_FUND=false",
     "-e", "NPM_CONFIG_UPDATE_NOTIFIER=false",

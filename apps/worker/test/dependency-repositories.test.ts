@@ -12,9 +12,14 @@ import {
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.CREDENTIALS_ENC_KEY ??= "0".repeat(64);
 const { upsertMavenDependencies } = await import("../src/dependency-adapter-maven");
-const { deserializeRepository, matchResolutionArtifacts, selectRepositories, exactOneTimeArtifactRule } = await import(
-  "../src/dependency-repositories"
-);
+const { npmScriptPolicy } = await import("../src/dependency-adapter-npm");
+const {
+  deserializeRepository,
+  exactOneTimeArtifactRule,
+  installScriptsApproved,
+  matchResolutionArtifacts,
+  selectRepositories,
+} = await import("../src/dependency-repositories");
 
 const repository = { name: "候选仓库", repositoryKind: "remote", trustMode: "source_only" } as const;
 const npmInput = {
@@ -203,6 +208,25 @@ assert.throws(() =>
   }),
 );
 console.log("✓ 内部私有候选必须提供显式内网 CIDR");
+
+assert.equal(installScriptsApproved({ decision: null, risk_flags: ["install_scripts"] }), false);
+assert.equal(installScriptsApproved({ decision: "allow", risk_flags: [] }), false);
+assert.equal(installScriptsApproved({ decision: "deny", risk_flags: ["install_scripts"] }), false);
+assert.equal(installScriptsApproved({ decision: "allow", risk_flags: ["install_scripts"] }), true);
+assert.equal(installScriptsApproved({ decision: "allow_whitelist", risk_flags: ["install_scripts"] }), true);
+const blockedScripts = npmScriptPolicy(false);
+assert.deepEqual(blockedScripts, {
+  configLine: "ignore-scripts=true",
+  installCommand: ["npm", "ci", "--ignore-scripts"],
+  env: { NPM_CONFIG_IGNORE_SCRIPTS: "true" },
+});
+const allowedScripts = npmScriptPolicy(true);
+assert.deepEqual(allowedScripts, {
+  configLine: "ignore-scripts=false",
+  installCommand: ["npm", "ci"],
+  env: { NPM_CONFIG_IGNORE_SCRIPTS: "false" },
+});
+console.log("✓ 仅人工审批通过且存在 install_scripts 风险时放开 npm 安装脚本");
 
 const pom = `<project><dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>managed</artifactId><version>1.0.0</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>core</artifactId><version>1.0.0</version></dependency></dependencies></project>`;
 const updated = upsertMavenDependencies(pom, [
