@@ -106,6 +106,7 @@ def mk_ws(name, scenario_settings, skills=None, platform_skills=None, mcp=False)
     with open(os.path.join(ws, ".pi-run/agent/settings.json"), "w") as f:
         json.dump(scenario_settings, f)
     if mcp:
+        os.makedirs(os.path.join(ws, ".pi-run", "mcp"))
         with open(os.path.join(ws, ".pi-run/agent/mcp.json"), "w") as f:
             json.dump({"mcpServers": {"phalanx_dependencies": {
                 "command": "node", "args": ["/opt/dependency-mcp/server.mjs"], "exposure": "direct",
