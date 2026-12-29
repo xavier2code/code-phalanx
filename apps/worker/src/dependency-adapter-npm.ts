@@ -26,6 +26,17 @@ export function npmScriptPolicy(allowInstallScripts: boolean): NpmScriptPolicy {
   };
 }
 
+export function npmCredentialLines(
+  repositoryUrl: string,
+  credential: { authType: "basic" | "bearer"; username: string | null; secret: string },
+): string[] {
+  const url = new URL(repositoryUrl);
+  const prefix = `//${url.host}${url.pathname.replace(/\/$/, "")}/`;
+  if (credential.authType === "bearer") return [`${prefix}:_authToken=${credential.secret}`];
+  const encoded = Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64");
+  return [`${prefix}:_auth=${encoded}`];
+}
+
 async function npmContext(context: DependencyAdapterContext, policy: NpmScriptPolicy) {
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
@@ -49,15 +60,7 @@ async function npmContext(context: DependencyAdapterContext, policy: NpmScriptPo
     }
     const credential = context.credentials.get(repository.id);
     if (!credential) continue;
-    const url = new URL(repository.url);
-    const prefix = `//${url.host}${url.pathname.replace(/\/$/, "")}/`;
-    if (credential.authType === "bearer")
-      lines.push(`${prefix}:_token=${credential.secret}`, `${prefix}:always-auth=true`);
-    else
-      lines.push(
-        `${prefix}:_auth=${Buffer.from(`${credential.username ?? ""}:${credential.secret}`).toString("base64")}`,
-        `${prefix}:always-auth=true`,
-      );
+    lines.push(...npmCredentialLines(repository.url, credential));
   }
   await writeFile(path.join(configDir, "npmrc"), `${lines.join("\n")}\n`, { mode: 0o644 });
   const ca = await writeCaBundles(root, context.credentials);

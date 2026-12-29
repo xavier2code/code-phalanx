@@ -12,7 +12,7 @@ import {
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.CREDENTIALS_ENC_KEY ??= "0".repeat(64);
 const { upsertMavenDependencies } = await import("../src/dependency-adapter-maven");
-const { npmScriptPolicy } = await import("../src/dependency-adapter-npm");
+const { npmCredentialLines, npmScriptPolicy } = await import("../src/dependency-adapter-npm");
 const {
   deserializeRepository,
   exactOneTimeArtifactRule,
@@ -227,6 +227,24 @@ assert.deepEqual(allowedScripts, {
   env: { NPM_CONFIG_IGNORE_SCRIPTS: "false" },
 });
 console.log("✓ 仅人工审批通过且存在 install_scripts 风险时放开 npm 安装脚本");
+
+assert.deepEqual(
+  npmCredentialLines("https://registry.npmjs.org/three", {
+    authType: "basic",
+    username: "user",
+    secret: "pass",
+  }),
+  ["//registry.npmjs.org/three/:_auth=dXNlcjpwYXNz"],
+);
+assert.deepEqual(
+  npmCredentialLines("https://npm.internal.example/team", {
+    authType: "bearer",
+    username: null,
+    secret: "token-1",
+  }),
+  ["//npm.internal.example/team/:_authToken=token-1"],
+);
+console.log("✓ npm 凭据只输出受支持的 _auth / _authToken，不写已废弃的 always-auth");
 
 const pom = `<project><dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>managed</artifactId><version>1.0.0</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>core</artifactId><version>1.0.0</version></dependency></dependencies></project>`;
 const updated = upsertMavenDependencies(pom, [
