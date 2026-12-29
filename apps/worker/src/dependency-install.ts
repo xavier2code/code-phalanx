@@ -48,10 +48,10 @@ export function dependencyResultPrompt(request: DependencyRequestRow): string {
     request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`).join(", ") ||
     `${request.name}@${request.version}`;
   if (request.status === "succeeded")
-    return `平台已在隔离容器中完成 ${request.ecosystem} 依赖变更集（${specs}）安装，构建与验证通过，项目依赖基线已更新。请继续完成当前任务并执行项目构建。`;
+    return `平台已在隔离容器中完成 ${request.ecosystem} 依赖包变更（${specs}）安装，构建与验证通过，项目依赖基线已更新。请继续完成当前任务并执行项目构建。`;
   if (request.status === "denied")
-    return `平台未允许 ${request.ecosystem} 依赖变更集（${specs}）。请改用项目已有依赖或原生能力完成当前任务，不要重复申请同一变更集。`;
-  return `平台未能完成 ${request.ecosystem} 依赖变更集（${specs}），正式项目依赖未改变。原因：${request.error ?? "未知错误"}。请修复或改用已有依赖，不要反复申请同一变更集。`;
+    return `平台未允许 ${request.ecosystem} 依赖包变更（${specs}）。请改用项目已有依赖或原生能力完成当前任务，不要重复申请同一批依赖。`;
+  return `平台未能完成 ${request.ecosystem} 依赖包变更（${specs}），正式项目依赖未改变。原因：${request.error ?? "未知错误"}。请修复或改用已有依赖，不要反复申请同一批依赖。`;
 }
 
 async function prepareStaging(request: DependencyRequestRow) {

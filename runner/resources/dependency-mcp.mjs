@@ -21,7 +21,7 @@ server.registerTool(
   {
     title: "下载并安装依赖",
     description:
-      "同步处理依赖 ChangeSet：先匹配系统 URL 白名单，再按规则解析、审批、隔离安装并返回最终结果。dependencyUrl 是无版本、可注册的依赖级 URL；downloadUrl 是当前精确版本实际下载的完整 URL。调用会等待整个流程结束，不要并行发起其他构建。",
+      "同步处理依赖变更审批：先匹配系统 URL 白名单，再按规则解析、审批、隔离安装并返回最终结果。dependencyUrl 是无版本、可注册的依赖级 URL；downloadUrl 是当前精确版本实际下载的完整 URL。调用会等待整个流程结束，不要并行发起其他构建。",
     inputSchema: {
       ecosystem: z.enum(["npm", "maven", "gradle", "go"]),
       dependencies: z

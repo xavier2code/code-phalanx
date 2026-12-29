@@ -143,7 +143,7 @@ export function DependencyRequestCard({
       >
         <div className="flex flex-wrap items-center gap-2">
           <PackagePlus className="size-4 text-primary" />
-          <h3 className="text-xs font-semibold">依赖变更集 · {request.ecosystem}</h3>
+          <h3 className="text-xs font-semibold">依赖包变更 · {request.ecosystem}</h3>
           <code className="rounded bg-background/80 px-1.5 py-0.5 text-xs">
             {request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`).join(", ") ||
               `${request.name}@${request.version}`}
