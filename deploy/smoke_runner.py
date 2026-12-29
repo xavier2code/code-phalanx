@@ -127,10 +127,12 @@ def start_dependency_channel_stub(ws):
   done
   sleep 0.1
 done'''
-    return subprocess.Popen([
-        "docker", "run", "--rm", "--network", "none", "--user", "0:0",
+    name = f"phalanx-smoke-mcp-stub-{uuid.uuid4().hex[:8]}"
+    process = subprocess.Popen([
+        "docker", "run", "--rm", "--name", name, "--network", "none", "--user", "0:0",
         "-v", f"{ws}:/workspace", IMAGE, "sh", "-lc", script,
     ])
+    return process, name
 
 
 def pi_rpc(ws, scenario, session_id, timeout=180):
@@ -269,12 +271,12 @@ def main():
 
     print("\n[2c] 平台同步依赖 MCP：Worker 写回结果后工具才返回")
     ws = mk_ws("dependency-mcp", BASE_SETTINGS, mcp=True)
-    channel = start_dependency_channel_stub(ws)
+    channel, channel_name = start_dependency_channel_stub(ws)
     try:
         records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
     finally:
-        channel.terminate()
-        channel.wait(timeout=5)
+        subprocess.run(["docker", "rm", "-f", channel_name], capture_output=True, text=True, timeout=15)
+        channel.wait(timeout=15)
     calls = tool_calls(records)
     call = next((c for c in calls if c["tool"] == "mcp__phalanx_dependencies__request_download"), None)
     check(call is not None and not call["isError"], "平台依赖 MCP 在加固 Runner 中注册并执行", stderr[-400:])
