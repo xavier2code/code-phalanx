@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { SettingsSection } from "@/components/settings-section";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,15 +58,13 @@ export function EgressAllowlistCard() {
   const canSave = data !== undefined && invalid.length === 0 && (hostsChanged || enabledChanged);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">出站网络白名单</CardTitle>
-        <CardDescription>
-          默认关闭，Agent 容器可以访问任意外网。开启后只允许访问下方域名的 443 端口，其余出站一律拒绝。
-          模型供应商、GitHub、npm / pypi 已自动包含；自定义模型服务的地址会随凭据自动加入。
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-5">
+    <SettingsSection
+      id="egress"
+      title="出站网络白名单"
+      description="默认关闭，Agent 容器可以访问任意外网。开启后只允许访问下方域名的 443 端口，其余出站一律拒绝；模型供应商、GitHub、npm / pypi 与自定义模型服务地址会自动包含。"
+      summary={data ? (invalid.length > 0 ? "有未保存的格式错误" : canSave ? "有未保存修改" : `${data.enabled ? "已启用" : "未启用"} · ${data.customHosts.length} 条自定义域名`) : "加载中…"}
+    >
+      <div className="space-y-5">
         {state.isLoading && <Skeleton className="h-40 w-full" />}
         {state.isError && <ErrorState message={errorMessage(state.error)} onRetry={() => void state.refetch()} />}
         {data && (
@@ -105,7 +103,7 @@ export function EgressAllowlistCard() {
             </section>
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </SettingsSection>
   );
 }
