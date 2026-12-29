@@ -303,7 +303,7 @@ data/
 | `PATCH/DELETE /api/conversations/:conversationId` | 已实现 | 本人重命名 / 软删除；活跃 Run 或会话操作期间禁止删除，派生出的其他会话独立保留 |
 | `POST /api/conversations/:conversationId/derive` | 已实现 | 从本人会话的当前 leaf 创建独立派生会话，固定来源 Session / Entry 快照；允许多次派生，只复制 Pi 上下文，不恢复源码 |
 | `POST /api/conversations/:conversationId/runs` | 已实现 | 每次提交在选中会话下创建新 Run，复用会话 Pi Session；项目级活跃 Run 与会话操作互斥 |
-| `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 仅本人 Run；每条带 `isMine`、`queuePosition`（按全局 FIFO `created_at` 算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
+| `GET /api/runs/active` | 已实现 | 跨项目的活跃运行（顶栏指示器与完成通知用）。可见性 = 仅本人 Run；每条带 `isMine`、`queuePosition`（按全局 FIFO `created_at, id` 用一次 `row_number()` 窗口查询计算，1 = 下一个执行）与 `estimatedWaitSec`（取最近 50 次成功运行的中位耗时 × `ceil(ahead / concurrency)` 批，没有历史数据时为 `null`，不编 ETA）；另返回全局 `running` / `queued` / `concurrency`。**必须注册在 `/runs/:runId` 之前** |
 | `GET /api/runs/:runId/events` | 已实现 | SSE，支持 `?after=seq` 与 `Last-Event-ID`，终态补发 `event: done`；连接建立先发 `: connected` 注释帧。Worker 写入 `run_events` 时在同一条 SQL 里 `pg_notify('phalanx_run_events', run_id)`，API 进程共享一个 LISTEN 连接并按 runId 分发；通知只带 ID，事件仍按 `lastSeq` 补拉，另有 5 秒兜底查询覆盖断线 / 丢通知 |
 | `GET /api/projects/:id/preview` | 已实现 | 平台成员当前预览入口：读取 `current_preview_run_id`，302 到预览域 `/access/<5 分钟签名 grant>`；iframe 与新窗口统一走这里，不直接暴露 `/p/` |
 | `GET /access/<grant>`（预览域） | 已实现 | 验证换证 grant 与 Run，种预览域独立的 `phalanx_preview` HttpOnly cookie（2 小时），302 到 `/p/`。Host 不是 `PREVIEW_BASE_URL` 时 404 |
