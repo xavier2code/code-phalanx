@@ -2,7 +2,8 @@ import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { rm } from "node:fs/promises";
 import { pool } from "./db";
 import { dependencyResultPrompt, discardDependencyRequest, installDependencyRequest } from "./dependency-install";
-import { actionableDependencyRequest, DependencyRequestTracker, loadDependencyRequest } from "./dependency-requests";
+import { startDependencyMcpChannel } from "./dependency-mcp-channel";
+import { actionableDependencyRequest, loadDependencyRequest } from "./dependency-requests";
 import { env } from "./env";
 import { PiEventNormalizer, RunRecorder, type UsageTotals } from "./events";
 import { cleanupRunBaseline, createRunBaseline } from "./file-snapshots";
@@ -144,6 +145,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
   const containerName = `phalanx-run-${run.id}`;
 
   let child: ChildProcessWithoutNullStreams | null = null;
+  let mcpChannel: Awaited<ReturnType<typeof startDependencyMcpChannel>> | null = null;
   let stderrTail = "";
   let timeoutTimer: NodeJS.Timeout | undefined;
   let cancelTimer: NodeJS.Timeout | undefined;
@@ -192,6 +194,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const projectMemory = await loadProjectMemoryState(run.projectId);
     const personalMemory = await loadPersonalMemoryState(run.userId, run.projectId);
     await writeAgentDir(run, credential, combinedMemoryPrompt(projectMemory, personalMemory));
+    mcpChannel = await startDependencyMcpChannel(run, recorder);
     await fixOwnership(run.projectId);
     const beforeFingerprint = run.initialOutputHash ?? (await fingerprintRunOutputs(run.projectId));
     if (!run.initialOutputHash) {
@@ -246,19 +249,9 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const rpc = new PiRpc(procChild.stdin, procChild.stdout);
     const normalizer = new PiEventNormalizer(recorder);
     const memoryTracker = new ProjectMemoryToolTracker();
-    const dependencyTracker = new DependencyRequestTracker();
-    const dependencyTasks = new Set<Promise<void>>();
-    const drainDependencyTasks = async () => {
-      await Promise.all([...dependencyTasks]);
-    };
     const followUpTracker = new FollowUpToolTracker();
     const skillSuggestionTracker = new SkillSuggestionToolTracker();
     rpc.onRecord((record) => {
-      const task = dependencyTracker
-        .handle(run.projectId, run.conversationId, run.id, record, recorder)
-        .catch((err) => console.error("[worker] dependency request error:", err))
-        .finally(() => dependencyTasks.delete(task));
-      dependencyTasks.add(task);
       void memoryTracker
         .handle(run.projectId, run.id, record)
         .catch((err) => console.error("[worker] memory suggestion error:", err));
@@ -406,7 +399,6 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
 
     const processDependencyRequests = async (): Promise<"done" | "waiting" | "finished"> => {
       for (let round = 0; round < 8; round += 1) {
-        await drainDependencyTasks();
         const request = await actionableDependencyRequest(run.id);
         if (!request) return "done";
         if (request.status === "pending_approval" || request.status === "pending_repository_approval") {
@@ -557,6 +549,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     console.error(`[worker] run ${run.id} failed:`, err);
   } finally {
     clearTimers();
+    await mcpChannel?.close();
     await rmContainerForce(containerName);
     try {
       child?.kill("SIGTERM");

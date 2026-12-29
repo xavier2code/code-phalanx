@@ -38,9 +38,17 @@ const decisionBody = z.object({
   rules: z.array(ruleBody).max(10).optional(),
 });
 
-async function resumeRun(tx: any, runId: string, requestId: string, now: Date) {
+async function resumeRun(tx: any, runId: string, requestId: string, now: Date, executionMode: "blocking" | "legacy") {
   const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("update");
   if (run?.status !== "waiting_approval") return;
+  if (executionMode === "blocking") {
+    // 同步 MCP：Pi 和 Worker 仍在原工具调用上等待，不重新排队、不释放进程。
+    await tx
+      .update(runs)
+      .set({ status: "running", resumeDependencyRequestId: null, updatedAt: now })
+      .where(eq(runs.id, run.id));
+    return;
+  }
   await tx
     .update(runs)
     .set({
@@ -192,7 +200,7 @@ export async function dependencyRoutes(app: FastifyInstance) {
         })
         .where(eq(dependencyRequests.id, id))
         .returning();
-      await resumeRun(tx, current.runId, current.id, now);
+      await resumeRun(tx, current.runId, current.id, now, current.executionMode as "blocking" | "legacy");
       return updated;
     });
     return { request };

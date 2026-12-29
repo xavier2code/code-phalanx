@@ -31,6 +31,7 @@ test("API smoke：依赖人工审批——允许、拒绝、Run 恢复与例外�
       name: "lodash-es",
       version: "4.17.21",
       reason: "数据分组",
+      executionMode: "legacy",
     })
     .returning();
   await db.update(runs).set({ resumeDependencyRequestId: request!.id }).where(sql`${runs.id} = ${runId}`);
@@ -62,6 +63,7 @@ test("API smoke：依赖人工审批——允许、拒绝、Run 恢复与例外�
       name: "moment",
       version: "2.30.1",
       reason: "日期处理",
+      executionMode: "legacy",
     })
     .returning();
   const denied = await app.inject({
@@ -94,6 +96,7 @@ test("API smoke：依赖人工审批——允许、拒绝、Run 恢复与例外�
       name: "dayjs",
       version: "1.11.13",
       reason: "日期格式化",
+      executionMode: "legacy",
     })
     .returning();
   const legacyDecision = await app.inject({
@@ -249,6 +252,7 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
     pid: string,
     cid: string,
     suffix: string,
+    executionMode: "blocking" | "legacy" = "legacy",
   ) {
     const runId = await insertRun(session, pid, `候选 ${suffix}`, "waiting_approval", cid);
     const [request] = await db
@@ -264,6 +268,7 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
         dependencies: [dependency],
         candidateRepositories: [candidate],
         status: "pending_repository_approval",
+        executionMode,
         reason: "测试候选白名单",
       })
       .returning();
@@ -302,7 +307,7 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
     headers: { cookie: s.cookie, origin: APP },
   });
 
-  const persisted = await candidateRequest(s, projectId, conversationId, "persist");
+  const persisted = await candidateRequest(s, projectId, conversationId, "persist", "blocking");
   const mismatch = await app.inject({
     method: "POST",
     url: `/api/dependency-requests/${persisted.request.id}/decision`,
@@ -336,6 +341,16 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
     .where(sql`${dependencyRepositories.url} = ${candidate.url}`);
   assert.equal(globalRule?.name, "Axis 系统规则");
   assert.equal(globalRule?.trustMode, "allow_all");
+  const blockingResumed = await app.inject({
+    method: "GET",
+    url: `/api/runs/${persisted.runId}`,
+    headers: { cookie: s.cookie },
+  });
+  const blockingRun = (blockingResumed.json() as { run: { status: string; resumeDependencyRequestId: string | null } })
+    .run;
+  assert.equal(blockingRun.status, "running", "同步 MCP 审批后保留原进程，不重新排队");
+  assert.equal(blockingRun.resumeDependencyRequestId, null);
+  await db.update(runs).set({ status: "canceled", finishedAt: new Date() }).where(sql`${runs.id} = ${persisted.runId}`);
   await app.inject({
     method: "POST",
     url: `/api/runs/${persisted.runId}/cancel`,

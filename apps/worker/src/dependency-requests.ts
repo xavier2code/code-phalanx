@@ -17,6 +17,7 @@ export interface DependencyRequestRow {
   repositories: Array<Record<string, any>>;
   candidate_repositories: Array<Record<string, any>>;
   one_time_repositories: Array<Record<string, any>>;
+  execution_mode: "blocking" | "legacy";
   resolved_artifacts: Array<Record<string, any>>;
   risk_flags: string[];
   lock_diff: Record<string, any>;
@@ -75,23 +76,23 @@ export function serializeDependencyRequest(request: DependencyRequestRow) {
   };
 }
 
-async function captureDependencyRequest(
+export async function createDependencyRequest(
   projectId: string,
   conversationId: string,
   runId: string,
   toolCallId: string,
   args: unknown,
   recorder: RunRecorder,
-): Promise<void> {
+): Promise<DependencyRequestRow> {
   const input = parseDependencyChangeInput(args);
-  if (dlpScan(input.reason, "high").length > 0) return;
+  if (dlpScan(input.reason, "high").length > 0) throw new Error("依赖用途包含高危密钥，已拒绝");
   const { rows: activeRuns } = await pool.query<{ id: string }>(
     `SELECT id FROM runs
       WHERE id = $1 AND project_id = $2 AND conversation_id = $3
         AND status IN ('queued','preparing','running','publishing')`,
     [runId, projectId, conversationId],
   );
-  if (!activeRuns[0]) return;
+  if (!activeRuns[0]) throw new Error("当前运行已结束，不能继续处理依赖申请");
   const repositories = await loadDependencyRepositories(input.ecosystem);
   const serialized = repositories.map(serializeRepository);
   const matched = new Map<string, Record<string, unknown>>();
@@ -133,34 +134,16 @@ async function captureDependencyRequest(
     ],
   );
   if (rows[0]) await emitDependencyRequest(recorder, rows[0]);
-}
-
-/** 与项目记忆工具相同：只有工具执行成功才落库，工具 ID 防重放。 */
-export class DependencyRequestTracker {
-  private calls = new Map<string, unknown>();
-
-  async handle(
-    projectId: string,
-    conversationId: string,
-    runId: string,
-    record: Record<string, any>,
-    recorder: RunRecorder,
-  ): Promise<void> {
-    if (record.toolName !== "mcp__phalanx_dependencies__request_download") return;
-    const id = typeof record.toolCallId === "string" ? record.toolCallId : "";
-    if (!id) return;
-    if (record.type === "tool_execution_start") {
-      this.calls.set(id, record.args ?? {});
-      return;
-    }
-    if (record.type === "tool_execution_end") {
-      const args = this.calls.get(id);
-      this.calls.delete(id);
-      if (args && !record.isError) {
-        await captureDependencyRequest(projectId, conversationId, runId, id, args, recorder);
-      }
-    }
-  }
+  const row =
+    rows[0] ??
+    (
+      await pool.query<DependencyRequestRow>(
+        "SELECT * FROM dependency_requests WHERE run_id = $1 AND tool_call_id = $2",
+        [runId, toolCallId],
+      )
+    ).rows[0];
+  if (!row) throw new Error("依赖申请创建失败");
+  return row;
 }
 
 export async function loadDependencyRequest(id: string): Promise<DependencyRequestRow | null> {

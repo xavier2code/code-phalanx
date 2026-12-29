@@ -24,6 +24,7 @@ import subprocess
 import sys
 import time
 import uuid
+import threading
 
 IMAGE = os.environ.get("RUNNER_IMAGE", "phalanx/pi-runner:local")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -108,9 +109,41 @@ def mk_ws(name, scenario_settings, skills=None, platform_skills=None, mcp=False)
         with open(os.path.join(ws, ".pi-run/agent/mcp.json"), "w") as f:
             json.dump({"mcpServers": {"phalanx_dependencies": {
                 "command": "node", "args": ["/opt/dependency-mcp/server.mjs"], "exposure": "direct",
+                "env": {"PHALANX_DEPENDENCY_MCP_CHANNEL": "/workspace/.pi-run/mcp"},
             }}}, f)
     chown_to_runner(ws)
     return ws
+
+
+def start_dependency_channel_stub(ws):
+    """模拟 Worker 写回结果，验证 MCP 在结果到达前保持 pending。"""
+    directory = os.path.join(ws, ".pi-run", "mcp")
+    os.makedirs(directory, exist_ok=True)
+    stop = threading.Event()
+
+    def worker():
+        while not stop.is_set():
+            for name in os.listdir(directory):
+                if not name.endswith(".request.json"):
+                    continue
+                request_path = os.path.join(directory, name)
+                request_id = name[:-len(".request.json")]
+                try:
+                    with open(request_path, encoding="utf-8") as f:
+                        json.load(f)
+                    time.sleep(0.2)
+                    result_path = os.path.join(directory, f"{request_id}.result.json")
+                    temp_path = result_path + ".tmp"
+                    with open(temp_path, "w", encoding="utf-8") as f:
+                        json.dump({"status": "succeeded", "message": "依赖处理完成：测试依赖已安装"}, f)
+                    os.replace(temp_path, result_path)
+                except (FileNotFoundError, json.JSONDecodeError):
+                    pass
+            time.sleep(0.05)
+
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    return stop, thread
 
 
 def pi_rpc(ws, scenario, session_id, timeout=180):
@@ -247,16 +280,21 @@ def main():
     check("platform-skill=true" in skill_text, "平台 /workspace/platform-skills 进入系统提示技能索引", skill_text)
     check("demo-skill=true" in skill_text, "项目 /workspace/skills（demo-skill）进入系统提示技能索引", skill_text)
 
-    print("\n[2c] 平台依赖 MCP：双 URL 申请，不直接联网下载")
+    print("\n[2c] 平台同步依赖 MCP：Worker 写回结果后工具才返回")
     ws = mk_ws("dependency-mcp", BASE_SETTINGS, mcp=True)
-    records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
+    stop, channel_thread = start_dependency_channel_stub(ws)
+    try:
+        records, stderr = pi_rpc(ws, "dependency", "smoke-dependency-mcp")
+    finally:
+        stop.set()
+        channel_thread.join(timeout=2)
     calls = tool_calls(records)
     call = next((c for c in calls if c["tool"] == "mcp__phalanx_dependencies__request_download"), None)
     check(call is not None and not call["isError"], "平台依赖 MCP 在加固 Runner 中注册并执行", stderr[-400:])
     args = call and call["args"].get("dependencies", [{}])[0]
     check(bool(args) and "dependencyUrl" in args and "downloadUrl" in args,
           "MCP 同时提交依赖级 URL 与完整下载 URL", args)
-    check(call is not None and "依赖下载申请已受理" in call["text"], "MCP 只受理申请，不直接安装", call and call["text"])
+    check(call is not None and "依赖处理完成" in call["text"], "Worker 写回最终结果后 MCP 才返回", call and call["text"])
 
     print("\n[3] pi RPC（error）：provider 失败")
     ws = mk_ws("error", BASE_SETTINGS)

@@ -36,6 +36,7 @@ export const dependencyRequests = pgTable(
       .$type<Array<Record<string, unknown>>>()
       .notNull()
       .default(sql`'[]'::jsonb`),
+    executionMode: text("execution_mode").notNull().default("blocking"),
     resolvedArtifacts: jsonb("resolved_artifacts")
       .$type<Array<Record<string, unknown>>>()
       .notNull()
