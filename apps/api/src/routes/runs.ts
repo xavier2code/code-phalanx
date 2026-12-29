@@ -90,8 +90,7 @@ export async function runRoutes(app: FastifyInstance) {
     const concurrency = await readConcurrency();
     const { rows: aheadRows } = await pool.query<{ id: string; ahead: number }>(
       `SELECT q.id,
-              (SELECT count(*)::int FROM runs o
-                WHERE o.status = 'queued' AND o.created_at < q.created_at) AS ahead
+              (row_number() OVER (ORDER BY q.created_at, q.id) - 1)::int AS ahead
          FROM runs q WHERE q.status = 'queued'`,
     );
     const aheadOf = new Map(aheadRows.map((row) => [row.id, row.ahead]));
