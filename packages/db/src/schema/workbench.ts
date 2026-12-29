@@ -166,6 +166,8 @@ export const runs = pgTable(
     lockedAt: timestamp("locked_at", { withTimezone: true }),
     containerId: text("container_id"),
     cancelRequestedAt: timestamp("cancel_requested_at", { withTimezone: true }),
+    /** 运行产物已过期清理的时间；Run 元数据与最终回复仍保留 */
+    artifactsExpiredAt: timestamp("artifacts_expired_at", { withTimezone: true }),
     startedAt: timestamp("started_at", { withTimezone: true }),
     finishedAt: timestamp("finished_at", { withTimezone: true }),
     durationMs: integer("duration_ms"),

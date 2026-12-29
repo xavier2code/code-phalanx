@@ -5,6 +5,7 @@ import { pool } from "./db";
 import { env } from "./env";
 import { executeRun } from "./executor";
 import { executeSessionOperation } from "./session";
+import { maybeCleanupRunRetention } from "./run-retention";
 import { claimNextSkillImport, executeSkillImport } from "./skill-import";
 import { expireStaleSkillSuggestions } from "./skill-evolution";
 import { readWorkerRuntimeSettings, type WorkerRuntimeSettings } from "./platform-settings";
@@ -130,7 +131,10 @@ async function main(): Promise<void> {
   while (!stopping) {
     try {
       const didWork = await tick();
-      if (!didWork) await sleep(1500);
+      if (!didWork) {
+        maybeCleanupRunRetention();
+        await sleep(1500);
+      }
     } catch (err) {
       console.error("[worker] loop error:", err);
       await sleep(3000);
