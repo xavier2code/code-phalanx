@@ -10,6 +10,8 @@ process.env.CREDENTIALS_ENC_KEY = "0".repeat(64);
 
 const { projectSessionEntry } = await import("../src/run-session");
 const { createRunBaseline, persistRunFileSnapshots } = await import("../src/file-snapshots");
+const { writeAgentDir } = await import("../src/workspace");
+const { encryptSecret } = await import("@phalanx/shared/crypto");
 
 const projected = projectSessionEntry({
   id: "entry-1",
@@ -80,6 +82,22 @@ assert.equal(deleted.storageKey, null);
 assert.ok(rows.some((row) => row.category === "artifact" && row.path === "report.md" && row.changeType === "added"));
 assert.ok(rows.some((row) => row.category === "build" && row.path === "index.html"));
 console.log("✓ 运行基线、增删改 Diff、before 快照、附件与构建清单");
+
+await writeAgentDir(run, {
+  id: "cred-1",
+  provider: "fake",
+  baseUrl: null,
+  apiKind: null,
+  apiKeyEnc: encryptSecret("fake-key", process.env.CREDENTIALS_ENC_KEY!),
+  defaultModel: null,
+});
+const mcpConfig = JSON.parse(await readFile(path.join(root, "workspaces", projectId, ".pi-run/agent/mcp.json"), "utf8"));
+assert.equal(
+  mcpConfig.mcpServers.phalanx_dependencies.timeout,
+  24 * 60 * 60,
+  "同步依赖 MCP 不能沿用 Pi 默认 60 秒超时，否则人工审批期间会提前超时",
+);
+console.log("✓ 同步依赖 MCP 请求超时覆盖完整依赖处理周期");
 
 await rm(root, { recursive: true, force: true });
 console.log("ALL PASSED");

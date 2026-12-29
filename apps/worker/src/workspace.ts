@@ -185,6 +185,8 @@ export async function writeAgentDir(run: GenerateRunRow, credential: CredentialR
             command: "node",
             args: ["/opt/dependency-mcp/server.mjs"],
             exposure: "direct",
+            // 审批与安装可能超过默认的 60 秒；服务端会等待到流程结束或自身 24 小时上限
+            timeout: 24 * 60 * 60,
             env: { PHALANX_DEPENDENCY_MCP_CHANNEL: "/workspace/.pi-run/mcp" },
             description: "平台同步依赖下载；系统 URL 白名单与审批完成后才返回结果",
           },

@@ -28,6 +28,9 @@ services:
       - work_mem=8MB
     volumes:
       - ./data/postgres:/var/lib/postgresql/data
+    # worker 在 host 网络里运行以维护宿主机 DOCKER-USER 链，通过回环端口连接数据库
+    ports:
+      - "127.0.0.1:15432:5432"
     mem_limit: 768m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
@@ -60,9 +63,14 @@ services:
       context: .
       dockerfile: deploy/Dockerfile.worker
     restart: unless-stopped
+    # 出站白名单与依赖安装规则写在宿主机 DOCKER-USER 链，必须使用 host 网络与 NET_ADMIN
+    network_mode: host
+    cap_add:
+      - NET_ADMIN
     env_file: [.env]
     environment:
       - HOST_DATA_DIR=/srv/code-phalanx/data
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@127.0.0.1:15432/${POSTGRES_DB}
     volumes:
       - ./data:/srv/code-phalanx/data
       # worker 需要拉起一次性 runner 容器；Docker socket 只挂给它
