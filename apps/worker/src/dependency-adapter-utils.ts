@@ -8,6 +8,8 @@ import type { DependencyRepositoryRow, RepositoryCredential } from "./dependency
 import type { DependencyRequestRow } from "./dependency-requests";
 import { env } from "./env";
 
+const REPOSITORY_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export function repositoryNetworkTargets(
   repositories: DependencyRepositoryRow[],
   extraHosts: string[] = [],
@@ -57,6 +59,8 @@ export async function loadRepositoryCredentials(
 ): Promise<Map<string, RepositoryCredential>> {
   const result = new Map<string, RepositoryCredential>();
   for (const repository of repositories) {
+    // 一次性规则使用 one-time:* 合成 ID，不存在于 UUID 主键的凭据表。
+    if (!REPOSITORY_UUID_RE.test(repository.id)) continue;
     const { rows } = await pool.query<{
       auth_type: "basic" | "bearer";
       username: string | null;

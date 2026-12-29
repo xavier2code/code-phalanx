@@ -5,6 +5,7 @@ process.env.CREDENTIALS_ENC_KEY ??= "0".repeat(64);
 
 const { pool } = await import("../src/db");
 const { createDependencyRequest } = await import("../src/dependency-requests");
+const { loadRepositoryCredentials } = await import("../src/dependency-adapter-utils");
 const { fakeRecorder } = await import("./it-harness");
 
 let insertedValues: unknown[] = [];
@@ -97,6 +98,22 @@ try {
   assert.equal(request.candidate_repositories.length, 2);
   assert.equal(request.candidate_repositories[0]!.url, "https://registry.npmjs.org/three");
   console.log("✓ 依赖申请 INSERT 列数与 VALUES 参数一致，双依赖快照可正确写入");
+
+  const credentialQueries: unknown[] = [];
+  pool.query = (async (text: string, values: unknown[] = []) => {
+    if (!text.startsWith("SELECT auth_type")) throw new Error(`未预期的 SQL：${text}`);
+    assert.match(String(values[0]), /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+    credentialQueries.push(values[0]);
+    return { rows: [] };
+  }) as typeof pool.query;
+  const credentials = await loadRepositoryCredentials([
+    { id: "11111111-1111-4111-8111-111111111111" } as any,
+    { id: "one-time-artifact:1" } as any,
+    { id: "one-time:candidate:1" } as any,
+  ]);
+  assert.deepEqual(credentialQueries, ["11111111-1111-4111-8111-111111111111"]);
+  assert.equal(credentials.size, 0);
+  console.log("✓ 一次性规则不查询 UUID 凭据表，避免 one-time-artifact 报错");
 } finally {
   await pool.end();
 }
