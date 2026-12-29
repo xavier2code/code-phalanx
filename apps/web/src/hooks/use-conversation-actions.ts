@@ -34,7 +34,7 @@ export function useConversationActions({
   const createConversation = useMutation({
     mutationFn: () => apiFetch<{ conversation: ProjectConversation }>(`/api/projects/${projectId}/conversations`, { method: "POST", json: {} }),
     onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", projectId], (old) => ({
+      qc.setQueriesData<ConversationResponse>({ queryKey: ["conversations", projectId] }, (old) => ({
         conversations: [conversation, ...(old?.conversations ?? []).filter((item) => item.id !== conversation.id)],
       }));
       setExpandedConversationId(null);
@@ -47,7 +47,7 @@ export function useConversationActions({
   const deriveConversation = useMutation({
     mutationFn: (conversationId: string) => apiFetch<{ conversation: ProjectConversation }>(`/api/conversations/${conversationId}/derive`, { method: "POST", json: {} }),
     onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", projectId], (old) => ({
+      qc.setQueriesData<ConversationResponse>({ queryKey: ["conversations", projectId] }, (old) => ({
         conversations: [conversation, ...(old?.conversations ?? []).filter((item) => item.id !== conversation.id)],
       }));
       setExpandedConversationId(conversation.id);
@@ -63,7 +63,7 @@ export function useConversationActions({
     mutationFn: ({ conversationId, name }: { conversationId: string; name: string }) =>
       apiFetch<{ conversation: ProjectConversation }>(`/api/conversations/${conversationId}`, { method: "PATCH", json: { name } }),
     onSuccess: ({ conversation }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", projectId], (old) => ({
+      qc.setQueriesData<ConversationResponse>({ queryKey: ["conversations", projectId] }, (old) => ({
         conversations: (old?.conversations ?? []).map((item) => item.id === conversation.id ? { ...item, ...conversation, runs: item.runs } : item),
       }));
       invalidateWorkbench();
@@ -73,7 +73,7 @@ export function useConversationActions({
   const deleteConversation = useMutation({
     mutationFn: (conversationId: string) => apiFetch(`/api/conversations/${conversationId}`, { method: "DELETE" }),
     onSuccess: (_, conversationId) => {
-      qc.setQueryData<ConversationResponse>(["conversations", projectId], (old) => ({
+      qc.setQueriesData<ConversationResponse>({ queryKey: ["conversations", projectId] }, (old) => ({
         conversations: (old?.conversations ?? []).filter((item) => item.id !== conversationId),
       }));
       if (expandedConversationId === conversationId) setExpandedConversationId(null);
@@ -89,7 +89,7 @@ export function useConversationActions({
       return apiFetch<{ run: Run }>(`/api/conversations/${selectedConversation.id}/runs`, { method: "POST", json: input });
     },
     onSuccess: ({ run }) => {
-      qc.setQueryData<ConversationResponse>(["conversations", projectId], (old) => ({
+      qc.setQueriesData<ConversationResponse>({ queryKey: ["conversations", projectId] }, (old) => ({
         conversations: (old?.conversations ?? []).map((conversation) => conversation.id === run.conversationId
           ? { ...conversation, runs: [...conversation.runs, run] }
           : conversation),

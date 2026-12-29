@@ -44,6 +44,10 @@ interface Props {
   onLocate: (conversationId: string) => void;
   onRename: (conversationId: string, name: string) => Promise<unknown>;
   onDelete: (conversationId: string) => Promise<unknown>;
+  /** 是否还有更多会话可加载 */
+  hasMoreConversations?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
 }
 
 export function ConversationList(props: Props) {
@@ -61,10 +65,7 @@ export function ConversationList(props: Props) {
   const [renameValue, setRenameValue] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<ProjectConversation | null>(null);
   const [pending, setPending] = useState(false);
-  const visibleConversations = useMemo(() => {
-    const query = search.trim().toLocaleLowerCase("zh-CN");
-    return query ? conversations.filter((conversation) => conversation.name.toLocaleLowerCase("zh-CN").includes(query)) : conversations;
-  }, [conversations, search]);
+  const visibleConversations = conversations;
   const derivedByConversation = useMemo(() => {
     const map = new Map<string, ProjectConversation[]>();
     for (const conversation of conversations) {
@@ -127,6 +128,7 @@ export function ConversationList(props: Props) {
             description={search ? "换一个关键词试试" : "新建会话后即可开始创作"}
           />
         ) : (
+          <>
           <ul className="space-y-1">
             {visibleConversations.map((conversation) => {
               const expanded = expandedConversationId === conversation.id;
@@ -158,7 +160,7 @@ export function ConversationList(props: Props) {
                     >
                       <span className="flex items-center gap-1.5">
                         <span className="min-w-0 flex-1 truncate text-xs font-medium">{conversation.name}</span>
-                        <span className="shrink-0 text-xs text-muted-foreground">{conversation.runs.length} 次</span>
+                        <span className="shrink-0 text-xs text-muted-foreground">{conversation.runCount ?? conversation.runs.length} 次</span>
                       </span>
                       <span className="mt-0.5 block text-xs text-muted-foreground">
                         {conversation.derivedFromConversationId ? "派生会话 · " : ""}{formatRelativeTime(conversation.updatedAt)}
@@ -228,12 +230,23 @@ export function ConversationList(props: Props) {
                           </li>
                         );
                       })}
+                      {conversation.hasMoreRuns && (
+                        <li className="px-2 py-2 text-xs text-muted-foreground">仅显示最近 {conversation.runs.length} 次，共 {conversation.runCount ?? conversation.runs.length} 次</li>
+                      )}
                     </ul>
                   </AnimatedDisclosure>
                 </li>
               );
             })}
           </ul>
+          {props.hasMoreConversations && (
+            <div className="pt-2 text-center">
+              <Button type="button" variant="ghost" size="xs" disabled={props.loadingMore} onClick={props.onLoadMore}>
+                {props.loadingMore ? "加载中…" : "加载更多会话"}
+              </Button>
+            </div>
+          )}
+          </>
         )}
       </div>
 

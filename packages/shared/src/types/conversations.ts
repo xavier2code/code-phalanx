@@ -58,6 +58,10 @@ export interface ProjectConversation {
   derivedFromEntryId: string | null;
   sessionStats: SessionStats | null;
   sessionStatsUpdatedAt: string | null;
+  /** 会话总 Run 数；runs 只带最近一页 */
+  runCount?: number;
+  /** 是否还有未包含在 runs 里的更早运行 */
+  hasMoreRuns?: boolean;
   createdAt: string;
   updatedAt: string;
   runs: ConversationRun[];

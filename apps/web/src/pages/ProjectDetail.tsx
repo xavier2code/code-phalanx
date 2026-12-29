@@ -41,7 +41,10 @@ interface CredentialOption {
   defaultModel: string | null;
   isDefault: boolean;
 }
-type ConversationResponse = { conversations: ProjectConversation[] };
+type ConversationResponse = {
+  conversations: ProjectConversation[];
+  pagination?: { limit: number; total: number; hasMore: boolean };
+};
 
 function runForStream(summary: ConversationRun, full?: Run): Run {
   if (full) return full;
@@ -84,6 +87,7 @@ export default function ProjectDetail() {
   const [promptPreset, setPromptPreset] = useState<ComposerPreset | null>(null);
   const [currentPrompt, setCurrentPrompt] = useState("");
   const [conversationSearch, setConversationSearch] = useState("");
+  const [conversationLimit, setConversationLimit] = useState(50);
   const [expandedConversationId, setExpandedConversationId] = useState<string | null>(null);
   const runScrollRef = useRef<HTMLDivElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -117,8 +121,14 @@ export default function ProjectDetail() {
     enabled: !!id,
   });
   const conversations = useQuery({
-    queryKey: ["conversations", id],
-    queryFn: () => apiFetch<ConversationResponse>(`/api/projects/${id}/conversations`),
+    queryKey: ["conversations", id, conversationLimit, conversationSearch, conversationParam, runParam],
+    queryFn: () => {
+      const params = new URLSearchParams({ limit: String(conversationLimit) });
+      if (conversationSearch.trim()) params.set("q", conversationSearch.trim());
+      if (conversationParam) params.set("includeConversation", conversationParam);
+      if (runParam) params.set("includeRun", runParam);
+      return apiFetch<ConversationResponse>(`/api/projects/${id}/conversations?${params.toString()}`);
+    },
     enabled: !!id,
     refetchInterval: (query) =>
       query.state.data?.conversations.some((conversation) =>
@@ -327,7 +337,13 @@ export default function ProjectDetail() {
       canEdit={canEdit}
       archived={archived}
       derivingConversationId={deriveConversation.isPending ? deriveConversation.variables : null}
-      onSearchChange={setConversationSearch}
+      onSearchChange={(value) => {
+        setConversationSearch(value);
+        setConversationLimit(50);
+      }}
+      hasMoreConversations={conversations.data?.pagination?.hasMore ?? false}
+      loadingMore={conversations.isFetching && conversationLimit > 50}
+      onLoadMore={() => setConversationLimit((value) => value + 50)}
       onNew={() => createConversation.mutate()}
       onToggle={(conversationId) =>
         setExpandedConversationId((current) => (current === conversationId ? null : conversationId))
