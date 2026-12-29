@@ -115,7 +115,7 @@ export async function createDependencyRequest(
     `INSERT INTO dependency_requests
        (project_id, conversation_id, run_id, tool_call_id, name, version, reason, status,
         ecosystem, dependencies, repositories, candidate_repositories)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12::jsonb)
      ON CONFLICT (run_id, tool_call_id) DO NOTHING
      RETURNING *`,
     [
