@@ -142,11 +142,33 @@ test("API smoke：多生态系统白名单——公开信任模式、私有凭�
       url: `https://registry.example.org/${randomUUID()}`,
       repositoryKind: "remote",
       trustMode: "allow_all",
+      artifactHosts: ["files.example"],
     },
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(configurablePublic.statusCode, 201, configurablePublic.body);
-  assert.equal((configurablePublic.json() as { repository: { trustMode: string } }).repository.trustMode, "allow_all");
+  const publicRepository = (
+    configurablePublic.json() as {
+      repository: { id: string; trustMode: string; name: string; namespaceRules: string[] };
+    }
+  ).repository;
+  assert.equal(publicRepository.trustMode, "allow_all");
+  const editedPublic = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/dependency-repositories/${publicRepository.id}`,
+    payload: { name: "可配置公开源（已编辑）", trustMode: "namespace_only", namespaceRules: ["@company"] },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(editedPublic.statusCode, 200, editedPublic.body);
+  const editedRepository = (
+    editedPublic.json() as {
+      repository: { name: string; trustMode: string; namespaceRules: string[]; artifactHosts: string[] };
+    }
+  ).repository;
+  assert.equal(editedRepository.name, "可配置公开源（已编辑）");
+  assert.equal(editedRepository.trustMode, "namespace_only");
+  assert.deepEqual(editedRepository.namespaceRules, ["@company"]);
+  assert.deepEqual(editedRepository.artifactHosts, ["files.example"], "PATCH 未提交字段必须保留原值");
 
   const created = await app.inject({
     method: "POST",
@@ -156,9 +178,9 @@ test("API smoke：多生态系统白名单——公开信任模式、私有凭�
       name: "公司 Nexus",
       url: "https://nexus.company.example/repository/maven-group/com/company",
       repositoryKind: "internal_private",
-      trustMode: "source_only",
+      trustMode: "namespace_only",
       networkCidrs: ["10.20.0.0/16"],
-      namespaceRules: [],
+      namespaceRules: ["com.company"],
     },
     headers: { cookie: s.cookie, origin: APP },
   });
@@ -194,7 +216,7 @@ test("API smoke：多生态系统白名单——公开信任模式、私有凭�
       name: "过宽根规则",
       url: "https://registry.example.org/",
       repositoryKind: "remote",
-      trustMode: "source_only",
+      trustMode: "allow_all",
     },
     headers: { cookie: s.cookie, origin: APP },
   });
@@ -227,7 +249,7 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
   await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
   const projectId = await createProject(app, s);
   const conversationId = await insertConversation(s, projectId);
-  const dependencyUrl = `https://repo.maven.apache.org/maven2/${randomUUID()}/axis`;
+  const dependencyUrl = `https://repo.example.test/maven2/${randomUUID()}/axis`;
   const dependency = {
     name: "axis:axis",
     version: "1.4",
@@ -240,7 +262,7 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
     name: "Axis 候选",
     url: dependency.dependencyUrl,
     repositoryKind: "remote",
-    trustMode: "source_only",
+    trustMode: "namespace_only",
     namespaceRules: [],
     artifactHosts: [],
     networkCidrs: [],
@@ -406,4 +428,154 @@ test("API smoke：候选系统白名单——允许一次、管理员持久化�
     headers: { cookie: s.cookie, origin: APP },
   });
   assert.equal(wrongStage.statusCode, 400, "ChangeSet 阶段不能再次加入白名单");
+});
+
+test("API smoke：限定命名空间白名单自动收录依赖并复用已有仓库规则", async () => {
+  const s = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${s.userId}`);
+  const projectId = await createProject(app, s);
+  const conversationId = await insertConversation(s, projectId);
+  const dependencyBase = `https://repo.namespace.test/maven2/namespace-${randomUUID()}`;
+  const firstDependency = {
+    name: "axis:axis",
+    version: "1.4",
+    dependencyUrl: `${dependencyBase}/axis`,
+    downloadUrl: `${dependencyBase}/axis/1.4/axis-1.4.jar`,
+  };
+  const secondDependency = {
+    name: "axis:other",
+    version: "1.4",
+    dependencyUrl: `${dependencyBase}/other`,
+    downloadUrl: `${dependencyBase}/other/1.4/axis-other-1.4.jar`,
+  };
+  const candidate = (dependency: typeof firstDependency) => ({
+    id: "one-time:candidate:1",
+    ecosystem: "maven",
+    name: "Axis 候选",
+    url: dependency.dependencyUrl,
+    repositoryKind: "remote",
+    trustMode: "namespace_only",
+    namespaceRules: [],
+    artifactHosts: [],
+    networkCidrs: [],
+    allowSnapshots: false,
+    enabled: true,
+  });
+  async function pendingRequest(
+    suffix: string,
+    dependency: typeof firstDependency,
+  ): Promise<{ requestId: string; runId: string }> {
+    const runId = await insertRun(s, projectId, `Namespace ${suffix}`, "waiting_approval", conversationId);
+    const [request] = await db
+      .insert(dependencyRequests)
+      .values({
+        projectId,
+        conversationId,
+        runId,
+        toolCallId: `call-namespace-${suffix}`,
+        name: dependency.name,
+        version: dependency.version,
+        ecosystem: "maven",
+        dependencies: [dependency],
+        candidateRepositories: [candidate(dependency)],
+        status: "pending_repository_approval",
+        executionMode: "legacy",
+        reason: "测试限定命名空间白名单",
+      })
+      .returning();
+    await db.update(runs).set({ resumeDependencyRequestId: request!.id }).where(sql`${runs.id} = ${runId}`);
+    return { requestId: request!.id, runId };
+  }
+
+  const first = await pendingRequest("first", firstDependency);
+  const invalidTrustMode = await app.inject({
+    method: "POST",
+    url: `/api/dependency-requests/${first.requestId}/decision`,
+    payload: {
+      decision: "allow_whitelist",
+      rules: [
+        {
+          ...candidate(firstDependency),
+          candidateUrl: firstDependency.dependencyUrl,
+          trustMode: "source_only",
+        },
+      ],
+    },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(invalidTrustMode.statusCode, 400, "仅信任来源模式已移除");
+  const firstDecision = await app.inject({
+    method: "POST",
+    url: `/api/dependency-requests/${first.requestId}/decision`,
+    payload: {
+      decision: "allow_whitelist",
+      rules: [
+        {
+          ...candidate(firstDependency),
+          candidateUrl: firstDependency.dependencyUrl,
+          name: "Axis Namespace 规则",
+          url: dependencyBase,
+          trustMode: "namespace_only",
+          namespaceRules: [],
+        },
+      ],
+    },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(firstDecision.statusCode, 200, firstDecision.body);
+  const [createdRule] = await db
+    .select()
+    .from(dependencyRepositories)
+    .where(sql`${dependencyRepositories.ecosystem} = 'maven' AND ${dependencyRepositories.url} = ${dependencyBase}`);
+  assert.equal(createdRule?.trustMode, "namespace_only");
+  assert.deepEqual(createdRule?.namespaceRules, ["axis:axis"], "默认把本次请求的依赖加入 Namespace 规则");
+  await app.inject({
+    method: "POST",
+    url: `/api/runs/${first.runId}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+
+  const second = await pendingRequest("second", secondDependency);
+  const secondDecision = await app.inject({
+    method: "POST",
+    url: `/api/dependency-requests/${second.requestId}/decision`,
+    payload: {
+      decision: "allow_whitelist",
+      rules: [
+        {
+          ...candidate(secondDependency),
+          candidateUrl: secondDependency.dependencyUrl,
+          name: "不应覆盖的名称",
+          url: dependencyBase,
+          trustMode: "namespace_only",
+          namespaceRules: ["com.extra:extra"],
+        },
+      ],
+    },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(secondDecision.statusCode, 200, secondDecision.body);
+  const rulesAfterSecond = await db
+    .select()
+    .from(dependencyRepositories)
+    .where(sql`${dependencyRepositories.ecosystem} = 'maven' AND ${dependencyRepositories.url} = ${dependencyBase}`);
+  assert.equal(rulesAfterSecond.length, 1, "已有白名单网址只更新 Namespace，不重复创建仓库");
+  assert.equal(rulesAfterSecond[0]?.id, createdRule?.id);
+  assert.equal(rulesAfterSecond[0]?.name, "Axis Namespace 规则", "只更新 Namespace，不覆盖已有规则信息");
+  assert.deepEqual(
+    [...(rulesAfterSecond[0]?.namespaceRules ?? [])].sort(),
+    ["axis:axis", "axis:other", "com.extra:extra"].sort(),
+  );
+  const nestedRules = await db
+    .select()
+    .from(dependencyRepositories)
+    .where(sql`${dependencyRepositories.url} = ${secondDependency.dependencyUrl}`);
+  assert.equal(nestedRules.length, 0, "候选 URL 在已有前缀规则内时不创建嵌套重复规则");
+  await app.inject({
+    method: "POST",
+    url: `/api/runs/${second.runId}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
 });

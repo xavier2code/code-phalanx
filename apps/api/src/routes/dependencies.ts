@@ -15,7 +15,7 @@ const ruleBody = z.object({
   name: z.string().trim().min(1).max(100),
   url: z.string().trim().url(),
   repositoryKind: z.enum(["remote", "internal_private"]),
-  trustMode: z.enum(["source_only", "allow_all", "namespace_only"]),
+  trustMode: z.enum(["allow_all", "namespace_only"]),
   namespaceRules: z.array(z.string().trim().min(1).max(255)).max(50).default([]),
   artifactHosts: z.array(z.string().trim().min(1).max(255)).max(50).default([]),
   networkCidrs: z.array(z.string().trim().min(1).max(64)).max(50).default([]),
@@ -37,6 +37,31 @@ const decisionBody = z.object({
   decision: z.enum(["deny", "allow", "allow_whitelist"]),
   rules: z.array(ruleBody).max(10).optional(),
 });
+
+type RuleBody = z.infer<typeof ruleBody>;
+
+async function saveRuleCredential(
+  tx: any,
+  repositoryId: string,
+  input: RuleBody,
+  userId: string,
+  now: Date,
+): Promise<void> {
+  if (!input.credential) return;
+  const credential = input.credential;
+  const credentialValues = {
+    authType: credential.authType,
+    username: credential.username || null,
+    secretEnc: encryptSecret(credential.secret, env.CREDENTIALS_ENC_KEY),
+    caBundleEnc: credential.caBundle ? encryptSecret(credential.caBundle, env.CREDENTIALS_ENC_KEY) : null,
+    updatedBy: userId,
+    updatedAt: now,
+  };
+  await tx
+    .insert(dependencyRepositoryCredentials)
+    .values({ repositoryId, ...credentialValues })
+    .onConflictDoUpdate({ target: dependencyRepositoryCredentials.repositoryId, set: credentialValues });
+}
 
 async function resumeRun(tx: any, runId: string, requestId: string, now: Date, executionMode: "blocking" | "legacy") {
   const [run] = await tx.select().from(runs).where(eq(runs.id, runId)).for("update");
@@ -94,7 +119,12 @@ export async function dependencyRoutes(app: FastifyInstance) {
       const now = new Date();
       let oneTimeRepositories = current.oneTimeRepositories;
       if (current.status === "pending_repository_approval" && decision === "allow") {
-        oneTimeRepositories = current.candidateRepositories;
+        // 一次性快照只匹配本申请的直接依赖，不受持久化信任模式 / Namespace 限制。
+        oneTimeRepositories = current.candidateRepositories.map((candidate) => ({
+          ...candidate,
+          trustMode: "allow_all",
+          namespaceRules: [],
+        }));
       }
       if (current.status === "pending_repository_approval" && decision === "allow_whitelist") {
         const candidates = current.candidateRepositories as Array<Record<string, any>>;
@@ -128,6 +158,73 @@ export async function dependencyRoutes(app: FastifyInstance) {
               );
             }
           }
+          const relatedDependencies = current.dependencies.filter(
+            (dependency) =>
+              dependencyUrlMatches(dependency.dependencyUrl, candidate.url) &&
+              dependencyUrlMatches(dependency.downloadUrl, candidate.url),
+          );
+          if (candidateInfo.trustMode === "namespace_only") {
+            candidateInfo.namespaceRules = [
+              ...new Set([...candidateInfo.namespaceRules, ...relatedDependencies.map((dependency) => dependency.name)]),
+            ];
+            if (candidateInfo.namespaceRules.length === 0) {
+              throw new HttpError(400, "namespace_required", "限定命名空间模式至少需要一个 Namespace 规则");
+            }
+          }
+          const existingRows = await tx
+            .select()
+            .from(dependencyRepositories)
+            .where(eq(dependencyRepositories.ecosystem, current.ecosystem));
+          const existingRule = existingRows
+            .filter(
+              (rule) =>
+                relatedDependencies.length > 0 &&
+                relatedDependencies.every(
+                  (dependency) =>
+                    dependencyUrlMatches(dependency.dependencyUrl, rule.url) &&
+                    dependencyUrlMatches(dependency.downloadUrl, rule.url),
+                ),
+            )
+            .sort(
+              (a, b) =>
+                Number(b.enabled) - Number(a.enabled) ||
+                new URL(b.url).pathname.length - new URL(a.url).pathname.length,
+            )[0];
+          if (existingRule && candidateInfo.trustMode === "namespace_only" && existingRule.trustMode === "namespace_only") {
+            const [saved] = await tx
+              .update(dependencyRepositories)
+              .set({
+                namespaceRules: [
+                  ...new Set([...(existingRule.namespaceRules ?? []), ...candidateInfo.namespaceRules]),
+                ],
+                enabled: true,
+                updatedAt: now,
+              })
+              .where(eq(dependencyRepositories.id, existingRule.id))
+              .returning();
+            await saveRuleCredential(tx, saved.id, input, user.id, now);
+            continue;
+          }
+          if (existingRule) {
+            const [saved] = await tx
+              .update(dependencyRepositories)
+              .set({
+                name: candidateInfo.name,
+                repositoryKind: candidateInfo.repositoryKind,
+                trustMode: candidateInfo.trustMode,
+                namespaceRules: candidateInfo.namespaceRules,
+                artifactHosts: candidateInfo.artifactHosts,
+                networkCidrs: candidateInfo.networkCidrs,
+                allowSnapshots: candidateInfo.allowSnapshots,
+                enabled: true,
+                note: candidateInfo.note || null,
+                updatedAt: now,
+              })
+              .where(eq(dependencyRepositories.id, existingRule.id))
+              .returning();
+            await saveRuleCredential(tx, saved.id, input, user.id, now);
+            continue;
+          }
           const values = {
             ecosystem: current.ecosystem,
             name: candidateInfo.name,
@@ -147,21 +244,7 @@ export async function dependencyRoutes(app: FastifyInstance) {
             .values({ ...values, createdBy: user.id })
             .onConflictDoUpdate({ target: [dependencyRepositories.ecosystem, dependencyRepositories.url], set: values })
             .returning();
-          if (input.credential) {
-            const credential = input.credential;
-            const credentialValues = {
-              authType: credential.authType,
-              username: credential.username || null,
-              secretEnc: encryptSecret(credential.secret, env.CREDENTIALS_ENC_KEY),
-              caBundleEnc: credential.caBundle ? encryptSecret(credential.caBundle, env.CREDENTIALS_ENC_KEY) : null,
-              updatedBy: user.id,
-              updatedAt: now,
-            };
-            await tx
-              .insert(dependencyRepositoryCredentials)
-              .values({ repositoryId: saved.id, ...credentialValues })
-              .onConflictDoUpdate({ target: dependencyRepositoryCredentials.repositoryId, set: credentialValues });
-          }
+          await saveRuleCredential(tx, saved.id, input, user.id, now);
         }
       }
       if (current.status === "pending_approval" && decision === "allow") {

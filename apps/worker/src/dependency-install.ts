@@ -105,7 +105,7 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
   };
 }
 
-/** 在暂存区解析直接 / 传递依赖；source_only 解析完成后才进入人工审批。 */
+/** 在暂存区解析直接 / 传递依赖；存在风险或范围外构件时进入人工审批。 */
 export async function resolveDependencyRequest(
   request: DependencyRequestRow,
   recorder: RunRecorder,

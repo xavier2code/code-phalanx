@@ -1,9 +1,10 @@
-import type { DependencyRepository } from "@phalanx/shared";
+import { DEPENDENCY_TRUST_MODES, type DependencyRepository } from "@phalanx/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, RotateCcw, Search } from "lucide-react";
+import { Pencil, Plus, RotateCcw, Search } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
+import { NamespaceRulesEditor } from "@/components/namespace-rules-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { SettingsSection } from "@/components/settings-section";
@@ -35,7 +36,6 @@ const REPOSITORY_KIND_HINTS: Record<string, string> = {
 };
 
 const TRUST_MODE_HINTS: Record<string, string> = {
-  source_only: "仅信任来源：只确认构件来自该仓库，新增或升级依赖仍需依赖变更审批。",
   allow_all: "仓库内放行：无风险标记时可免人工审批。",
   namespace_only: "限定命名空间：只允许匹配 Namespace 规则的依赖，其他命名空间不可用。",
 };
@@ -54,9 +54,7 @@ const REPOSITORY_KIND_FILTER_OPTIONS = [
 ];
 const TRUST_MODE_FILTER_OPTIONS = [
   { value: "all", label: "全部信任模式" },
-  { value: "source_only", label: dependencyTrustModeLabel("source_only") },
-  { value: "allow_all", label: dependencyTrustModeLabel("allow_all") },
-  { value: "namespace_only", label: dependencyTrustModeLabel("namespace_only") },
+  ...DEPENDENCY_TRUST_MODES.map((value) => ({ value, label: dependencyTrustModeLabel(value) })),
 ];
 const STATUS_FILTER_OPTIONS = [
   { value: "all", label: "全部状态" },
@@ -64,20 +62,35 @@ const STATUS_FILTER_OPTIONS = [
   { value: "disabled", label: "已停用" },
 ];
 
+interface RepositoryForm {
+  ecosystem: string;
+  name: string;
+  url: string;
+  repositoryKind: string;
+  trustMode: string;
+  namespaceRules: string[];
+  artifactHosts: string;
+  networkCidrs: string;
+  note: string;
+}
+
+const emptyRepositoryForm = (): RepositoryForm => ({
+  ecosystem: "npm",
+  name: "",
+  url: "",
+  repositoryKind: "remote",
+  trustMode: "namespace_only",
+  namespaceRules: [],
+  artifactHosts: "",
+  networkCidrs: "",
+  note: "",
+});
+
 export function DependencyRepositoriesCard() {
   const qc = useQueryClient();
   const [repositoryOpen, setRepositoryOpen] = useState(false);
-  const [form, setForm] = useState({
-    ecosystem: "npm",
-    name: "",
-    url: "",
-    repositoryKind: "remote",
-    trustMode: "source_only",
-    namespaceRules: "",
-    artifactHosts: "",
-    networkCidrs: "",
-    note: "",
-  });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [form, setForm] = useState<RepositoryForm>(emptyRepositoryForm);
   const [credentialRepo, setCredentialRepo] = useState<string | null>(null);
   const [credential, setCredential] = useState({ authType: "basic", username: "", secret: "", caBundle: "" });
   const [testId, setTestId] = useState("");
@@ -105,21 +118,29 @@ export function DependencyRepositoriesCard() {
 
   const refresh = () => void qc.invalidateQueries({ queryKey: ["dependency-repositories"] });
   const saveRepository = useMutation({
-    mutationFn: () =>
-      apiFetch("/api/admin/dependency-repositories", {
-        method: "POST",
-        json: {
-          ...form,
-          namespaceRules: csv(form.namespaceRules),
-          artifactHosts: csv(form.artifactHosts),
-          networkCidrs: csv(form.networkCidrs),
-        },
-      }),
+    mutationFn: () => {
+      const payload = {
+        ecosystem: form.ecosystem,
+        name: form.name,
+        url: form.url,
+        repositoryKind: form.repositoryKind,
+        trustMode: form.trustMode,
+        namespaceRules: form.namespaceRules,
+        artifactHosts: csv(form.artifactHosts),
+        networkCidrs: csv(form.networkCidrs),
+        note: form.note.trim(),
+      };
+      return editingId
+        ? apiFetch(`/api/admin/dependency-repositories/${editingId}`, { method: "PATCH", json: payload })
+        : apiFetch("/api/admin/dependency-repositories", { method: "POST", json: payload });
+    },
     onSuccess: () => {
-      setForm({ ...form, name: "", url: "", namespaceRules: "", artifactHosts: "", networkCidrs: "", note: "" });
+      const updated = Boolean(editingId);
+      setEditingId(null);
+      setForm(emptyRepositoryForm());
       setRepositoryOpen(false);
       refresh();
-      toast.success("依赖仓库已保存");
+      toast.success(updated ? "依赖仓库已更新" : "依赖仓库已保存");
     },
     onError: (error) => toast.error(errorMessage(error)),
   });
@@ -158,6 +179,26 @@ export function DependencyRepositoriesCard() {
     onError: (error) => toast.error(errorMessage(error)),
   });
 
+  const openCreateRepository = () => {
+    setEditingId(null);
+    setForm(emptyRepositoryForm());
+    setRepositoryOpen(true);
+  };
+  const openEditRepository = (repository: DependencyRepository) => {
+    setEditingId(repository.id);
+    setForm({
+      ecosystem: repository.ecosystem,
+      name: repository.name,
+      url: repository.url,
+      repositoryKind: repository.repositoryKind,
+      trustMode: repository.trustMode,
+      namespaceRules: [...repository.namespaceRules],
+      artifactHosts: repository.artifactHosts.join(", "),
+      networkCidrs: repository.networkCidrs.join(", "),
+      note: repository.note ?? "",
+    });
+    setRepositoryOpen(true);
+  };
   const submitRepository = (event: FormEvent) => {
     event.preventDefault();
     saveRepository.mutate();
@@ -216,7 +257,7 @@ export function DependencyRepositoriesCard() {
         description="统一维护受信仓库及其信任策略。仓库类型、信任模式与网络边界由管理员配置；私有凭据加密保存并按 origin 使用。"
         summary={`${rows.length} 个仓库`}
         action={
-          <Button type="button" onClick={() => setRepositoryOpen(true)}>
+          <Button type="button" onClick={openCreateRepository}>
             <Plus />
             新增仓库
           </Button>
@@ -321,6 +362,23 @@ export function DependencyRepositoriesCard() {
                       {repository.credential && <Badge variant="secondary">有凭据</Badge>}
                       <code className="w-full text-xs break-all text-muted-foreground">{repository.url}</code>
                     </div>
+                    {repository.namespaceRules.length > 0 && (
+                      <div className="space-y-1 text-[11px] text-muted-foreground">
+                        <span>
+                          Namespace 规则
+                          {repository.trustMode !== "namespace_only" ? "（当前信任模式下不生效）" : ""}
+                        </span>
+                        <ul className="flex flex-wrap gap-1">
+                          {repository.namespaceRules.map((rule) => (
+                            <li key={rule}>
+                              <Badge variant="outline">
+                                <code>{rule}</code>
+                              </Badge>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
                     <div className="flex flex-wrap gap-1">
                       <Button
                         type="button"
@@ -346,23 +404,10 @@ export function DependencyRepositoriesCard() {
                       <Button type="button" variant="ghost" size="xs" onClick={() => startTest.mutate(repository.id)}>
                         测试连接
                       </Button>
-                      <Select
-                        value={repository.trustMode}
-                        onValueChange={(value) =>
-                          patchRepository.mutate({ id: repository.id, body: { trustMode: value } })
-                        }
-                      >
-                        <SelectTrigger className="h-7 w-36">
-                          <SelectValue />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {["source_only", "allow_all", "namespace_only"].map((item) => (
-                            <SelectItem key={item} value={item} title={TRUST_MODE_HINTS[item]}>
-                              {dependencyTrustModeLabel(item)}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <Button type="button" variant="ghost" size="xs" onClick={() => openEditRepository(repository)}>
+                        <Pencil />
+                        编辑
+                      </Button>
                       <Button
                         type="button"
                         variant="ghost"
@@ -458,13 +503,19 @@ export function DependencyRepositoriesCard() {
       <Dialog open={repositoryOpen} onOpenChange={setRepositoryOpen}>
         <DialogContent className="subtle-scrollbar max-h-[calc(100vh-2rem)] overflow-y-auto sm:max-w-2xl">
           <DialogHeader>
-            <DialogTitle>新增依赖仓库</DialogTitle>
-            <DialogDescription>配置系统级依赖 URL 范围、信任模式与网络边界。</DialogDescription>
+            <DialogTitle>{editingId ? "编辑依赖仓库" : "新增依赖仓库"}</DialogTitle>
+            <DialogDescription>
+              {editingId ? "修改系统级依赖 URL 范围、信任模式、Namespace 与网络边界。" : "配置系统级依赖 URL 范围、信任模式与网络边界。"}
+            </DialogDescription>
           </DialogHeader>
           <form onSubmit={submitRepository} className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label>生态</Label>
-              <Select value={form.ecosystem} onValueChange={(value) => setForm({ ...form, ecosystem: value })}>
+              <Select
+                value={form.ecosystem}
+                disabled={Boolean(editingId)}
+                onValueChange={(value) => setForm({ ...form, ecosystem: value })}
+              >
                 <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
@@ -510,7 +561,7 @@ export function DependencyRepositoriesCard() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {["source_only", "allow_all", "namespace_only"].map((item) => (
+                  {DEPENDENCY_TRUST_MODES.map((item) => (
                     <SelectItem key={item} value={item} title={TRUST_MODE_HINTS[item]}>
                       {dependencyTrustModeLabel(item)}
                     </SelectItem>
@@ -532,14 +583,15 @@ export function DependencyRepositoriesCard() {
                 }
               />
             </div>
-            <div className="space-y-1.5">
-              <Label>Namespace 规则（逗号分隔）</Label>
-              <Input
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>Namespace 规则</Label>
+              <NamespaceRulesEditor
                 value={form.namespaceRules}
                 disabled={form.trustMode !== "namespace_only"}
-                onChange={(event) => setForm({ ...form, namespaceRules: event.target.value })}
-                placeholder="@company, com.company, git.company.example/team"
+                onChange={(namespaceRules) => setForm({ ...form, namespaceRules })}
+                placeholder="输入 Namespace 规则，例如 @company 或 com.company"
               />
+              <p className="text-[10px] text-muted-foreground">仅“限定命名空间”模式生效，其他模式下保留配置但不可编辑。</p>
             </div>
             <div className="space-y-1.5">
               <Label>内网 CIDR（内部私有仓库必填）</Label>
@@ -549,7 +601,7 @@ export function DependencyRepositoriesCard() {
                 placeholder="10.20.0.0/16"
               />
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
+            <div className="space-y-1.5">
               <Label>额外 artifact hosts</Label>
               <Input
                 value={form.artifactHosts}
@@ -557,12 +609,28 @@ export function DependencyRepositoriesCard() {
                 placeholder="files.company.example"
               />
             </div>
+            <div className="space-y-1.5 sm:col-span-2">
+              <Label>备注（可选）</Label>
+              <Input
+                value={form.note}
+                onChange={(event) => setForm({ ...form, note: event.target.value })}
+                placeholder="规则用途或负责人"
+              />
+            </div>
             <DialogFooter className="sm:col-span-2">
               <Button type="button" variant="outline" onClick={() => setRepositoryOpen(false)}>
                 取消
               </Button>
-              <Button type="submit" disabled={saveRepository.isPending || !form.name.trim() || !form.url.trim()}>
-                {saveRepository.isPending ? "保存中…" : "保存仓库"}
+              <Button
+                type="submit"
+                disabled={
+                  saveRepository.isPending ||
+                  !form.name.trim() ||
+                  !form.url.trim() ||
+                  (form.trustMode === "namespace_only" && form.namespaceRules.length === 0)
+                }
+              >
+                {saveRepository.isPending ? "保存中…" : editingId ? "保存修改" : "保存仓库"}
               </Button>
             </DialogFooter>
           </form>

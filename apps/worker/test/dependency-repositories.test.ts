@@ -20,10 +20,11 @@ const {
   exactOneTimeArtifactRule,
   installScriptsApproved,
   matchResolutionArtifacts,
+  requiresApproval,
   selectRepositories,
 } = await import("../src/dependency-repositories");
 
-const repository = { name: "候选仓库", repositoryKind: "remote", trustMode: "source_only" } as const;
+const repository = { name: "候选仓库", repositoryKind: "remote", trustMode: "allow_all" } as const;
 const npmInput = {
   ecosystem: "npm",
   dependencies: [
@@ -167,7 +168,7 @@ const axisDependency = parseDependencyChangeInput({
   reason: "Axis 调用",
 }).dependencies[0]!;
 const broad = { url: "https://repo.maven.apache.org/maven2", trustMode: "allow_all", namespaceRules: [] };
-const axis = { url: "https://repo.maven.apache.org/maven2/axis", trustMode: "source_only", namespaceRules: [] };
+const axis = { url: "https://repo.maven.apache.org/maven2/axis", trustMode: "allow_all", namespaceRules: [] };
 assert.equal(findDependencyRepositoryRule([broad, axis], axisDependency, "maven"), axis);
 assert.equal(findDependencyRepositoryRule([{ ...axis, enabled: false }, broad], axisDependency, "maven"), broad);
 assert.equal(
@@ -181,6 +182,15 @@ assert.equal(
 const axisRow = deserializeRepository({ id: "axis", ecosystem: "maven", name: "Axis", ...axis });
 assert.equal(selectRepositories([axisRow], [axisDependency])[0]?.id, "axis");
 assert.throws(() => selectRepositories([axisRow], [npm.dependencies[0]!]), /没有系统白名单规则/);
+assert.equal(await requiresApproval({} as any, [axisRow], []), false);
+assert.equal(await requiresApproval({} as any, [axisRow], ["out_of_scope_artifacts"]), true);
+assert.throws(() =>
+  parseDependencyChangeInput({
+    ...npmInput,
+    repository: { name: "旧信任模式", repositoryKind: "remote", trustMode: "source_only" },
+  }),
+);
+console.log("✓ 已移除 source_only 信任模式；无风险时 allow_all / namespace_only 不再强制人工审批");
 const oneTimeRow = deserializeRepository({
   id: "one-time:npm",
   ecosystem: "npm",

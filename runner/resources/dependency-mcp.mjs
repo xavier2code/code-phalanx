@@ -38,7 +38,7 @@ server.registerTool(
       repository: z.object({
         name: z.string().min(1).max(100),
         repositoryKind: z.enum(["remote", "internal_private"]),
-        trustMode: z.enum(["source_only", "allow_all", "namespace_only"]),
+        trustMode: z.enum(["allow_all", "namespace_only"]),
         namespaceRules: z.array(z.string()).max(50).optional(),
         artifactHosts: z.array(z.string()).max(50).optional(),
         networkCidrs: z.array(z.string()).max(50).optional(),

@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NamespaceRulesEditor } from "@/components/namespace-rules-editor";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiFetch, errorMessage } from "@/lib/api";
 import { dependencyTrustModeLabel } from "@/lib/dependency-labels";
@@ -36,7 +37,7 @@ interface RuleDraft {
   url: string;
   repositoryKind: string;
   trustMode: string;
-  namespaceRules: string;
+  namespaceRules: string[];
   artifactHosts: string;
   networkCidrs: string;
   allowSnapshots: boolean;
@@ -84,29 +85,57 @@ export function DependencyRequestCard({
   });
   const meta = STATUS[request.status] ?? STATUS.pending_approval;
 
+  const relatedDependencyNames = (candidateUrl: string) =>
+    [...new Set(request.dependencies.filter((dependency) => dependency.dependencyUrl === candidateUrl).map((dependency) => dependency.name))];
+
   const openWhitelistEditor = () => {
     setDrafts(
-      request.candidateRepositories.map((candidate, index) => ({
-        candidateUrl: text(candidate.url),
-        name: text(candidate.name) || `候选规则 ${index + 1}`,
-        url: text(candidate.url),
-        repositoryKind: text(candidate.repositoryKind) || "remote",
-        trustMode: text(candidate.trustMode) || "source_only",
-        namespaceRules: Array.isArray(candidate.namespaceRules) ? candidate.namespaceRules.join(", ") : "",
-        artifactHosts: Array.isArray(candidate.artifactHosts) ? candidate.artifactHosts.join(", ") : "",
-        networkCidrs: Array.isArray(candidate.networkCidrs) ? candidate.networkCidrs.join(", ") : "",
-        allowSnapshots: candidate.allowSnapshots === true,
-        note: text(candidate.note) || undefined,
-        authType: "basic",
-        username: "",
-        secret: "",
-        caBundle: "",
-      })),
+      request.candidateRepositories.map((candidate, index) => {
+        const candidateUrl = text(candidate.url);
+        const trustMode = text(candidate.trustMode) === "allow_all" ? "allow_all" : "namespace_only";
+        const existingNamespaceRules = Array.isArray(candidate.namespaceRules)
+          ? candidate.namespaceRules.filter((rule): rule is string => typeof rule === "string")
+          : [];
+        return {
+          candidateUrl,
+          name: text(candidate.name) || `候选规则 ${index + 1}`,
+          url: candidateUrl,
+          repositoryKind: text(candidate.repositoryKind) || "remote",
+          trustMode,
+          namespaceRules:
+            trustMode === "namespace_only"
+              ? [...new Set([...existingNamespaceRules, ...relatedDependencyNames(candidateUrl)])]
+              : existingNamespaceRules,
+          artifactHosts: Array.isArray(candidate.artifactHosts) ? candidate.artifactHosts.join(", ") : "",
+          networkCidrs: Array.isArray(candidate.networkCidrs) ? candidate.networkCidrs.join(", ") : "",
+          allowSnapshots: candidate.allowSnapshots === true,
+          note: text(candidate.note) || undefined,
+          authType: "basic" as const,
+          username: "",
+          secret: "",
+          caBundle: "",
+        };
+      }),
     );
     setEditorOpen(true);
   };
   const updateDraft = (index: number, patch: Partial<RuleDraft>) => {
     setDrafts((current) => current.map((draft, position) => (position === index ? { ...draft, ...patch } : draft)));
+  };
+  const updateTrustMode = (index: number, value: string) => {
+    setDrafts((current) =>
+      current.map((draft, position) => {
+        if (position !== index) return draft;
+        if (value !== "namespace_only") return { ...draft, trustMode: value };
+        return {
+          ...draft,
+          trustMode: value,
+          namespaceRules: [
+            ...new Set([...draft.namespaceRules, ...relatedDependencyNames(draft.candidateUrl)]),
+          ],
+        };
+      }),
+    );
   };
   const submitWhitelist = (event: FormEvent) => {
     event.preventDefault();
@@ -118,7 +147,7 @@ export function DependencyRequestCard({
         url: draft.url,
         repositoryKind: draft.repositoryKind,
         trustMode: draft.trustMode,
-        namespaceRules: csv(draft.namespaceRules),
+        namespaceRules: draft.namespaceRules.map((rule) => rule.trim()).filter(Boolean),
         artifactHosts: csv(draft.artifactHosts),
         networkCidrs: csv(draft.networkCidrs),
         allowSnapshots: draft.allowSnapshots,
@@ -301,12 +330,12 @@ export function DependencyRequestCard({
                 </div>
                 <div className="space-y-1.5">
                   <Label>信任模式</Label>
-                  <Select value={draft.trustMode} onValueChange={(value) => updateDraft(index, { trustMode: value })}>
+                  <Select value={draft.trustMode} onValueChange={(value) => updateTrustMode(index, value)}>
                     <SelectTrigger className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {["source_only", "allow_all", "namespace_only"].map((value) => (
+                      {["allow_all", "namespace_only"].map((value) => (
                         <SelectItem key={value} value={value}>
                           {dependencyTrustModeLabel(value)}
                         </SelectItem>
@@ -314,13 +343,14 @@ export function DependencyRequestCard({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
+                <div className="space-y-1.5 sm:col-span-2">
                   <Label>Namespace 规则</Label>
-                  <Input
+                  <NamespaceRulesEditor
                     value={draft.namespaceRules}
                     disabled={draft.trustMode !== "namespace_only"}
-                    onChange={(event) => updateDraft(index, { namespaceRules: event.target.value })}
-                    placeholder="限定命名空间时必填"
+                    locked={relatedDependencyNames(draft.candidateUrl)}
+                    onChange={(namespaceRules) => updateDraft(index, { namespaceRules })}
+                    placeholder="输入 Namespace 规则，例如 @types 或 com.company"
                   />
                 </div>
                 <div className="space-y-1.5">
@@ -377,7 +407,15 @@ export function DependencyRequestCard({
               </Button>
               <Button
                 type="submit"
-                disabled={decision.isPending || drafts.some((draft) => !draft.name.trim() || !draft.url.trim())}
+                disabled={
+                  decision.isPending ||
+                  drafts.some(
+                    (draft) =>
+                      !draft.name.trim() ||
+                      !draft.url.trim() ||
+                      (draft.trustMode === "namespace_only" && draft.namespaceRules.length === 0),
+                  )
+                }
               >
                 {decision.isPending ? "保存中…" : "保存系统规则并继续"}
               </Button>

@@ -96,7 +96,12 @@ const SCENARIOS: Record<string, ScriptedTurn[]> = {
                 downloadUrl: "https://registry.npmjs.org/lodash-es/-/lodash-es-4.17.21.tgz",
               },
             ],
-            repository: { name: "npm lodash-es", repositoryKind: "remote", trustMode: "source_only" },
+            repository: {
+              name: "npm lodash-es",
+              repositoryKind: "remote",
+              trustMode: "namespace_only",
+              namespaceRules: ["lodash-es"],
+            },
             reason: "需要对门店经营数据进行稳定分组和去重，现有依赖没有同等实现。",
           },
         },

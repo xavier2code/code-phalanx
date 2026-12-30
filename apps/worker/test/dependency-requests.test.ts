@@ -71,7 +71,7 @@ try {
       ecosystem: "npm",
       repository: {
         name: "npmjs",
-        trustMode: "source_only",
+        trustMode: "allow_all",
         repositoryKind: "remote",
       },
       dependencies: [

@@ -70,7 +70,7 @@ export const dependencyRepositories = pgTable(
     name: text("name").notNull(),
     url: text("url").notNull(),
     repositoryKind: text("repository_kind").notNull().default("remote"),
-    trustMode: text("trust_mode").notNull().default("source_only"),
+    trustMode: text("trust_mode").notNull().default("namespace_only"),
     namespaceRules: jsonb("namespace_rules").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     artifactHosts: jsonb("artifact_hosts").$type<string[]>().notNull().default(sql`'[]'::jsonb`),
     networkCidrs: jsonb("network_cidrs").$type<string[]>().notNull().default(sql`'[]'::jsonb`),

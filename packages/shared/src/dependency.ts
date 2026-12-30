@@ -2,7 +2,7 @@ export const OFFICIAL_NPM_REGISTRY = "https://registry.npmjs.org";
 export const MAX_DEPENDENCY_REASON_CHARS = 500;
 
 export const DEPENDENCY_ECOSYSTEMS = ["npm", "maven", "gradle", "go"] as const;
-export const DEPENDENCY_TRUST_MODES = ["source_only", "allow_all", "namespace_only"] as const;
+export const DEPENDENCY_TRUST_MODES = ["allow_all", "namespace_only"] as const;
 export const DEPENDENCY_REPOSITORY_KINDS = ["remote", "internal_private"] as const;
 
 const NPM_PACKAGE_RE = /^(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
@@ -228,8 +228,6 @@ export function parseDependencyRepositoryCandidate(value: unknown): DependencyRe
   const networkCidrs = stringArray(input.networkCidrs, "内网 CIDR");
   if (!name || name.length > 100) throw new Error("候选仓库名称不能为空且不能超过 100 字");
   if (!repositoryKind || !trustMode) throw new Error("候选仓库必须明确远端 / 内部私有类型和信任模式");
-  if (trustMode === "namespace_only" && namespaceRules.length === 0)
-    throw new Error("限定命名空间模式至少需要一个 Namespace 规则");
   if (repositoryKind === "internal_private" && networkCidrs.length === 0)
     throw new Error("内部私有仓库必须提供内网 CIDR；仅加入白名单时可由管理员补充");
   return {

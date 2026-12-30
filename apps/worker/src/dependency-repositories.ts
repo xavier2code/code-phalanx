@@ -15,7 +15,7 @@ export interface DependencyRepositoryRow {
   /** 系统级白名单 URL 前缀，不是独立的项目仓库端点。 */
   url: string;
   repository_kind: "remote" | "internal_private";
-  trust_mode: "source_only" | "allow_all" | "namespace_only";
+  trust_mode: "allow_all" | "namespace_only";
   namespace_rules: string[];
   artifact_hosts: string[];
   network_cidrs: string[];
@@ -184,11 +184,10 @@ export function selectRepositories(
 
 export async function requiresApproval(
   _request: DependencyRequestRow,
-  repositories: DependencyRepositoryRow[],
+  _repositories: DependencyRepositoryRow[],
   riskFlags: string[],
 ): Promise<boolean> {
-  if (riskFlags.length > 0) return true;
-  return repositories.some((repository) => repository.trust_mode === "source_only");
+  return riskFlags.length > 0;
 }
 
 export function installScriptsApproved(

@@ -172,7 +172,7 @@ async function main() {
         name: "npm lodash-es",
         url: "https://registry.npmjs.org/lodash-es",
         repositoryKind: "remote",
-        trustMode: "source_only",
+        trustMode: "namespace_only",
         namespaceRules: [],
         artifactHosts: [],
         networkCidrs: [],

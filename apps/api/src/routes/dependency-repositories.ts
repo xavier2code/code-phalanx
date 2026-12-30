@@ -14,14 +14,26 @@ const repositoryBody = z.object({
   name: z.string().trim().min(1).max(100),
   url: z.string().trim().url(),
   repositoryKind: z.enum(["remote", "internal_private"]),
-  trustMode: z.enum(["source_only", "allow_all", "namespace_only"]).default("source_only"),
+  trustMode: z.enum(["allow_all", "namespace_only"]).default("namespace_only"),
   namespaceRules: z.array(z.string().trim().min(1).max(255)).max(50).default([]),
   artifactHosts: z.array(z.string().trim().min(1).max(255)).max(50).default([]),
   networkCidrs: z.array(z.string().trim().min(1).max(64)).max(50).default([]),
   allowSnapshots: z.boolean().default(false),
   note: z.string().trim().max(500).optional(),
 });
-const repositoryPatchBody = repositoryBody.partial().extend({ enabled: z.boolean().optional() });
+const repositoryPatchBody = z.object({
+  ecosystem: z.enum(["npm", "maven", "gradle", "go"]).optional(),
+  name: z.string().trim().min(1).max(100).optional(),
+  url: z.string().trim().url().optional(),
+  repositoryKind: z.enum(["remote", "internal_private"]).optional(),
+  trustMode: z.enum(["allow_all", "namespace_only"]).optional(),
+  namespaceRules: z.array(z.string().trim().min(1).max(255)).max(50).optional(),
+  artifactHosts: z.array(z.string().trim().min(1).max(255)).max(50).optional(),
+  networkCidrs: z.array(z.string().trim().min(1).max(64)).max(50).optional(),
+  allowSnapshots: z.boolean().optional(),
+  note: z.string().trim().max(500).optional(),
+  enabled: z.boolean().optional(),
+});
 const credentialBody = z.object({
   authType: z.enum(["basic", "bearer"]),
   username: z.string().trim().max(255).optional(),
@@ -109,12 +121,25 @@ export async function dependencyRepositoryRoutes(app: FastifyInstance) {
       networkCidrs: body.networkCidrs ?? existing.networkCidrs,
     };
     validateRepositoryPolicy(merged);
-    const url = body.url ? normalizeRuleUrl(existing.ecosystem, body.url) : existing.url;
+    const url =
+      body.url && body.url !== existing.url
+        ? normalizeRuleUrl(body.ecosystem ?? existing.ecosystem, body.url)
+        : existing.url;
     const [repository] = await db
       .update(dependencyRepositories)
-      .set({ ...body, url, updatedAt: new Date() })
+      .set({
+        ...body,
+        ...(body.note !== undefined ? { note: body.note || null } : {}),
+        url,
+        updatedAt: new Date(),
+      })
       .where(eq(dependencyRepositories.id, id))
-      .returning();
+      .returning()
+      .catch((error: unknown) => {
+        if ((error as { code?: string }).code === "23505")
+          throw new HttpError(409, "dependency_rule_exists", "该生态的白名单 URL 已存在");
+        throw error;
+      });
     return { repository };
   });
 
