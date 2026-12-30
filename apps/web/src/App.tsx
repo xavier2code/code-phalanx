@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { motion } from "motion/react";
 import { ReducedMotionConfig, spring, useTempoTransition } from "@animate-ui/react/utils/motion";
 import {
@@ -17,16 +17,27 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { UserAvatar } from "@/components/user-avatar";
 import { WeatherIndicator } from "@/components/weather-indicator";
+import { Loader2 } from "lucide-react";
 import { fetchSession } from "@/lib/api";
 import { AuthContext } from "@/lib/auth-context";
-import Admin from "@/pages/Admin";
-import AdminSettings from "@/pages/AdminSettings";
 import Login from "@/pages/Login";
-import PlatformSkills from "@/pages/PlatformSkills";
-import ProjectDetail from "@/pages/ProjectDetail";
 import Projects from "@/pages/Projects";
 import Register from "@/pages/Register";
-import Settings from "@/pages/Settings";
+
+// 管理、个人中心、项目详情与技能页按需加载；登录与项目列表保持首屏直出
+const Admin = lazy(() => import("@/pages/Admin"));
+const AdminSettings = lazy(() => import("@/pages/AdminSettings"));
+const PlatformSkills = lazy(() => import("@/pages/PlatformSkills"));
+const ProjectDetail = lazy(() => import("@/pages/ProjectDetail"));
+const Settings = lazy(() => import("@/pages/Settings"));
+
+function RouteLoading() {
+  return (
+    <div className="grid min-h-[40vh] place-items-center text-sm text-muted-foreground">
+      <span className="inline-flex items-center gap-2"><Loader2 className="size-4 animate-spin" />页面加载中…</span>
+    </div>
+  );
+}
 
 function useSession() {
   return useQuery({
@@ -168,7 +179,9 @@ function Layout() {
             key={location.pathname}
             className={`page-enter${location.pathname.startsWith("/projects/") ? " h-full min-h-0 overflow-hidden" : ""}`}
           >
-            <Outlet />
+            <Suspense fallback={<RouteLoading />}>
+              <Outlet />
+            </Suspense>
           </div>
         </ErrorBoundary>
       </main>
