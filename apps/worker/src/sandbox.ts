@@ -141,6 +141,7 @@ export async function runDependencyContainer(opts: {
       ...targets.flatMap((target) => ["--add-host", `${target.host}:${target.ip}`]),
     ];
   }
+  const timeoutMs = opts.timeoutMs ?? 3 * 60 * 1000;
   const args = [
     "run", "--rm", "--name", opts.containerName,
     ...networkArgs,
@@ -164,10 +165,19 @@ export async function runDependencyContainer(opts: {
   ];
   try {
     const { stdout, stderr } = await execFileAsync("docker", args, {
-      timeout: opts.timeoutMs ?? 3 * 60 * 1000,
+      timeout: timeoutMs,
       maxBuffer: 4 * 1024 * 1024,
     });
     return { stdout: String(stdout), stderr: String(stderr) };
+  } catch (error) {
+    const e = error as { killed?: boolean; signal?: string; stderr?: string };
+    if (e.killed) {
+      const partial = typeof e.stderr === "string" ? e.stderr.trim().slice(-500) : "";
+      throw new Error(
+        `依赖容器执行超时（${Math.round(timeoutMs / 1000)} 秒），已终止${partial ? `：${partial}` : ""}`,
+      );
+    }
+    throw error;
   } finally {
     await rmContainerForce(opts.containerName);
   }
