@@ -84,6 +84,9 @@ export function DependencyRequestCard({
     onError: (error) => toast.error(errorMessage(error)),
   });
   const meta = STATUS[request.status] ?? STATUS.pending_approval;
+  const canPersistNamespaceRule =
+    request.candidateRepositories.length > 0 ||
+    request.repositories.some((repository) => repository.trustMode === "namespace_only");
 
   const relatedDependencyNames = (candidateUrl: string) =>
     [...new Set(request.dependencies.filter((dependency) => dependency.dependencyUrl === candidateUrl).map((dependency) => dependency.name))];
@@ -256,6 +259,11 @@ export function DependencyRequestCard({
                 批准后将在隔离安装容器内执行依赖包安装脚本，请确认来源可信。
               </p>
             )}
+            {canWhitelist && canPersistNamespaceRule && (
+              <p className="text-[10px] text-muted-foreground">
+                允许且加入白名单会把本次依赖自动加入已有规则的 Namespace 列表。
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button
                 type="button"
@@ -277,6 +285,17 @@ export function DependencyRequestCard({
                 <CircleCheck />
                 允许
               </Button>
+              {canWhitelist && canPersistNamespaceRule && (
+                <Button
+                  type="button"
+                  size="xs"
+                  disabled={decision.isPending}
+                  onClick={() => decision.mutate({ value: "allow_whitelist" })}
+                >
+                  <ShieldCheck />
+                  允许且加入白名单
+                </Button>
+              )}
             </div>
           </div>
         )}

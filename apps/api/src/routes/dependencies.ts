@@ -101,9 +101,6 @@ export async function dependencyRoutes(app: FastifyInstance) {
     if (!["pending_repository_approval", "pending_approval"].includes(existing.status)) {
       throw new HttpError(409, "dependency_request_decided", "该依赖申请已经处理");
     }
-    if (existing.status === "pending_approval" && decision === "allow_whitelist") {
-      throw new HttpError(400, "whitelist_stage_invalid", "系统白名单只能在仓库候选阶段添加");
-    }
     if (decision === "allow_whitelist" && user.role !== "admin") {
       throw new HttpError(403, "dependency_whitelist_admin_only", "只有平台管理员可以加入系统白名单");
     }
@@ -245,6 +242,41 @@ export async function dependencyRoutes(app: FastifyInstance) {
             .onConflictDoUpdate({ target: [dependencyRepositories.ecosystem, dependencyRepositories.url], set: values })
             .returning();
           await saveRuleCredential(tx, saved.id, input, user.id, now);
+        }
+      }
+      if (current.status === "pending_approval" && decision === "allow_whitelist") {
+        const existingRows = await tx
+          .select()
+          .from(dependencyRepositories)
+          .where(eq(dependencyRepositories.ecosystem, current.ecosystem));
+        let updated = 0;
+        for (const dependency of current.dependencies) {
+          const rule = existingRows
+            .filter(
+              (candidate) =>
+                candidate.trustMode === "namespace_only" &&
+                dependencyUrlMatches(dependency.dependencyUrl, candidate.url) &&
+                dependencyUrlMatches(dependency.downloadUrl, candidate.url),
+            )
+            .sort(
+              (a, b) =>
+                Number(b.enabled) - Number(a.enabled) ||
+                new URL(b.url).pathname.length - new URL(a.url).pathname.length,
+            )[0];
+          if (!rule) continue;
+          const namespaceRules = [...new Set([...(rule.namespaceRules ?? []), dependency.name])];
+          if (!rule.enabled || namespaceRules.length !== (rule.namespaceRules ?? []).length) {
+            await tx
+              .update(dependencyRepositories)
+              .set({ namespaceRules, enabled: true, updatedAt: now })
+              .where(eq(dependencyRepositories.id, rule.id));
+            rule.namespaceRules = namespaceRules;
+            rule.enabled = true;
+          }
+          updated += 1;
+        }
+        if (updated === 0) {
+          throw new HttpError(400, "whitelist_stage_invalid", "当前依赖没有可更新的限定命名空间规则");
         }
       }
       if (current.status === "pending_approval" && decision === "allow") {

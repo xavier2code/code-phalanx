@@ -105,7 +105,7 @@ test("API smoke：依赖人工审批——允许、拒绝、Run 恢复与例外�
     payload: { decision: "allow_whitelist" },
     headers: { cookie: other.cookie, origin: APP },
   });
-  assert.equal(legacyDecision.statusCode, 400);
+  assert.equal(legacyDecision.statusCode, 403);
   const once = await app.inject({
     method: "POST",
     url: `/api/dependency-requests/${otherRequest!.id}/decision`,
@@ -575,6 +575,52 @@ test("API smoke：限定命名空间白名单自动收录依赖并复用已有�
   await app.inject({
     method: "POST",
     url: `/api/runs/${second.runId}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+
+  const thirdDependency = {
+    name: "axis:third",
+    version: "1.4",
+    dependencyUrl: `${dependencyBase}/third`,
+    downloadUrl: `${dependencyBase}/third/1.4/axis-third-1.4.jar`,
+  };
+  const thirdRun = await insertRun(s, projectId, "Namespace 二阶段审批", "waiting_approval", conversationId);
+  const [thirdRequest] = await db
+    .insert(dependencyRequests)
+    .values({
+      projectId,
+      conversationId,
+      runId: thirdRun,
+      toolCallId: "call-namespace-second-stage",
+      name: thirdDependency.name,
+      version: thirdDependency.version,
+      ecosystem: "maven",
+      dependencies: [thirdDependency],
+      candidateRepositories: [candidate(thirdDependency)],
+      status: "pending_approval",
+      executionMode: "legacy",
+      reason: "测试二阶段允许并加入白名单",
+    })
+    .returning();
+  await db.update(runs).set({ resumeDependencyRequestId: thirdRequest!.id }).where(sql`${runs.id} = ${thirdRun}`);
+  const thirdDecision = await app.inject({
+    method: "POST",
+    url: `/api/dependency-requests/${thirdRequest!.id}/decision`,
+    payload: { decision: "allow_whitelist" },
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(thirdDecision.statusCode, 200, thirdDecision.body);
+  const rulesAfterThird = await db
+    .select()
+    .from(dependencyRepositories)
+    .where(sql`${dependencyRepositories.ecosystem} = 'maven' AND ${dependencyRepositories.url} = ${dependencyBase}`);
+  assert.equal(rulesAfterThird.length, 1);
+  assert.ok(rulesAfterThird[0]?.namespaceRules.includes("axis:third"));
+  assert.equal(rulesAfterThird[0]?.name, "Axis Namespace 规则");
+  await app.inject({
+    method: "POST",
+    url: `/api/runs/${thirdRun}/cancel`,
     payload: {},
     headers: { cookie: s.cookie, origin: APP },
   });
