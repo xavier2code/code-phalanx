@@ -21,9 +21,32 @@ export function npmScriptPolicy(allowInstallScripts: boolean): NpmScriptPolicy {
   const value = allowInstallScripts ? "false" : "true";
   return {
     configLine: `ignore-scripts=${value}`,
-    installCommand: allowInstallScripts ? ["npm", "ci"] : ["npm", "ci", "--ignore-scripts"],
+    installCommand: allowInstallScripts
+      ? ["npm", "ci", "--prefer-offline", "--loglevel=http"]
+      : ["npm", "ci", "--prefer-offline", "--ignore-scripts", "--loglevel=http"],
     env: { NPM_CONFIG_IGNORE_SCRIPTS: value },
   };
+}
+
+const TEMPLATE_MIRROR_HOSTS = new Set(["registry.npmmirror.com"]);
+
+/** 模板镜像构建时可能把镜像源地址写进 lockfile；审计前统一改回官方 npm 地址，保持路径与 integrity 不变。 */
+export function normalizeNpmLockfileRegistryHosts(lock: any): number {
+  let rewritten = 0;
+  for (const entry of Object.values<any>(lock?.packages ?? {})) {
+    if (!entry || typeof entry !== "object" || typeof entry.resolved !== "string") continue;
+    let url: URL;
+    try {
+      url = new URL(entry.resolved);
+    } catch {
+      continue;
+    }
+    if (url.protocol !== "https:" || !TEMPLATE_MIRROR_HOSTS.has(url.hostname) || url.port) continue;
+    url.hostname = "registry.npmjs.org";
+    entry.resolved = url.href;
+    rewritten += 1;
+  }
+  return rewritten;
 }
 
 export function npmCredentialLines(
@@ -130,13 +153,20 @@ export const npmAdapter: DependencyAdapter = {
     const specs = context.request.dependencies.map((dependency) => `${dependency.name}@${dependency.version}`);
     await runNpm(
       context,
-      ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact", ...specs],
+      ["npm", "install", "--package-lock-only", "--ignore-scripts", "--save-exact", "--loglevel=http", ...specs],
       "registry",
     );
-    const lockText = await readFile(path.join(context.staging, "package-lock.json"), "utf8");
+    const lockPath = path.join(context.staging, "package-lock.json");
+    let lockText = await readFile(lockPath, "utf8");
+    const lock = JSON.parse(lockText);
+    const rewritten = normalizeNpmLockfileRegistryHosts(lock);
+    if (rewritten > 0) {
+      lockText = `${JSON.stringify(lock, null, 2)}\n`;
+      await writeFile(lockPath, lockText);
+    }
     const manifestText = await readFile(path.join(context.staging, "package.json"), "utf8");
-    const result = readLock(JSON.parse(lockText), context.downloadRepositories);
-    result.lockDiff = { ...result.lockDiff, directCount: specs.length };
+    const result = readLock(lock, context.downloadRepositories);
+    result.lockDiff = { ...result.lockDiff, directCount: specs.length, mirrorUrlsNormalized: rewritten };
     return { ...result, manifestText, lockText };
   },
   async install(context) {

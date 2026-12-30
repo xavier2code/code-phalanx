@@ -170,9 +170,11 @@ export async function runDependencyContainer(opts: {
     });
     return { stdout: String(stdout), stderr: String(stderr) };
   } catch (error) {
-    const e = error as { killed?: boolean; signal?: string; stderr?: string };
+    const e = error as { killed?: boolean; signal?: string; stderr?: string; message?: string };
     if (e.killed) {
-      const partial = typeof e.stderr === "string" ? e.stderr.trim().slice(-500) : "";
+      const raw = typeof e.stderr === "string" && e.stderr.trim() ? e.stderr : (e.message ?? "");
+      const detail = raw.includes("\n") ? raw.slice(raw.indexOf("\n") + 1).trim() : raw.trim();
+      const partial = detail.slice(-800);
       throw new Error(
         `依赖容器执行超时（${Math.round(timeoutMs / 1000)} 秒），已终止${partial ? `：${partial}` : ""}`,
       );

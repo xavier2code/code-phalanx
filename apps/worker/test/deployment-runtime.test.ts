@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 
 const repo = path.resolve(import.meta.dirname, "../../..");
@@ -21,4 +23,36 @@ assert.match(
   "Worker 在 host 网络下必须通过回环端口连接 Postgres，不能解析 compose 服务名",
 );
 console.log("✓ Worker 运行环境具备宿主机 iptables 权限与可用的数据库连接");
+
+const runnerDockerfile = (await readFile(path.join(repo, "runner/Dockerfile"), "utf8")).replace(/\r\n/g, "\n");
+assert.match(runnerDockerfile, /normalize-template-lock\.mjs/, "runner 镜像必须规范化模板 package-lock");
+const temp = await mkdtemp(path.join(os.tmpdir(), "phalanx-template-lock-"));
+try {
+  const lockFile = path.join(temp, "package-lock.json");
+  await writeFile(
+    lockFile,
+    JSON.stringify({
+      packages: {
+        "node_modules/react": {
+          resolved: "https://registry.npmmirror.com/react/-/react-19.0.0.tgz",
+          integrity: "sha512-react",
+        },
+      },
+    }),
+  );
+  execFileSync(process.execPath, [path.join(repo, "runner/normalize-template-lock.mjs"), lockFile], {
+    env: { ...process.env, NPM_CONFIG_REGISTRY: "https://registry.npmmirror.com" },
+    stdio: "pipe",
+  });
+  const normalized = JSON.parse(await readFile(lockFile, "utf8"));
+  assert.equal(
+    normalized.packages["node_modules/react"].resolved,
+    "https://registry.npmjs.org/react/-/react-19.0.0.tgz",
+    "模板 lockfile 构建后必须只保留官方 npm 下载地址",
+  );
+  assert.equal(normalized.packages["node_modules/react"].integrity, "sha512-react");
+} finally {
+  await rm(temp, { recursive: true, force: true });
+}
+console.log("✓ 模板 lockfile 归一化脚本保留 integrity 并清除镜像源主机");
 console.log("ALL PASSED");

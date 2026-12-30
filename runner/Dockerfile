@@ -41,9 +41,15 @@ RUN cd /opt/skills-cli \
 	&& npm install --omit=dev --ignore-scripts --no-audit --no-fund --registry=https://registry.npmjs.org skills@1.12.2 \
 	&& npm cache clean --force
 
-# 站点模板：镜像构建时就把 node_modules 装好，运行时容器无外网也能构建
+# 站点模板：镜像构建时就把 node_modules 装好，运行时容器无外网也能构建。
+# package-lock 必须写官方 npm 地址，不能把构建时的国内镜像源地址带进每个项目。
 COPY template /opt/site-template
-RUN cd /opt/site-template && npm install --no-audit --no-fund && npm cache clean --force
+COPY normalize-template-lock.mjs /tmp/normalize-template-lock.mjs
+RUN cd /opt/site-template \
+	&& npm install --no-audit --no-fund \
+	&& node /tmp/normalize-template-lock.mjs package-lock.json \
+	&& npm cache clean --force \
+	&& rm -f /tmp/normalize-template-lock.mjs
 
 # APPEND_SYSTEM.md 与 skills / 守卫扩展，由 worker 引用（-e）或拷进每次运行的 agent 目录
 COPY resources /opt/pi-resources

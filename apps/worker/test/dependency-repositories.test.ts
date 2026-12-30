@@ -12,7 +12,9 @@ import {
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
 process.env.CREDENTIALS_ENC_KEY ??= "0".repeat(64);
 const { upsertMavenDependencies } = await import("../src/dependency-adapter-maven");
-const { npmCredentialLines, npmScriptPolicy } = await import("../src/dependency-adapter-npm");
+const { normalizeNpmLockfileRegistryHosts, npmCredentialLines, npmScriptPolicy } = await import(
+  "../src/dependency-adapter-npm"
+);
 const {
   deserializeRepository,
   exactOneTimeArtifactRule,
@@ -217,13 +219,13 @@ assert.equal(installScriptsApproved({ decision: "allow_whitelist", risk_flags: [
 const blockedScripts = npmScriptPolicy(false);
 assert.deepEqual(blockedScripts, {
   configLine: "ignore-scripts=true",
-  installCommand: ["npm", "ci", "--ignore-scripts"],
+  installCommand: ["npm", "ci", "--prefer-offline", "--ignore-scripts", "--loglevel=http"],
   env: { NPM_CONFIG_IGNORE_SCRIPTS: "true" },
 });
 const allowedScripts = npmScriptPolicy(true);
 assert.deepEqual(allowedScripts, {
   configLine: "ignore-scripts=false",
-  installCommand: ["npm", "ci"],
+  installCommand: ["npm", "ci", "--prefer-offline", "--loglevel=http"],
   env: { NPM_CONFIG_IGNORE_SCRIPTS: "false" },
 });
 console.log("✓ 仅人工审批通过且存在 install_scripts 风险时放开 npm 安装脚本");
@@ -245,6 +247,35 @@ assert.deepEqual(
   ["//npm.internal.example/team/:_authToken=token-1"],
 );
 console.log("✓ npm 凭据只输出受支持的 _auth / _authToken，不写已废弃的 always-auth");
+
+const mirrorLock = {
+  packages: {
+    "node_modules/three": {
+      resolved: "https://registry.npmmirror.com/three/-/three-0.180.0.tgz",
+      integrity: "sha512-mirror",
+    },
+    "node_modules/other": {
+      resolved: "https://registry.npmjs.org/other/-/other-1.0.0.tgz",
+      integrity: "sha512-official",
+    },
+    "node_modules/local": {
+      resolved: "https://example.com/local.tgz",
+      integrity: "sha512-local",
+    },
+  },
+};
+assert.equal(normalizeNpmLockfileRegistryHosts(mirrorLock), 1);
+assert.equal(
+  mirrorLock.packages["node_modules/three"]!.resolved,
+  "https://registry.npmjs.org/three/-/three-0.180.0.tgz",
+);
+assert.equal(mirrorLock.packages["node_modules/three"]!.integrity, "sha512-mirror");
+assert.equal(
+  mirrorLock.packages["node_modules/other"]!.resolved,
+  "https://registry.npmjs.org/other/-/other-1.0.0.tgz",
+);
+assert.equal(mirrorLock.packages["node_modules/local"]!.resolved, "https://example.com/local.tgz");
+console.log("✓ 旧项目 lockfile 的镜像源地址归一化为官方 npm 地址，保留路径与 integrity");
 
 const pom = `<project><dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>managed</artifactId><version>1.0.0</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>com.company</groupId><artifactId>core</artifactId><version>1.0.0</version></dependency></dependencies></project>`;
 const updated = upsertMavenDependencies(pom, [

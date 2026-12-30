@@ -1,6 +1,7 @@
-import { cp, mkdir, rename, rm } from "node:fs/promises";
+import { chown, cp, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "./db";
+import { RUNNER_GID, RUNNER_UID } from "./hardening";
 import { loadRepositoryCredentials } from "./dependency-adapter-utils";
 import { getDependencyAdapter } from "./dependency-adapters";
 import {
@@ -15,12 +16,15 @@ import {
 } from "./dependency-repositories";
 import { type DependencyRequestRow, emitDependencyRequest, loadDependencyRequest } from "./dependency-requests";
 import type { RunRecorder } from "./events";
-import { dependencyInstallDir, siteDir } from "./paths";
+import { dependencyCacheDir, dependencyInstallDir, siteDir } from "./paths";
 import { chownRecursive } from "./workspace";
 
 function errorDetail(error: unknown): string {
   const e = error as { message?: string; stderr?: string };
-  return (e.stderr || e.message || String(error)).slice(-1800);
+  if (typeof e.stderr === "string" && e.stderr.trim()) return e.stderr.trim().slice(-1800);
+  const message = e.message || String(error);
+  const detail = message.includes("\n") ? message.slice(message.indexOf("\n") + 1).trim() : message;
+  return detail.slice(-1800);
 }
 
 async function updateRequest(
@@ -58,15 +62,13 @@ export function dependencyResultPrompt(request: DependencyRequestRow): string {
 async function prepareStaging(request: DependencyRequestRow) {
   const root = dependencyInstallDir(request.id);
   const staging = path.join(root, "site");
-  const cache = path.join(root, "cache");
   await rm(root, { recursive: true, force: true });
-  await mkdir(cache, { recursive: true });
   await cp(siteDir(request.project_id), staging, {
     recursive: true,
     filter: (source) => !["node_modules", "dist", ".git", ".gradle", "target"].includes(path.basename(source)),
   });
   await chownRecursive(root);
-  return { root, staging, cache };
+  return { root, staging };
 }
 
 async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) {
@@ -87,6 +89,9 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
       : repositories;
   const credentials = await loadRepositoryCredentials(downloadRepositories);
   const root = dependencyInstallDir(request.id);
+  const cache = dependencyCacheDir(request.project_id, request.ecosystem);
+  await mkdir(cache, { recursive: true });
+  await chown(cache, RUNNER_UID, RUNNER_GID);
   return {
     request,
     repositories,
@@ -95,7 +100,7 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
     credentials,
     root,
     staging: path.join(root, "site"),
-    cache: path.join(root, "cache"),
+    cache,
     recorder,
   };
 }

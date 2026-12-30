@@ -12,6 +12,9 @@ export const skillImportsDir = path.join(dataDir, "skill-imports");
 export const skillImportJobDir = (id: string) => path.join(skillImportsDir, id);
 export const dependencyInstallsDir = path.join(dataDir, "dependency-installs");
 export const dependencyInstallDir = (id: string) => path.join(dependencyInstallsDir, id);
+export const dependencyCachesDir = path.join(dataDir, "dependency-caches");
+export const dependencyCacheDir = (projectId: string, ecosystem: string) =>
+  path.join(dependencyCachesDir, projectId, ecosystem);
 
 export const workspaceDir = (projectId: string) => path.join(workspacesDir, projectId);
 export const siteDir = (projectId: string) => path.join(workspaceDir(projectId), "site");
