@@ -85,6 +85,109 @@ export function normalizeDependencyDownloadUrl(value: string): string {
   return normalizeHttpsUrl(value, "完整下载地址").href;
 }
 
+export function normalizeDependencyMirrorUrl(value: string, label = "镜像地址"): string {
+  const url = normalizeHttpsUrl(value, label);
+  const pathname = url.pathname.replace(/\/+$/, "");
+  url.pathname = pathname || "/";
+  return url.href.replace(/\/+$/, "");
+}
+
+export interface DependencyMirrorMappingLike {
+  sourceUrl: string;
+  mirrorUrl: string;
+  enabled?: boolean;
+}
+
+export interface DependencyMirrorPlan {
+  used: boolean;
+  sourceUrl: string | null;
+  mirrorUrl: string | null;
+  fallbackReason: string | null;
+}
+
+function rewriteDependencyUrlOrigin(
+  value: string,
+  fromUrl: string,
+  toUrl: string,
+  fromLabel: string,
+  toLabel: string,
+): string | null {
+  try {
+    const actual = normalizeHttpsUrl(value, "依赖地址");
+    const from = normalizeHttpsUrl(fromUrl, fromLabel);
+    const to = normalizeHttpsUrl(toUrl, toLabel);
+    if (actual.protocol !== from.protocol || actual.hostname !== from.hostname || actual.port !== from.port) return null;
+    const fromPrefix = from.pathname.replace(/\/+$/, "");
+    const actualPath = actual.pathname;
+    if (fromPrefix && actualPath !== fromPrefix && !actualPath.startsWith(`${fromPrefix}/`)) return null;
+    const remainder = fromPrefix ? actualPath.slice(fromPrefix.length) : actualPath;
+    const toPrefix = to.pathname.replace(/\/+$/, "");
+    const nextPath = `${toPrefix}${remainder}` || "/";
+    actual.protocol = to.protocol;
+    actual.hostname = to.hostname;
+    actual.port = to.port;
+    actual.pathname = nextPath.replace(/\/{2,}/g, "/");
+    return actual.href;
+  } catch {
+    return null;
+  }
+}
+
+/** 将官方根地址下的 URL 按根地址映射到镜像地址，保留后续路径。 */
+export function mapDependencyUrlByMirror(value: string, sourceUrl: string, mirrorUrl: string): string | null {
+  return rewriteDependencyUrlOrigin(value, sourceUrl, mirrorUrl, "映射源地址", "镜像地址");
+}
+
+/** 将实际镜像 URL 反向映射回逻辑官方 URL，用于白名单审计。 */
+export function reverseDependencyUrlByMirror(value: string, sourceUrl: string, mirrorUrl: string): string | null {
+  return rewriteDependencyUrlOrigin(value, mirrorUrl, sourceUrl, "镜像地址", "映射源地址");
+}
+
+/** 按启用映射中最长源地址前缀解析工作地址；不匹配或未配置时返回官方地址和 fallback 原因。 */
+export function resolveDependencyMirrorMapping(
+  workingUrl: string,
+  mirrors: DependencyMirrorMappingLike[],
+): { workingUrl: string; plan: DependencyMirrorPlan } {
+  const enabled = mirrors.flatMap((mirror) => {
+    if (mirror.enabled === false) return [];
+    try {
+      return [
+        {
+          sourceUrl: normalizeDependencyMirrorUrl(mirror.sourceUrl, "映射源地址"),
+          mirrorUrl: normalizeDependencyMirrorUrl(mirror.mirrorUrl, "镜像地址"),
+        },
+      ];
+    } catch {
+      return [];
+    }
+  });
+  if (enabled.length === 0) {
+    return {
+      workingUrl,
+      plan: { used: false, sourceUrl: null, mirrorUrl: null, fallbackReason: "未配置启用的镜像映射" },
+    };
+  }
+  const matched = enabled
+    .map((mirror) => ({ mirror, mapped: mapDependencyUrlByMirror(workingUrl, mirror.sourceUrl, mirror.mirrorUrl) }))
+    .filter((item): item is { mirror: { sourceUrl: string; mirrorUrl: string }; mapped: string } => item.mapped !== null)
+    .sort((a, b) => new URL(b.mirror.sourceUrl).pathname.length - new URL(a.mirror.sourceUrl).pathname.length)[0];
+  if (!matched) {
+    return {
+      workingUrl,
+      plan: { used: false, sourceUrl: null, mirrorUrl: null, fallbackReason: "当前根地址没有匹配的镜像映射" },
+    };
+  }
+  return {
+    workingUrl: matched.mapped,
+    plan: {
+      used: true,
+      sourceUrl: matched.mirror.sourceUrl,
+      mirrorUrl: matched.mirror.mirrorUrl,
+      fallbackReason: null,
+    },
+  };
+}
+
 /** URL 前缀按 path segment 匹配，/axis/ 不会误中 /axis2/。 */
 export function dependencyUrlMatches(url: string, ruleUrl: string): boolean {
   try {

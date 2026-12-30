@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
 import { EgressAllowlistCard } from "@/components/egress-allowlist-card";
+import { DependencyMirrorsCard } from "@/components/dependency-mirrors-card";
 import { DependencyRepositoriesCard } from "@/components/dependency-repositories-card";
 import { PageHeader } from "@/components/page-header";
 import { SettingsSection } from "@/components/settings-section";
@@ -119,6 +120,7 @@ export default function AdminSettings() {
       <section className="space-y-3" aria-label="依赖与安全">
         <h2 className="text-sm font-semibold text-muted-foreground">依赖与安全</h2>
         <DependencyRepositoriesCard />
+        <DependencyMirrorsCard />
         <EgressAllowlistCard />
       </section>
 

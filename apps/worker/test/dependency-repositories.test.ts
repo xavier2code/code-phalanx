@@ -4,9 +4,12 @@ import {
   dependencyUrlMatches,
   findDependencyRepositoryRule,
   ipv4InCidr,
+  mapDependencyUrlByMirror,
   normalizeDependencyRepositoryUrl,
   packageManagerWorkingUrl,
   parseDependencyChangeInput,
+  resolveDependencyMirrorMapping,
+  reverseDependencyUrlByMirror,
 } from "@phalanx/shared";
 
 process.env.DATABASE_URL ??= "postgresql://test:test@localhost:5432/test";
@@ -154,6 +157,44 @@ assert.equal(ipv4InCidr("10.20.3.4", "10.20.0.0/16"), true);
 assert.equal(ipv4InCidr("10.21.3.4", "10.20.0.0/16"), false);
 console.log("✓ URL 规范化、path segment 边界、namespace 与私有 CIDR");
 
+const officialMaven = "https://repo.maven.apache.org/maven2";
+const mirrorMaven = "https://maven.aliyun.com/repository/public";
+assert.equal(
+  mapDependencyUrlByMirror(
+    "https://repo.maven.apache.org/maven2/com/google/code/gson/gson-2.11.0.jar",
+    officialMaven,
+    mirrorMaven,
+  ),
+  "https://maven.aliyun.com/repository/public/com/google/code/gson/gson-2.11.0.jar",
+);
+assert.equal(
+  mapDependencyUrlByMirror("https://repo.maven.apache.org/maven20/com/google/gson.jar", officialMaven, mirrorMaven),
+  null,
+  "根地址映射必须按 path segment 边界匹配",
+);
+assert.equal(
+  reverseDependencyUrlByMirror(
+    "https://maven.aliyun.com/repository/public/com/google/code/gson/gson-2.11.0.jar",
+    officialMaven,
+    mirrorMaven,
+  ),
+  "https://repo.maven.apache.org/maven2/com/google/code/gson/gson-2.11.0.jar",
+);
+const mirrorMapping = resolveDependencyMirrorMapping(officialMaven, [
+  { sourceUrl: officialMaven, mirrorUrl: mirrorMaven, enabled: true },
+]);
+assert.equal(mirrorMapping.workingUrl, mirrorMaven);
+assert.equal(mirrorMapping.plan.used, true);
+assert.equal(
+  resolveDependencyMirrorMapping(officialMaven, [
+    { sourceUrl: "https://repo.maven.apache.org", mirrorUrl: "https://short.example", enabled: true },
+    { sourceUrl: officialMaven, mirrorUrl: mirrorMaven, enabled: true },
+  ]).workingUrl,
+  mirrorMaven,
+  "多个前缀映射命中时按最长源地址优先",
+);
+console.log("✓ 镜像根地址正向/反向映射、路径边界与 fallback 计划");
+
 const axisDependency = parseDependencyChangeInput({
   ecosystem: "maven",
   dependencies: [
@@ -210,7 +251,24 @@ assert.equal(resolutionMatch.repositories[0]?.id, "axis");
 assert.deepEqual(resolutionMatch.outOfScopeUrls, [outside]);
 const exact = exactOneTimeArtifactRule(outside, "maven");
 assert.deepEqual(matchResolutionArtifacts([{ downloadUrl: outside }], [axisRow, exact]).outOfScopeUrls, []);
+const mirroredInside = "https://maven.aliyun.com/repository/public/axis/axis/1.4/axis-1.4.jar";
+const mirroredAudit = matchResolutionArtifacts([{ downloadUrl: mirroredInside }], [axisRow], {
+  sourceUrl: officialMaven,
+  mirrorUrl: mirrorMaven,
+});
+assert.equal(mirroredAudit.repositories[0]?.id, "axis", "镜像构件 URL 反向映射后继续命中官方白名单规则");
+assert.deepEqual(mirroredAudit.outOfScopeUrls, []);
+const mirroredOutside = "https://maven.aliyun.com/repository/public/commons-logging/commons-logging/1.2/commons-logging-1.2.jar";
+assert.deepEqual(
+  matchResolutionArtifacts([{ downloadUrl: mirroredOutside }], [axisRow], {
+    sourceUrl: officialMaven,
+    mirrorUrl: mirrorMaven,
+  }).outOfScopeUrls,
+  [outside],
+  "镜像范围外构件按逻辑官方 URL 进入审批",
+);
 console.log("✓ Worker 全局选择、一次性候选、范围外构件与精确一次性授权");
+console.log("✓ 镜像实际 URL 反向映射后仍按原白名单规则审计，不要求镜像白名单规则");
 console.log("✓ 系统规则最长前缀优先、停用规则跳过、namespace_only 叠加坐标限制");
 
 assert.throws(() =>

@@ -625,3 +625,86 @@ test("API smoke：限定命名空间白名单自动收录依赖并复用已有�
     headers: { cookie: s.cookie, origin: APP },
   });
 });
+
+test("API smoke：平台级依赖镜像映射 CRUD 与权限校验", async () => {
+  const admin = await newSession(app);
+  await db.execute(sql`update users set role = 'admin' where id = ${admin.userId}`);
+  const suffix = randomUUID();
+  const sourceUrl = `https://repo.example.test/maven-${suffix}`;
+  const mirrorUrl = `https://mirror.example.test/repository/public-${suffix}`;
+  const created = await app.inject({
+    method: "POST",
+    url: "/api/admin/dependency-mirrors",
+    payload: {
+      name: "测试国内镜像",
+      sourceUrl: `${sourceUrl}/`,
+      mirrorUrl: `${mirrorUrl}/`,
+      note: "仅用于本地测试",
+    },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+  const mirror = (
+    created.json() as {
+      mirror: {
+        id: string;
+        name: string;
+        sourceUrl: string;
+        mirrorUrl: string;
+        enabled: boolean;
+      };
+    }
+  ).mirror;
+  assert.equal(mirror.sourceUrl, sourceUrl, "源地址应去掉末尾斜杠并规范化");
+  assert.equal(mirror.mirrorUrl, mirrorUrl, "镜像地址应去掉末尾斜杠并规范化");
+  assert.equal(mirror.enabled, true);
+
+  const duplicate = await app.inject({
+    method: "POST",
+    url: "/api/admin/dependency-mirrors",
+    payload: { name: "重复映射", sourceUrl, mirrorUrl: `${mirrorUrl}-other` },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(duplicate.statusCode, 409, duplicate.body);
+  const invalid = await app.inject({
+    method: "POST",
+    url: "/api/admin/dependency-mirrors",
+    payload: { name: "非法地址", sourceUrl: "http://repo.example.test/maven", mirrorUrl },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(invalid.statusCode, 400, invalid.body);
+
+  const disabled = await app.inject({
+    method: "PATCH",
+    url: `/api/admin/dependency-mirrors/${mirror.id}`,
+    payload: { enabled: false },
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(disabled.statusCode, 200, disabled.body);
+  const patched = (disabled.json() as { mirror: { name: string; enabled: boolean; sourceUrl: string } }).mirror;
+  assert.equal(patched.name, "测试国内镜像", "PATCH 未提交字段必须保留");
+  assert.equal(patched.sourceUrl, sourceUrl);
+  assert.equal(patched.enabled, false);
+
+  const member = await newSession(app);
+  const forbidden = await app.inject({
+    method: "GET",
+    url: "/api/admin/dependency-mirrors",
+    headers: { cookie: member.cookie },
+  });
+  assert.equal(forbidden.statusCode, 403, forbidden.body);
+
+  const list = await app.inject({
+    method: "GET",
+    url: "/api/admin/dependency-mirrors",
+    headers: { cookie: admin.cookie },
+  });
+  assert.equal(list.statusCode, 200, list.body);
+  assert.ok((list.json() as { mirrors: Array<{ id: string }> }).mirrors.some((entry) => entry.id === mirror.id));
+  const removed = await app.inject({
+    method: "DELETE",
+    url: `/api/admin/dependency-mirrors/${mirror.id}`,
+    headers: { cookie: admin.cookie, origin: APP },
+  });
+  assert.equal(removed.statusCode, 200, removed.body);
+});

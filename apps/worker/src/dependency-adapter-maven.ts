@@ -1,3 +1,4 @@
+import type { DependencyMirrorPlan } from "@phalanx/shared";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { repositoryNetworkTargets, repositoryWorkingUrl, writeCaBundles } from "./dependency-adapter-utils";
@@ -69,11 +70,12 @@ export function upsertMavenDependencies(pom: string, dependencies: Array<{ name:
   return output;
 }
 
-async function mavenOptions(context: DependencyAdapterContext) {
+async function mavenOptions(context: DependencyAdapterContext, workingUrlOverride?: string) {
   if (context.repositories.length !== 1)
     throw new Error("Maven ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
   const repository = context.repositories[0]!;
-  const workingUrl = repositoryWorkingUrl(repository, context.request);
+  const workingUrl =
+    workingUrlOverride ?? context.effectiveWorkingUrl ?? repositoryWorkingUrl(repository, context.request);
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
@@ -89,8 +91,17 @@ async function mavenOptions(context: DependencyAdapterContext) {
   return { repository, configDir, secretDir: ca.dir, caEnv: ca.env, hasCa: Boolean(ca.dir) };
 }
 
-async function runMaven(context: DependencyAdapterContext, args: string[], network: "registry" | "none") {
-  const options = await mavenOptions(context);
+async function runMaven(
+  context: DependencyAdapterContext,
+  args: string[],
+  network: "registry" | "none",
+  workingUrlOverride?: string,
+) {
+  const options = await mavenOptions(context, workingUrlOverride);
+  const activeWorkingUrl = workingUrlOverride ?? context.effectiveWorkingUrl;
+  const mirrorActive = Boolean(
+    context.mirrorPlan?.used && context.effectiveWorkingUrl && activeWorkingUrl === context.effectiveWorkingUrl,
+  );
   let command = ["mvn", "-s", "/phalanx-config/settings.xml", `-Dmaven.repo.local=/cache/m2`, ...args];
   if (options.hasCa) {
     const invocation = command.map(shell).join(" ");
@@ -106,7 +117,9 @@ async function runMaven(context: DependencyAdapterContext, args: string[], netwo
     cacheDir: context.cache,
     command,
     network,
-    networkTargets: repositoryNetworkTargets(context.downloadRepositories),
+    networkTargets: mirrorActive
+      ? (context.extraNetworkTargets ?? [])
+      : repositoryNetworkTargets(context.downloadRepositories),
     image: env.MAVEN_RUNNER_IMAGE,
     configDir: options.configDir,
     secretDir: options.secretDir,
@@ -122,16 +135,24 @@ export const mavenAdapter: DependencyAdapter = {
     const pom = upsertMavenDependencies(await readFile(pomPath, "utf8"), context.request.dependencies);
     await writeFile(pomPath, pom);
     const output = path.join(context.staging, ".phalanx-maven-deps.txt");
-    await runMaven(
-      context,
-      [
-        "-DskipTests",
-        "dependency:go-offline",
-        "dependency:list",
-        "-DoutputFile=/workspace/site/.phalanx-maven-deps.txt",
-      ],
-      "registry",
-    );
+    const repository = context.repositories[0]!;
+    const officialWorkingUrl = repositoryWorkingUrl(repository, context.request);
+    let effectiveWorkingUrl = context.effectiveWorkingUrl ?? officialWorkingUrl;
+    let mirror: DependencyMirrorPlan | undefined = context.mirrorPlan;
+    const resolveArgs = [
+      "-DskipTests",
+      "dependency:go-offline",
+      "dependency:list",
+      "-DoutputFile=/workspace/site/.phalanx-maven-deps.txt",
+    ];
+    try {
+      await runMaven(context, resolveArgs, "registry", effectiveWorkingUrl);
+    } catch (error) {
+      if (!context.mirrorPlan?.used) throw error;
+      effectiveWorkingUrl = officialWorkingUrl;
+      mirror = { ...context.mirrorPlan, used: false, fallbackReason: "镜像下载失败，已回退官方地址" };
+      await runMaven(context, resolveArgs, "registry", effectiveWorkingUrl);
+    }
     const lockText = await readFile(output, "utf8");
     const artifacts = [
       ...lockText.matchAll(
@@ -143,7 +164,7 @@ export const mavenAdapter: DependencyAdapter = {
       const version = rest.at(-1)!;
       const classifier = rest.length > 1 ? rest[0] : "";
       const filename = `${artifact}-${version}${classifier ? `-${classifier}` : ""}.${packaging}`;
-      const downloadUrl = `${repositoryWorkingUrl(context.repositories[0]!, context.request)}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${filename}`;
+      const downloadUrl = `${effectiveWorkingUrl}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${filename}`;
       return { coordinate, downloadUrl };
     });
     const riskFlags = [];
@@ -155,6 +176,7 @@ export const mavenAdapter: DependencyAdapter = {
       lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length },
       manifestText: pom,
       lockText,
+      ...(mirror ? { mirror } : {}),
     };
   },
   async install(context) {

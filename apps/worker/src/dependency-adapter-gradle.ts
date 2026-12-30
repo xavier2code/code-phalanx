@@ -1,3 +1,4 @@
+import type { DependencyMirrorPlan } from "@phalanx/shared";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { repositoryNetworkTargets, repositoryWorkingUrl, writeCaBundles } from "./dependency-adapter-utils";
@@ -24,11 +25,12 @@ export function upsertGradleDependencies(
   return `${manifest.trimEnd()}\n\ndependencies {\n${declarations}\n}\n`;
 }
 
-async function gradleOptions(context: DependencyAdapterContext) {
+async function gradleOptions(context: DependencyAdapterContext, workingUrlOverride?: string) {
   if (context.repositories.length !== 1)
     throw new Error("Gradle ChangeSet 暂只支持一个受信聚合仓库，避免多仓库同名构件歧义");
   const repository = context.repositories[0]!;
-  const workingUrl = repositoryWorkingUrl(repository, context.request);
+  const workingUrl =
+    workingUrlOverride ?? context.effectiveWorkingUrl ?? repositoryWorkingUrl(repository, context.request);
   const root = path.dirname(context.staging);
   const configDir = path.join(root, "config");
   await mkdir(configDir, { recursive: true });
@@ -49,8 +51,17 @@ allprojects { repositories { clear(); maven { url = uri('${groovy(workingUrl)}')
   return { configDir, secretDir: ca.dir, caEnv: ca.env, hasCa: Boolean(ca.dir) };
 }
 
-async function runGradle(context: DependencyAdapterContext, args: string[], network: "registry" | "none") {
-  const options = await gradleOptions(context);
+async function runGradle(
+  context: DependencyAdapterContext,
+  args: string[],
+  network: "registry" | "none",
+  workingUrlOverride?: string,
+) {
+  const options = await gradleOptions(context, workingUrlOverride);
+  const activeWorkingUrl = workingUrlOverride ?? context.effectiveWorkingUrl;
+  const mirrorActive = Boolean(
+    context.mirrorPlan?.used && context.effectiveWorkingUrl && activeWorkingUrl === context.effectiveWorkingUrl,
+  );
   let command = ["gradle", "--no-daemon", "--init-script", "/phalanx-config/init.gradle", ...args];
   if (options.hasCa) {
     const invocation = command.map(shell).join(" ");
@@ -66,7 +77,9 @@ async function runGradle(context: DependencyAdapterContext, args: string[], netw
     cacheDir: context.cache,
     command,
     network,
-    networkTargets: repositoryNetworkTargets(context.downloadRepositories),
+    networkTargets: mirrorActive
+      ? (context.extraNetworkTargets ?? [])
+      : repositoryNetworkTargets(context.downloadRepositories),
     image: env.GRADLE_RUNNER_IMAGE,
     configDir: options.configDir,
     secretDir: options.secretDir,
@@ -94,11 +107,20 @@ export const gradleAdapter: DependencyAdapter = {
       context.request.dependencies,
     );
     await writeFile(manifestPath, manifest);
-    const result = await runGradle(
-      context,
-      ["dependencies", "--write-locks", "--write-verification-metadata", "sha256"],
-      "registry",
-    );
+    const repository = context.repositories[0]!;
+    const officialWorkingUrl = repositoryWorkingUrl(repository, context.request);
+    let effectiveWorkingUrl = context.effectiveWorkingUrl ?? officialWorkingUrl;
+    let mirror: DependencyMirrorPlan | undefined = context.mirrorPlan;
+    const resolveArgs = ["dependencies", "--write-locks", "--write-verification-metadata", "sha256"];
+    let result: { stdout: string; stderr: string };
+    try {
+      result = await runGradle(context, resolveArgs, "registry", effectiveWorkingUrl);
+    } catch (error) {
+      if (!context.mirrorPlan?.used) throw error;
+      effectiveWorkingUrl = officialWorkingUrl;
+      mirror = { ...context.mirrorPlan, used: false, fallbackReason: "镜像下载失败，已回退官方地址" };
+      result = await runGradle(context, resolveArgs, "registry", effectiveWorkingUrl);
+    }
     const lockText = result.stdout;
     const artifacts = [...lockText.matchAll(/[+|\\]---\s+([A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+:[A-Za-z0-9_.-]+)/g)].map(
       (match) => {
@@ -106,7 +128,7 @@ export const gradleAdapter: DependencyAdapter = {
         const [group, artifact, version] = coordinate.split(":");
         return {
           coordinate,
-          downloadUrl: `${repositoryWorkingUrl(context.repositories[0]!, context.request)}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${artifact}-${version}.jar`,
+          downloadUrl: `${effectiveWorkingUrl}/${group!.replace(/\./g, "/")}/${artifact}/${version}/${artifact}-${version}.jar`,
         };
       },
     );
@@ -119,6 +141,7 @@ export const gradleAdapter: DependencyAdapter = {
       lockDiff: { artifactCount: artifacts.length, directCount: context.request.dependencies.length },
       manifestText: manifest,
       lockText,
+      ...(mirror ? { mirror } : {}),
     };
   },
   async install(context) {

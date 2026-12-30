@@ -30,6 +30,20 @@ async function removeJump(): Promise<void> {
   }
 }
 
+/** 镜像下载前预检：无效 URL、私有/保留地址或 DNS 不可用都返回原因供上层回退官方源。 */
+export async function checkDependencyMirrorNetwork(mirrorUrl: string): Promise<string | null> {
+  try {
+    const url = new URL(mirrorUrl);
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash) {
+      return "镜像地址必须是无凭据的 HTTPS 地址";
+    }
+    await resolveTarget({ host: url.hostname, port: url.port ? Number(url.port) : 443 });
+    return null;
+  } catch (error) {
+    return (error as Error).message || "镜像网络目标解析失败";
+  }
+}
+
 async function resolveTarget(target: DependencyNetworkTarget): Promise<ResolvedDependencyTarget> {
   let ips: string[];
   if (target.privateCidrs && target.privateCidrs.length > 0) {

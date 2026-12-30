@@ -12,6 +12,18 @@ export type DependencyRequestStatus =
 
 export type DependencyDecision = "deny" | "allow" | "allow_whitelist";
 
+export interface DependencyMirror {
+  id: string;
+  name: string;
+  sourceUrl: string;
+  mirrorUrl: string;
+  enabled: boolean;
+  note: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface DependencyRepository {
   id: string;
   ecosystem: DependencyEcosystem;

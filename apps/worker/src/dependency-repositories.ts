@@ -1,10 +1,13 @@
 import { createHash } from "node:crypto";
 import {
   type DependencyDirectInput,
+  type DependencyMirrorPlan,
   findDependencyRepositoryRule,
   findLongestDependencyUrlRule,
+  reverseDependencyUrlByMirror,
 } from "@phalanx/shared";
 import { pool } from "./db";
+import type { DependencyNetworkTarget } from "./dependency-egress";
 import type { DependencyRequestRow } from "./dependency-requests";
 import type { RunRecorder } from "./events";
 
@@ -41,6 +44,8 @@ export interface DependencyResolution {
   lockDiff: Record<string, unknown>;
   manifestText?: string;
   lockText?: string;
+  /** 实际解析使用的镜像计划（下载失败回退官方时会覆盖为 used=false + fallbackReason）。 */
+  mirror?: DependencyMirrorPlan;
 }
 
 export interface DependencyAdapterContext {
@@ -51,6 +56,11 @@ export interface DependencyAdapterContext {
   /** 仅人工审批通过且存在安装脚本风险时，安装阶段才允许执行依赖脚本。 */
   allowInstallScripts: boolean;
   credentials: Map<string, RepositoryCredential>;
+  /** Maven / Gradle 解析与安装实际使用的工作地址（映射成功时为镜像地址，否则为官方地址）。 */
+  effectiveWorkingUrl?: string;
+  mirrorPlan?: DependencyMirrorPlan;
+  /** 映射成功时额外放行的镜像网络目标；不依赖镜像白名单规则。 */
+  extraNetworkTargets?: DependencyNetworkTarget[];
   staging: string;
   cache: string;
   recorder: RunRecorder;
@@ -111,17 +121,23 @@ export function artifactDownloadUrl(artifact: Record<string, any>): string | nul
 export function matchResolutionArtifacts(
   artifacts: Array<Record<string, any>>,
   available: DependencyRepositoryRow[],
+  mirror?: Pick<DependencyMirrorPlan, "sourceUrl" | "mirrorUrl"> | null,
 ): { repositories: DependencyRepositoryRow[]; outOfScopeUrls: string[] } {
   const matched = new Map<string, DependencyRepositoryRow>();
   const outOfScopeUrls: string[] = [];
   for (const artifact of artifacts) {
-    const url = artifactDownloadUrl(artifact);
-    if (!url) continue;
-    const rule = findLongestDependencyUrlRule(available.map(serializeRepository), url);
+    const actualUrl = artifactDownloadUrl(artifact);
+    if (!actualUrl) continue;
+    // 映射只替换实际下载根地址；白名单仍按逻辑官方 URL 审计，不要求镜像地址再建规则。
+    const auditUrl =
+      mirror?.sourceUrl && mirror.mirrorUrl
+        ? (reverseDependencyUrlByMirror(actualUrl, mirror.sourceUrl, mirror.mirrorUrl) ?? actualUrl)
+        : actualUrl;
+    const rule = findLongestDependencyUrlRule(available.map(serializeRepository), auditUrl);
     if (rule) {
       const repository = available.find((candidate) => candidate.id === rule.id);
       if (repository) matched.set(repository.id, repository);
-    } else outOfScopeUrls.push(url);
+    } else outOfScopeUrls.push(auditUrl);
   }
   return { repositories: [...matched.values()], outOfScopeUrls: [...new Set(outOfScopeUrls)] };
 }

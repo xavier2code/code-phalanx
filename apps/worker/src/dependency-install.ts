@@ -1,8 +1,11 @@
+import type { DependencyMirrorPlan } from "@phalanx/shared";
 import { chown, cp, mkdir, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { pool } from "./db";
 import { RUNNER_GID, RUNNER_UID } from "./hardening";
-import { loadRepositoryCredentials } from "./dependency-adapter-utils";
+import { loadRepositoryCredentials, repositoryWorkingUrl } from "./dependency-adapter-utils";
+import type { DependencyNetworkTarget } from "./dependency-egress";
+import { resolveDependencyMirror } from "./dependency-mirrors";
 import { getDependencyAdapter } from "./dependency-adapters";
 import {
   deserializeRepository,
@@ -88,6 +91,44 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
       ? [...new Map([...snapshots, ...oneTime].map((repository) => [repository.id, repository])).values()]
       : repositories;
   const credentials = await loadRepositoryCredentials(downloadRepositories);
+  let mirrorPlan: DependencyMirrorPlan | undefined;
+  let effectiveWorkingUrl: string | undefined;
+  const extraNetworkTargets: DependencyNetworkTarget[] = [];
+  if (request.ecosystem === "maven" || request.ecosystem === "gradle") {
+    if (repositories.length !== 1) {
+      mirrorPlan = {
+        used: false,
+        sourceUrl: null,
+        mirrorUrl: null,
+        fallbackReason: "当前依赖未匹配单一仓库，跳过镜像映射",
+      };
+    } else {
+      try {
+        const officialWorkingUrl = repositoryWorkingUrl(repositories[0]!, request);
+        const mirror = await resolveDependencyMirror(officialWorkingUrl);
+        if (mirror.plan.used && repositories.some((repository) => credentials.has(repository.id))) {
+          mirrorPlan = {
+            ...mirror.plan,
+            used: false,
+            fallbackReason: "仓库配置了凭据，镜像映射仅支持匿名镜像",
+          };
+        } else {
+          mirrorPlan = mirror.plan;
+          if (mirror.plan.used) {
+            effectiveWorkingUrl = mirror.workingUrl;
+            if (mirror.networkTarget) extraNetworkTargets.push(mirror.networkTarget);
+          }
+        }
+      } catch (error) {
+        mirrorPlan = {
+          used: false,
+          sourceUrl: null,
+          mirrorUrl: null,
+          fallbackReason: `镜像选择失败：${(error as Error).message}`,
+        };
+      }
+    }
+  }
   const root = dependencyInstallDir(request.id);
   const cache = dependencyCacheDir(request.project_id, request.ecosystem);
   await mkdir(cache, { recursive: true });
@@ -98,6 +139,9 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
     downloadRepositories,
     allowInstallScripts: installScriptsApproved(request),
     credentials,
+    effectiveWorkingUrl,
+    mirrorPlan,
+    extraNetworkTargets,
     root,
     staging: path.join(root, "site"),
     cache,
@@ -122,7 +166,12 @@ export async function resolveDependencyRequest(
         [...global, ...context.downloadRepositories].map((repository) => [repository.id, repository]),
       ).values(),
     ];
-    const artifactMatches = matchResolutionArtifacts(resolution.artifacts, available);
+    const mirrorPlan = resolution.mirror ?? context.mirrorPlan;
+    const artifactMatches = matchResolutionArtifacts(
+      resolution.artifacts,
+      available,
+      mirrorPlan?.used ? mirrorPlan : undefined,
+    );
     const repositories = [
       ...new Map(
         [...context.repositories, ...artifactMatches.repositories].map((repository) => [repository.id, repository]),
@@ -150,6 +199,7 @@ export async function resolveDependencyRequest(
           ...resolution.lockDiff,
           directRepositoryIds: context.repositories.map((repository) => repository.id),
           outOfScopeUrls: artifactMatches.outOfScopeUrls,
+          ...(mirrorPlan ? { mirror: mirrorPlan } : {}),
         }),
       ],
     );
