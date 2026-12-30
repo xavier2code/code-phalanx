@@ -31,7 +31,7 @@ export function NamespaceRulesEditor({
   return (
     <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/25 p-2.5 shadow-2xs">
       {value.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5" aria-label="Namespace 规则列表">
+        <ul className="space-y-1.5" aria-label="Namespace 规则列表">
           {value.map((rule) => {
             const isLocked = lockedKeys.has(rule.toLowerCase());
             return (
@@ -39,23 +39,24 @@ export function NamespaceRulesEditor({
                 key={rule}
                 className={
                   isLocked
-                    ? "inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs text-foreground"
-                    : "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-2xs"
+                    ? "flex items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-xs text-foreground"
+                    : "flex items-center gap-2 rounded-lg border border-border/70 bg-background/90 px-2.5 py-1.5 text-xs text-foreground shadow-2xs"
                 }
               >
                 <Hash className="size-3 shrink-0 text-muted-foreground/70" />
-                <code className="min-w-0 font-mono text-[11px] leading-none break-all">{rule}</code>
-                {isLocked ? (
-                  <span className="ml-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] leading-none font-medium text-primary">
+                <code className="min-w-0 flex-1 font-mono text-[11px] leading-none break-all">{rule}</code>
+                {isLocked && (
+                  <span className="shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] leading-none font-medium text-primary">
                     本次依赖
                   </span>
-                ) : (
+                )}
+                {!isLocked && (
                   <button
                     type="button"
                     disabled={disabled}
                     aria-label={`移除 ${rule}`}
                     title="移除"
-                    className="ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
+                    className="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
                     onClick={() => onChange(value.filter((item) => item !== rule))}
                   >
                     <X className="size-3" />
