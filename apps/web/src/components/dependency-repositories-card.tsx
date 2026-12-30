@@ -362,12 +362,9 @@ export function DependencyRepositoriesCard() {
                       {repository.credential && <Badge variant="secondary">有凭据</Badge>}
                       <code className="w-full text-xs break-all text-muted-foreground">{repository.url}</code>
                     </div>
-                    {repository.namespaceRules.length > 0 && (
+                    {repository.trustMode === "namespace_only" && repository.namespaceRules.length > 0 && (
                       <div className="space-y-1 text-[11px] text-muted-foreground">
-                        <span>
-                          Namespace 规则
-                          {repository.trustMode !== "namespace_only" ? "（当前信任模式下不生效）" : ""}
-                        </span>
+                        <span>Namespace 规则</span>
                         <ul className="flex flex-wrap gap-1">
                           {repository.namespaceRules.map((rule) => (
                             <li key={rule}>
@@ -583,16 +580,16 @@ export function DependencyRepositoriesCard() {
                 }
               />
             </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label>Namespace 规则</Label>
-              <NamespaceRulesEditor
-                value={form.namespaceRules}
-                disabled={form.trustMode !== "namespace_only"}
-                onChange={(namespaceRules) => setForm({ ...form, namespaceRules })}
-                placeholder="输入 Namespace 规则，例如 @company 或 com.company"
-              />
-              <p className="text-[10px] text-muted-foreground">仅“限定命名空间”模式生效，其他模式下保留配置但不可编辑。</p>
-            </div>
+            {form.trustMode === "namespace_only" && (
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Namespace 规则</Label>
+                <NamespaceRulesEditor
+                  value={form.namespaceRules}
+                  onChange={(namespaceRules) => setForm({ ...form, namespaceRules })}
+                  placeholder="输入 Namespace 规则，例如 @company 或 com.company"
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label>内网 CIDR（内部私有仓库必填）</Label>
               <Input

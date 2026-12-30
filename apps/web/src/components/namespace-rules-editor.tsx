@@ -31,7 +31,7 @@ export function NamespaceRulesEditor({
 
   return (
     <div className="space-y-2">
-      {value.length > 0 ? (
+      {value.length > 0 && (
         <ul className="space-y-1.5">
           {value.map((rule) => {
             const isLocked = lockedKeys.has(rule.toLowerCase());
@@ -58,8 +58,6 @@ export function NamespaceRulesEditor({
             );
           })}
         </ul>
-      ) : (
-        <p className="text-[11px] text-muted-foreground">暂无 Namespace 规则</p>
       )}
       <div className="flex gap-2">
         <Input

@@ -343,16 +343,17 @@ export function DependencyRequestCard({
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5 sm:col-span-2">
-                  <Label>Namespace 规则</Label>
-                  <NamespaceRulesEditor
-                    value={draft.namespaceRules}
-                    disabled={draft.trustMode !== "namespace_only"}
-                    locked={relatedDependencyNames(draft.candidateUrl)}
-                    onChange={(namespaceRules) => updateDraft(index, { namespaceRules })}
-                    placeholder="输入 Namespace 规则，例如 @types 或 com.company"
-                  />
-                </div>
+                {draft.trustMode === "namespace_only" && (
+                  <div className="space-y-1.5 sm:col-span-2">
+                    <Label>Namespace 规则</Label>
+                    <NamespaceRulesEditor
+                      value={draft.namespaceRules}
+                      locked={relatedDependencyNames(draft.candidateUrl)}
+                      onChange={(namespaceRules) => updateDraft(index, { namespaceRules })}
+                      placeholder="输入 Namespace 规则，例如 @types 或 com.company"
+                    />
+                  </div>
+                )}
                 <div className="space-y-1.5">
                   <Label>内网 CIDR</Label>
                   <Input
