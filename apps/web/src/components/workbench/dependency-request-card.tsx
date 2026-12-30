@@ -384,22 +384,31 @@ export function DependencyRequestCard({
                     </SelectContent>
                   </Select>
                 </div>
-                <Input
-                  value={draft.username}
-                  onChange={(event) => updateDraft(index, { username: event.target.value })}
-                  placeholder="用户名（Bearer 可空）"
-                />
-                <Input
-                  type="password"
-                  value={draft.secret}
-                  onChange={(event) => updateDraft(index, { secret: event.target.value })}
-                  placeholder="密码或 Token（无需认证则留空）"
-                />
-                <Input
-                  value={draft.caBundle}
-                  onChange={(event) => updateDraft(index, { caBundle: event.target.value })}
-                  placeholder="企业 CA PEM（可选）"
-                />
+                <div className="space-y-1.5">
+                  <Label>用户名（Bearer 可空）</Label>
+                  <Input
+                    value={draft.username}
+                    onChange={(event) => updateDraft(index, { username: event.target.value })}
+                    placeholder="用户名"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>密码或 Token</Label>
+                  <Input
+                    type="password"
+                    value={draft.secret}
+                    onChange={(event) => updateDraft(index, { secret: event.target.value })}
+                    placeholder="无需认证则留空"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>企业 CA PEM（可选）</Label>
+                  <Input
+                    value={draft.caBundle}
+                    onChange={(event) => updateDraft(index, { caBundle: event.target.value })}
+                    placeholder="-----BEGIN CERTIFICATE-----"
+                  />
+                </div>
               </section>
             ))}
             <DialogFooter>
