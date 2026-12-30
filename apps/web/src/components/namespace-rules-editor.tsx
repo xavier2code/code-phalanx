@@ -1,5 +1,5 @@
 import { Hash, Plus, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -17,7 +17,16 @@ export function NamespaceRulesEditor({
   placeholder?: string;
 }) {
   const [input, setInput] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const previousLength = useRef(value.length);
   const lockedKeys = new Set(locked.map((item) => item.toLowerCase()));
+
+  useEffect(() => {
+    if (value.length > previousLength.current) {
+      listRef.current?.scrollTo({ top: listRef.current.scrollHeight, behavior: "smooth" });
+    }
+    previousLength.current = value.length;
+  }, [value.length]);
 
   const addRule = () => {
     const rule = input.trim();
@@ -31,7 +40,8 @@ export function NamespaceRulesEditor({
   return (
     <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/25 p-2.5 shadow-2xs">
       {value.length > 0 && (
-        <ul className="space-y-1.5" aria-label="Namespace 规则列表">
+        <div ref={listRef} className="subtle-scrollbar max-h-40 overflow-y-auto pr-1">
+          <ul className="space-y-1.5" aria-label="Namespace 规则列表">
           {value.map((rule) => {
             const isLocked = lockedKeys.has(rule.toLowerCase());
             return (
@@ -65,7 +75,8 @@ export function NamespaceRulesEditor({
               </li>
             );
           })}
-        </ul>
+          </ul>
+        </div>
       )}
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">

@@ -389,19 +389,21 @@ export function DependencyRepositoriesCard() {
                             · {repository.namespaceRules.length}
                           </span>
                         </div>
-                        <ul className="space-y-1" aria-label={`${repository.name} 的 Namespace 规则`}>
-                          {repository.namespaceRules.map((rule) => (
-                            <li
-                              key={rule}
-                              className="flex items-center gap-1.5 rounded-md border border-primary/10 bg-background/60 px-2 py-1"
-                            >
-                              <Hash className="size-3 shrink-0 text-primary/60" />
-                              <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-none text-foreground/85">
-                                {rule}
-                              </code>
-                            </li>
-                          ))}
-                        </ul>
+                        <div className="subtle-scrollbar max-h-28 overflow-y-auto pr-1">
+                          <ul className="space-y-1" aria-label={`${repository.name} 的 Namespace 规则`}>
+                            {repository.namespaceRules.map((rule) => (
+                              <li
+                                key={rule}
+                                className="flex items-center gap-1.5 rounded-md border border-primary/10 bg-background/60 px-2 py-1"
+                              >
+                                <Hash className="size-3 shrink-0 text-primary/60" />
+                                <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-none text-foreground/85">
+                                  {rule}
+                                </code>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
                       </div>
                     )}
                     <div className="flex flex-wrap gap-1">
