@@ -608,16 +608,6 @@ export function DependencyRepositoriesCard() {
                 }
               />
             </div>
-            {form.trustMode === "namespace_only" && (
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label>Namespace 规则</Label>
-                <NamespaceRulesEditor
-                  value={form.namespaceRules}
-                  onChange={(namespaceRules) => setForm({ ...form, namespaceRules })}
-                  placeholder="输入 Namespace 规则，例如 @company 或 com.company"
-                />
-              </div>
-            )}
             <div className="space-y-1.5">
               <Label>内网 CIDR（内部私有仓库必填）</Label>
               <Input
@@ -634,6 +624,16 @@ export function DependencyRepositoriesCard() {
                 placeholder="files.company.example"
               />
             </div>
+            {form.trustMode === "namespace_only" && (
+              <div className="space-y-1.5 sm:col-span-2">
+                <Label>Namespace 规则</Label>
+                <NamespaceRulesEditor
+                  value={form.namespaceRules}
+                  onChange={(namespaceRules) => setForm({ ...form, namespaceRules })}
+                  placeholder="输入 Namespace 规则，例如 @company 或 com.company"
+                />
+              </div>
+            )}
             <div className="space-y-1.5 sm:col-span-2">
               <Label>备注（可选）</Label>
               <Input
