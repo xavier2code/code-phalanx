@@ -1,6 +1,6 @@
 import { DEPENDENCY_TRUST_MODES, type DependencyRepository } from "@phalanx/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Pencil, Plus, RotateCcw, Search } from "lucide-react";
+import { Braces, Hash, Pencil, Plus, RotateCcw, Search, X } from "lucide-react";
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ErrorState } from "@/components/empty-state";
@@ -264,69 +264,87 @@ export function DependencyRepositoriesCard() {
         }
       >
         <div className="space-y-4">
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
-            <div className="relative sm:col-span-2 xl:col-span-5">
-              <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
+          <div className="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-3 shadow-2xs">
+            <div className="relative">
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground/75" />
               <Input
                 value={search}
                 onChange={(event) => {
                   setSearch(event.target.value);
                   setPage(1);
                 }}
-                className="pl-8"
+                className="h-10 rounded-lg border-border/70 bg-background/90 pr-10 pl-9 text-sm shadow-xs focus-visible:bg-background"
                 placeholder="搜索名称、地址、Namespace 或备注"
                 aria-label="搜索依赖仓库"
               />
+              {search && (
+                <button
+                  type="button"
+                  aria-label="清空搜索"
+                  title="清空搜索"
+                  className="absolute top-1/2 right-2.5 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  onClick={() => {
+                    setSearch("");
+                    setPage(1);
+                  }}
+                >
+                  <X className="size-3.5" />
+                </button>
+              )}
             </div>
-            <RepositoryFilter
-              label="按生态筛选"
-              value={ecosystemFilter}
-              options={ECOSYSTEM_FILTER_OPTIONS}
-              onChange={(value) => {
-                setEcosystemFilter(value);
-                setPage(1);
-              }}
-            />
-            <RepositoryFilter
-              label="按仓库类型筛选"
-              value={repositoryKindFilter}
-              options={REPOSITORY_KIND_FILTER_OPTIONS}
-              hints={REPOSITORY_KIND_HINTS}
-              onChange={(value) => {
-                setRepositoryKindFilter(value);
-                setPage(1);
-              }}
-            />
-            <RepositoryFilter
-              label="按信任模式筛选"
-              value={trustModeFilter}
-              options={TRUST_MODE_FILTER_OPTIONS}
-              hints={TRUST_MODE_HINTS}
-              onChange={(value) => {
-                setTrustModeFilter(value);
-                setPage(1);
-              }}
-            />
-            <RepositoryFilter
-              label="按启用状态筛选"
-              value={statusFilter}
-              options={STATUS_FILTER_OPTIONS}
-              onChange={(value) => {
-                setStatusFilter(value);
-                setPage(1);
-              }}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              className="sm:col-span-2 xl:col-span-1"
-              disabled={!hasActiveFilters}
-              onClick={resetFilters}
-            >
-              <RotateCcw />
-              重置
-            </Button>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="grid min-w-0 flex-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                <RepositoryFilter
+                  label="按生态筛选"
+                  value={ecosystemFilter}
+                  options={ECOSYSTEM_FILTER_OPTIONS}
+                  onChange={(value) => {
+                    setEcosystemFilter(value);
+                    setPage(1);
+                  }}
+                />
+                <RepositoryFilter
+                  label="按仓库类型筛选"
+                  value={repositoryKindFilter}
+                  options={REPOSITORY_KIND_FILTER_OPTIONS}
+                  hints={REPOSITORY_KIND_HINTS}
+                  onChange={(value) => {
+                    setRepositoryKindFilter(value);
+                    setPage(1);
+                  }}
+                />
+                <RepositoryFilter
+                  label="按信任模式筛选"
+                  value={trustModeFilter}
+                  options={TRUST_MODE_FILTER_OPTIONS}
+                  hints={TRUST_MODE_HINTS}
+                  onChange={(value) => {
+                    setTrustModeFilter(value);
+                    setPage(1);
+                  }}
+                />
+                <RepositoryFilter
+                  label="按启用状态筛选"
+                  value={statusFilter}
+                  options={STATUS_FILTER_OPTIONS}
+                  onChange={(value) => {
+                    setStatusFilter(value);
+                    setPage(1);
+                  }}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="h-9 shrink-0 bg-background/80 px-3 shadow-xs"
+                disabled={!hasActiveFilters}
+                onClick={resetFilters}
+              >
+                <RotateCcw className="size-3.5" />
+                重置
+              </Button>
+            </div>
           </div>
           <section
             ref={listRef}
@@ -363,14 +381,24 @@ export function DependencyRepositoriesCard() {
                       <code className="w-full text-xs break-all text-muted-foreground">{repository.url}</code>
                     </div>
                     {repository.trustMode === "namespace_only" && repository.namespaceRules.length > 0 && (
-                      <div className="space-y-1 text-[11px] text-muted-foreground">
-                        <span>Namespace 规则</span>
-                        <ul className="flex flex-wrap gap-1">
+                      <div className="rounded-lg border border-border/50 bg-muted/25 px-3 py-2">
+                        <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                          <Braces className="size-3.5 text-muted-foreground/80" />
+                          <span>Namespace 规则</span>
+                          <span className="font-normal text-muted-foreground/70">
+                            · {repository.namespaceRules.length}
+                          </span>
+                        </div>
+                        <ul className="flex flex-wrap gap-1.5" aria-label={`${repository.name} 的 Namespace 规则`}>
                           {repository.namespaceRules.map((rule) => (
-                            <li key={rule}>
-                              <Badge variant="outline">
-                                <code>{rule}</code>
-                              </Badge>
+                            <li
+                              key={rule}
+                              className="inline-flex max-w-full items-center gap-1 rounded-full border border-primary/15 bg-primary/5 px-2.5 py-1"
+                            >
+                              <Hash className="size-3 shrink-0 text-primary/60" />
+                              <code className="break-all font-mono text-[11px] leading-none text-foreground/85">
+                                {rule}
+                              </code>
                             </li>
                           ))}
                         </ul>
@@ -652,7 +680,10 @@ function RepositoryFilter({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger className="w-full" aria-label={label}>
+      <SelectTrigger
+        className="h-9 w-full border-border/70 bg-background/80 shadow-xs"
+        aria-label={label}
+      >
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

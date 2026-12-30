@@ -1,6 +1,5 @@
-import { Plus, X } from "lucide-react";
+import { Hash, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -30,49 +29,68 @@ export function NamespaceRulesEditor({
   };
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-2.5 rounded-lg border border-border/60 bg-muted/25 p-2.5 shadow-2xs">
       {value.length > 0 && (
-        <ul className="space-y-1.5">
+        <ul className="flex flex-wrap gap-1.5" aria-label="Namespace 规则列表">
           {value.map((rule) => {
             const isLocked = lockedKeys.has(rule.toLowerCase());
             return (
               <li
                 key={rule}
-                className="flex items-center gap-2 rounded-md border border-border/60 bg-background/60 px-2 py-1.5"
+                className={
+                  isLocked
+                    ? "inline-flex max-w-full items-center gap-1.5 rounded-full border border-primary/20 bg-primary/5 px-2.5 py-1 text-xs text-foreground"
+                    : "inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/70 bg-background/90 px-2.5 py-1 text-xs text-foreground shadow-2xs"
+                }
               >
-                <code className="min-w-0 flex-1 text-xs break-all">{rule}</code>
-                {isLocked && <Badge variant="secondary">本次依赖</Badge>}
-                {!isLocked && (
-                  <Button
+                <Hash className="size-3 shrink-0 text-muted-foreground/70" />
+                <code className="min-w-0 font-mono text-[11px] leading-none break-all">{rule}</code>
+                {isLocked ? (
+                  <span className="ml-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] leading-none font-medium text-primary">
+                    本次依赖
+                  </span>
+                ) : (
+                  <button
                     type="button"
-                    variant="ghost"
-                    size="xs"
                     disabled={disabled}
+                    aria-label={`移除 ${rule}`}
+                    title="移除"
+                    className="ml-0.5 inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:pointer-events-none disabled:opacity-50"
                     onClick={() => onChange(value.filter((item) => item !== rule))}
                   >
-                    <X />
-                    移除
-                  </Button>
+                    <X className="size-3" />
+                  </button>
                 )}
               </li>
             );
           })}
         </ul>
       )}
-      <div className="flex gap-2">
-        <Input
-          value={input}
-          disabled={disabled}
-          placeholder={disabled ? "切换为“限定命名空间”后可编辑" : placeholder}
-          onChange={(event) => setInput(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              addRule();
-            }
-          }}
-        />
-        <Button type="button" variant="outline" size="sm" disabled={disabled || !input.trim()} onClick={addRule}>
+      <div className="flex items-center gap-2">
+        <div className="relative min-w-0 flex-1">
+          <Hash className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground/70" />
+          <Input
+            value={input}
+            disabled={disabled}
+            className="h-8 bg-background/85 pr-3 pl-8 text-xs shadow-2xs"
+            placeholder={disabled ? "切换为“限定命名空间”后可编辑" : placeholder}
+            onChange={(event) => setInput(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                addRule();
+              }
+            }}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-8 shrink-0 bg-background/85"
+          disabled={disabled || !input.trim()}
+          onClick={addRule}
+        >
           <Plus />
           添加
         </Button>
