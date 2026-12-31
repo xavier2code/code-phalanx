@@ -94,8 +94,8 @@ await writeAgentDir(run, {
 const mcpConfig = JSON.parse(await readFile(path.join(root, "workspaces", projectId, ".pi-run/agent/mcp.json"), "utf8"));
 assert.equal(
   mcpConfig.mcpServers.phalanx_dependencies.timeout,
-  24 * 60 * 60,
-  "同步依赖 MCP 不能沿用 Pi 默认 60 秒超时，否则人工审批期间会提前超时",
+  30 * 60,
+  "同步依赖 MCP 使用 30 分钟超时，避免沿用 Pi 默认 60 秒或在依赖处理上无上限等待",
 );
 console.log("✓ 同步依赖 MCP 请求超时覆盖完整依赖处理周期");
 

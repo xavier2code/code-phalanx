@@ -7,7 +7,7 @@ import { z } from "zod";
 
 const server = new McpServer({ name: "phalanx-dependencies", version: "2.0.0" });
 const channel = process.env.PHALANX_DEPENDENCY_MCP_CHANNEL ?? "/workspace/.pi-run/mcp";
-const timeoutMs = Number(process.env.PHALANX_DEPENDENCY_MCP_TIMEOUT_MS ?? 24 * 60 * 60 * 1000);
+const timeoutMs = Number(process.env.PHALANX_DEPENDENCY_MCP_TIMEOUT_MS ?? 30 * 60 * 1000);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function atomicWrite(file, value) {
