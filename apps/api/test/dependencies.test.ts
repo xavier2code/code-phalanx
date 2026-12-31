@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { dependencyRepositories, dependencyRequests, runs } from "@phalanx/db/schema";
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import { db } from "../src/db";
 import { APP, app, createProject, insertConversation, insertRun, newSession } from "./harness";
 
@@ -707,4 +707,61 @@ test("API smoke：平台级依赖镜像映射 CRUD 与权限校验", async () =>
     headers: { cookie: admin.cookie, origin: APP },
   });
   assert.equal(removed.statusCode, 200, removed.body);
+});
+
+test("API smoke：运行中取消任务立即拒绝未结束依赖申请并保留终态申请", async () => {
+  const s = await newSession(app);
+  const projectId = await createProject(app, s);
+  const conversationId = await insertConversation(s, projectId);
+  const runId = await insertRun(s, projectId, "取消依赖下载", "running", conversationId);
+  const [installing] = await db
+    .insert(dependencyRequests)
+    .values({
+      projectId,
+      conversationId,
+      runId,
+      toolCallId: "call-cancel-installing",
+      name: "lodash-es",
+      version: "4.17.21",
+      reason: "数据分组",
+      executionMode: "blocking",
+      status: "installing",
+    })
+    .returning();
+  const [finished] = await db
+    .insert(dependencyRequests)
+    .values({
+      projectId,
+      conversationId,
+      runId,
+      toolCallId: "call-cancel-finished",
+      name: "dayjs",
+      version: "1.11.13",
+      reason: "日期格式化",
+      executionMode: "blocking",
+      status: "succeeded",
+      decision: "allow",
+    })
+    .returning();
+  const canceled = await app.inject({
+    method: "POST",
+    url: `/api/runs/${runId}/cancel`,
+    payload: {},
+    headers: { cookie: s.cookie, origin: APP },
+  });
+  assert.equal(canceled.statusCode, 200, canceled.body);
+  const run = (canceled.json() as { run: { status: string; cancelRequestedAt: string | null } }).run;
+  assert.equal(run.status, "running", "执行中的 Run 先记录取消请求，由 Worker 终止并落 canceled");
+  assert.ok(run.cancelRequestedAt);
+  const rows = await db
+    .select()
+    .from(dependencyRequests)
+    .where(inArray(dependencyRequests.id, [installing!.id, finished!.id]));
+  const canceledRequest = rows.find((row) => row.id === installing!.id)!;
+  assert.equal(canceledRequest.status, "denied");
+  assert.equal(canceledRequest.decision, "deny");
+  assert.equal(canceledRequest.error, "用户取消了运行");
+  assert.ok(canceledRequest.finishedAt);
+  const finishedRequest = rows.find((row) => row.id === finished!.id)!;
+  assert.equal(finishedRequest.status, "succeeded", "已完成的历史依赖申请不能被取消覆盖");
 });

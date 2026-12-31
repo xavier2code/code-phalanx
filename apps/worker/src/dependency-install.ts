@@ -30,6 +30,13 @@ function errorDetail(error: unknown): string {
   return detail.slice(-1800);
 }
 
+function throwIfCanceled(signal?: AbortSignal): void {
+  if (!signal?.aborted) return;
+  const error = new Error("用户取消了运行");
+  (error as Error & { code?: string }).code = "canceled";
+  throw error;
+}
+
 async function updateRequest(
   id: string,
   status: DependencyRequestRow["status"],
@@ -74,7 +81,7 @@ async function prepareStaging(request: DependencyRequestRow) {
   return { root, staging };
 }
 
-async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) {
+async function contextFor(request: DependencyRequestRow, recorder: RunRecorder, signal?: AbortSignal) {
   const global = await loadDependencyRepositories(request.ecosystem);
   const snapshots = request.repositories.map(deserializeRepository);
   const oneTime = request.one_time_repositories.map(deserializeRepository);
@@ -142,6 +149,7 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
     effectiveWorkingUrl,
     mirrorPlan,
     extraNetworkTargets,
+    signal,
     root,
     staging: path.join(root, "site"),
     cache,
@@ -153,13 +161,17 @@ async function contextFor(request: DependencyRequestRow, recorder: RunRecorder) 
 export async function resolveDependencyRequest(
   request: DependencyRequestRow,
   recorder: RunRecorder,
+  signal?: AbortSignal,
 ): Promise<DependencyRequestRow> {
+  if (signal?.aborted) return updateRequest(request.id, "denied", recorder, "用户取消了运行");
   const current = await updateRequest(request.id, "resolving", recorder);
   const { root } = await prepareStaging(request);
   try {
-    const context = await contextFor(current, recorder);
+    const context = await contextFor(current, recorder, signal);
+    throwIfCanceled(signal);
     const adapter = getDependencyAdapter(request.ecosystem);
     const resolution = await adapter.resolve(context);
+    throwIfCanceled(signal);
     const global = await loadDependencyRepositories(request.ecosystem);
     const available = [
       ...new Map(
@@ -209,6 +221,7 @@ export async function resolveDependencyRequest(
     return updated;
   } catch (error) {
     await rm(root, { recursive: true, force: true });
+    if (signal?.aborted) return updateRequest(request.id, "denied", recorder, "用户取消了运行");
     return updateRequest(request.id, "failed", recorder, errorDetail(error));
   }
 }
@@ -250,23 +263,30 @@ async function saveBaseline(request: DependencyRequestRow, manifestText?: string
 export async function installDependencyRequest(
   request: DependencyRequestRow,
   recorder: RunRecorder,
+  signal?: AbortSignal,
 ): Promise<DependencyRequestRow> {
   if (request.status === "denied" || request.status === "pending_repository_approval") return request;
+  if (signal?.aborted) return updateRequest(request.id, "denied", recorder, "用户取消了运行");
   let current = request;
   if (!current.staging_ready) {
-    current = await resolveDependencyRequest(current, recorder);
-    if (current.status === "failed" || current.status === "pending_approval") return current;
+    current = await resolveDependencyRequest(current, recorder, signal);
+    if (current.status === "failed" || current.status === "pending_approval" || current.status === "denied")
+      return current;
   }
+  throwIfCanceled(signal);
   current = await updateRequest(current.id, "installing", recorder);
   const root = dependencyInstallDir(request.id);
   const target = siteDir(request.project_id);
   let promoted = false;
   try {
-    const context = await contextFor(current, recorder);
+    const context = await contextFor(current, recorder, signal);
+    throwIfCanceled(signal);
     const adapter = getDependencyAdapter(request.ecosystem);
     const resolution = await adapter.install(context);
+    throwIfCanceled(signal);
     await promoteStaging(root, context.staging, target);
     promoted = true;
+    throwIfCanceled(signal);
     await saveBaseline(request, resolution.manifestText, resolution.lockText);
     current = await updateRequest(request.id, "succeeded", recorder);
     return current;
@@ -275,6 +295,7 @@ export async function installDependencyRequest(
       await rm(target, { recursive: true, force: true }).catch(() => {});
       await rename(path.join(root, "site-backup"), target).catch(() => {});
     }
+    if (signal?.aborted) return updateRequest(request.id, "denied", recorder, "用户取消了运行");
     return updateRequest(request.id, "failed", recorder, errorDetail(error));
   } finally {
     await rm(root, { recursive: true, force: true });

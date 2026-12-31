@@ -90,7 +90,7 @@ echo "[4/5] 更新服务；api 启动时自动执行迁移，worker 等 api 健�
 # 不在生成 / 会话操作进行中重启 worker。等待期间旧服务继续工作，超时尚未重启任何容器。
 for _ in $(seq 1 60); do
   ACTIVE_RUNS=$(docker compose exec -T postgres psql -U phalanx -d phalanx -tA -c \
-    "SELECT count(*) FROM runs WHERE status IN ('queued','preparing','running','publishing');" </dev/null 2>/dev/null || echo 1)
+    "SELECT count(*) FROM runs WHERE (status IN ('queued','preparing','running','waiting_approval') AND cancel_requested_at IS NULL) OR status = 'publishing';" </dev/null 2>/dev/null || echo 1)
   ACTIVE_SESSIONS=0
   if ACTIVE_SESSIONS_RAW=$(docker compose exec -T postgres psql -U phalanx -d phalanx -tA -c \
     "SELECT count(*) FROM session_operations WHERE status IN ('queued','running');" </dev/null 2>/dev/null); then

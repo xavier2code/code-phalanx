@@ -125,6 +125,7 @@ async function runMaven(
     secretDir: options.secretDir,
     extraEnv: options.caEnv,
     timeoutMs: 5 * 60 * 1000,
+    signal: context.signal,
   });
 }
 
@@ -148,7 +149,7 @@ export const mavenAdapter: DependencyAdapter = {
     try {
       await runMaven(context, resolveArgs, "registry", effectiveWorkingUrl);
     } catch (error) {
-      if (!context.mirrorPlan?.used) throw error;
+      if (context.signal?.aborted || !context.mirrorPlan?.used) throw error;
       effectiveWorkingUrl = officialWorkingUrl;
       mirror = { ...context.mirrorPlan, used: false, fallbackReason: "镜像下载失败，已回退官方地址" };
       await runMaven(context, resolveArgs, "registry", effectiveWorkingUrl);

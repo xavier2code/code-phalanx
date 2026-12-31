@@ -70,6 +70,7 @@ async function runGo(context: DependencyAdapterContext, command: string[], netwo
     secretDir: options.secretDir,
     extraEnv: { ...options.extraEnv, GOMODCACHE: "/cache/go/mod", GOCACHE: "/cache/go/build" },
     timeoutMs: 5 * 60 * 1000,
+    signal: context.signal,
   });
 }
 

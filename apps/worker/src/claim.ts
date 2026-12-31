@@ -52,13 +52,15 @@ async function resetStaleSessionOperations(): Promise<number> {
 }
 
 export async function resetStaleRuns(): Promise<number> {
-  // 单 worker 部署：启动时把上次进程遗留的未结束运行标记失败。
+  // 单 worker 部署：启动时把上次进程遗留的未结束运行标记失败；用户已请求取消的运行保持取消语义。
   // 以后多 worker 时改为只清理 worker_id = 自己 的记录。
   const { rowCount } = await pool.query(
     `UPDATE runs
-        SET status = 'failed', error_code = 'worker_restarted',
-            error_message = 'worker 重启导致任务中断', finished_at = now(), updated_at = now()
-      WHERE status IN ('preparing', 'running', 'publishing')`,
+        SET status = CASE WHEN cancel_requested_at IS NOT NULL THEN 'canceled' ELSE 'failed' END,
+            error_code = CASE WHEN cancel_requested_at IS NOT NULL THEN 'canceled' ELSE 'worker_restarted' END,
+            error_message = CASE WHEN cancel_requested_at IS NOT NULL THEN '用户取消了运行' ELSE 'worker 重启导致任务中断' END,
+            finished_at = now(), updated_at = now()
+      WHERE status IN ('preparing', 'running', 'publishing', 'waiting_approval')`,
   );
   return rowCount ?? 0;
 }
@@ -84,12 +86,18 @@ async function resetStaleMaterials(): Promise<number> {
 
 async function resetStaleDependencyRequests(): Promise<number> {
   const { rowCount } = await pool.query(
-    `UPDATE dependency_requests
-        SET status = 'failed', error = 'worker 重启导致依赖安装中断', finished_at = now(), updated_at = now()
-      WHERE status = 'installing'
-         OR (status IN ('approved', 'resolving') AND EXISTS (
-           SELECT 1 FROM runs r WHERE r.id = dependency_requests.run_id AND r.status = 'failed'
-         ))`,
+    `UPDATE dependency_requests dr
+        SET status = CASE WHEN r.status = 'canceled' THEN 'denied' ELSE 'failed' END,
+            decision = CASE WHEN r.status = 'canceled' THEN 'deny' ELSE dr.decision END,
+            error = CASE WHEN r.status = 'canceled' THEN '用户取消了运行' ELSE 'worker 重启导致依赖安装中断' END,
+            finished_at = now(), updated_at = now()
+       FROM runs r
+      WHERE r.id = dr.run_id
+        AND (
+          dr.status = 'installing'
+          OR (dr.status IN ('pending_repository_approval', 'pending_approval', 'resolving', 'approved')
+              AND r.status IN ('failed', 'canceled'))
+        )`,
   );
   await pool.query(
     "UPDATE dependency_requests SET staging_ready = false, updated_at = now() WHERE status IN ('pending_approval','approved')",

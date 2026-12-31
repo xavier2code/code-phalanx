@@ -132,7 +132,13 @@ export async function runDependencyContainer(opts: {
   secretDir?: string;
   extraEnv?: Record<string, string>;
   timeoutMs?: number;
+  signal?: AbortSignal;
 }): Promise<{ stdout: string; stderr: string }> {
+  if (opts.signal?.aborted) {
+    const error = new Error("用户取消了运行");
+    (error as Error & { code?: string }).code = "canceled";
+    throw error;
+  }
   let networkArgs: string[] = [];
   if (opts.network === "registry") {
     const targets = await ensureDependencyInstallEgress(opts.networkTargets ?? [{ host: "registry.npmjs.org" }]);
@@ -167,9 +173,15 @@ export async function runDependencyContainer(opts: {
     const { stdout, stderr } = await execFileAsync("docker", args, {
       timeout: timeoutMs,
       maxBuffer: 4 * 1024 * 1024,
+      signal: opts.signal,
     });
     return { stdout: String(stdout), stderr: String(stderr) };
   } catch (error) {
+    if (opts.signal?.aborted) {
+      const canceled = new Error("用户取消了运行");
+      (canceled as Error & { code?: string }).code = "canceled";
+      throw canceled;
+    }
     const e = error as { killed?: boolean; signal?: string; stderr?: string; message?: string };
     if (e.killed) {
       const raw = typeof e.stderr === "string" && e.stderr.trim() ? e.stderr : (e.message ?? "");

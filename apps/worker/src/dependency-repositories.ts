@@ -61,6 +61,8 @@ export interface DependencyAdapterContext {
   mirrorPlan?: DependencyMirrorPlan;
   /** 映射成功时额外放行的镜像网络目标；不依赖镜像白名单规则。 */
   extraNetworkTargets?: DependencyNetworkTarget[];
+  /** 运行被用户取消时触发，用于及时终止正在执行的依赖容器。 */
+  signal?: AbortSignal;
   staging: string;
   cache: string;
   recorder: RunRecorder;

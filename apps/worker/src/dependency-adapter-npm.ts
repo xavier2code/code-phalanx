@@ -115,6 +115,7 @@ async function runNpm(
     secretDir: options.secretDir,
     extraEnv: options.extraEnv,
     timeoutMs: network === "registry" ? 10 * 60 * 1000 : 5 * 60 * 1000,
+    signal: context.signal,
   });
 }
 

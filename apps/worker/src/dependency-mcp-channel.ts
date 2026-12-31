@@ -15,9 +15,19 @@ interface ChannelResult {
   error?: string;
 }
 
-type RequestHandler = (request: { id: string; args: unknown }) => Promise<ChannelResult>;
+type RequestHandler = (
+  request: { id: string; args: unknown },
+  context: { signal: AbortSignal },
+) => Promise<ChannelResult>;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const CANCELED_MESSAGE = "用户取消了运行";
+
+function canceledError(): Error {
+  const error = new Error(CANCELED_MESSAGE);
+  (error as Error & { code?: string }).code = "canceled";
+  return error;
+}
 
 async function atomicWrite(file: string, value: unknown) {
   const temp = `${file}.${process.pid}.tmp`;
@@ -30,21 +40,32 @@ async function atomicWrite(file: string, value: unknown) {
 }
 
 async function setRunStatus(runId: string, status: "waiting_approval" | "running", recorder: RunRecorder) {
-  await pool.query("UPDATE runs SET status = $2, updated_at = now() WHERE id = $1", [runId, status]);
-  await recorder.append("status", { status });
+  const result = await pool.query(
+    `UPDATE runs
+        SET status = $2, updated_at = now()
+      WHERE id = $1 AND status NOT IN ('canceled','failed','succeeded')`,
+    [runId, status],
+  );
+  if (result.rowCount) await recorder.append("status", { status });
 }
 
-async function waitForDecision(runId: string, requestId: string): Promise<void> {
+async function waitForDecision(runId: string, requestId: string, signal?: AbortSignal): Promise<void> {
   for (;;) {
-    const { rows } = await pool.query<{ status: string; run_status: string }>(
-      `SELECT dr.status, r.status AS run_status
+    if (signal?.aborted) throw canceledError();
+    const { rows } = await pool.query<{
+      status: string;
+      run_status: string;
+      cancel_requested_at: Date | null;
+    }>(
+      `SELECT dr.status, r.status AS run_status, r.cancel_requested_at
          FROM dependency_requests dr JOIN runs r ON r.id = dr.run_id
         WHERE dr.id = $1 AND r.id = $2`,
       [requestId, runId],
     );
     const row = rows[0];
     if (!row) throw new Error("依赖申请已不存在");
-    if (["canceled", "failed"].includes(row.run_status)) throw new Error("运行已取消或失败");
+    if (signal?.aborted || row.cancel_requested_at || ["canceled", "failed"].includes(row.run_status))
+      throw canceledError();
     if (!["pending_repository_approval", "pending_approval"].includes(row.status)) return;
     await sleep(500);
   }
@@ -54,7 +75,11 @@ async function processRequest(
   run: GenerateRunRow,
   recorder: RunRecorder,
   input: { id: string; args: unknown },
+  signal?: AbortSignal,
 ): Promise<ChannelResult> {
+  if (signal?.aborted) {
+    return { status: "failed", message: `依赖处理失败：${CANCELED_MESSAGE}`, error: CANCELED_MESSAGE };
+  }
   let request = await createDependencyRequest(
     run.projectId,
     run.conversationId,
@@ -64,11 +89,13 @@ async function processRequest(
     recorder,
   );
   try {
-    let result = await installDependencyRequest(request, recorder);
+    let result = await installDependencyRequest(request, recorder, signal);
     while (["pending_repository_approval", "pending_approval"].includes(result.status)) {
+      if (signal?.aborted) throw canceledError();
       await setRunStatus(run.id, "waiting_approval", recorder);
-      await waitForDecision(run.id, result.id);
+      await waitForDecision(run.id, result.id, signal);
       await setRunStatus(run.id, "running", recorder);
+      if (signal?.aborted) throw canceledError();
       request = await createDependencyRequest(
         run.projectId,
         run.conversationId,
@@ -77,7 +104,7 @@ async function processRequest(
         input.args,
         recorder,
       );
-      result = await installDependencyRequest(request, recorder);
+      result = await installDependencyRequest(request, recorder, signal);
     }
     if (result.status === "succeeded") {
       return {
@@ -110,44 +137,76 @@ export async function startDependencyMcpChannel(
 ): Promise<{ dir: string; close: () => Promise<void> }> {
   await mkdir(dir, { recursive: true });
   let closed = false;
-  let processing = false;
-  const processFile = handler ?? ((input: { id: string; args: unknown }) => processRequest(run, recorder, input));
-  const tick = async () => {
-    if (closed || processing) return;
-    processing = true;
-    try {
-      const files = await readdir(dir).catch(() => [] as string[]);
-      for (const name of files.filter((file) => file.endsWith(".request.json")).sort()) {
-        if (closed) break;
-        const requestFile = path.join(dir, name);
-        const processingFile = path.join(dir, `${name}.processing`);
-        await rename(requestFile, processingFile).catch(() => {});
-        const id = name.slice(0, -".request.json".length);
-        const resultFile = path.join(dir, `${id}.result.json`);
-        try {
-          const input = JSON.parse(await readFile(processingFile, "utf8")) as { id: string; args: unknown };
-          const result = await processFile(input);
-          await atomicWrite(resultFile, result);
-        } catch (error) {
-          const message = (error as Error).message;
-          await atomicWrite(resultFile, { status: "failed", message: `依赖处理失败：${message}`, error: message });
-        } finally {
-          await rm(processingFile, { force: true }).catch(() => {});
-        }
+  let inFlight: Promise<void> | null = null;
+  const controller = new AbortController();
+  const processFile =
+    handler ??
+    ((input: { id: string; args: unknown }, context: { signal: AbortSignal }) =>
+      processRequest(run, recorder, input, context.signal));
+
+  const tick = async (): Promise<void> => {
+    const files = await readdir(dir).catch(() => [] as string[]);
+    for (const name of files.filter((file) => file.endsWith(".request.json")).sort()) {
+      if (closed) return;
+      const requestFile = path.join(dir, name);
+      const processingFile = path.join(dir, `${name}.processing`);
+      await rename(requestFile, processingFile).catch(() => {});
+      if (closed) {
+        await rm(processingFile, { force: true }).catch(() => {});
+        return;
       }
-    } finally {
-      processing = false;
+      const id = name.slice(0, -".request.json".length);
+      const resultFile = path.join(dir, `${id}.result.json`);
+      try {
+        const input = JSON.parse(await readFile(processingFile, "utf8")) as { id: string; args: unknown };
+        const result = await processFile(input, { signal: controller.signal });
+        await atomicWrite(resultFile, result);
+      } catch (error) {
+        const message = (error as Error).message;
+        await atomicWrite(resultFile, { status: "failed", message: `依赖处理失败：${message}`, error: message });
+      } finally {
+        await rm(processingFile, { force: true }).catch(() => {});
+      }
     }
   };
-  const timer = setInterval(() => {
-    void tick().catch((error) => console.error(`[worker] dependency MCP channel ${run.id} failed:`, error));
-  }, 250);
-  void tick().catch((error) => console.error(`[worker] dependency MCP channel ${run.id} failed:`, error));
+  const runTick = () => {
+    if (closed || inFlight) return;
+    inFlight = tick()
+      .catch((error) => console.error(`[worker] dependency MCP channel ${run.id} failed:`, error))
+      .finally(() => {
+        inFlight = null;
+      });
+  };
+  const timer = setInterval(runTick, 250);
+  let cancelPollBusy = false;
+  const cancelTimer = handler
+    ? undefined
+    : setInterval(() => {
+        if (closed || controller.signal.aborted || cancelPollBusy) return;
+        cancelPollBusy = true;
+        void pool
+          .query<{ canceled: boolean }>(
+            `SELECT (cancel_requested_at IS NOT NULL OR status IN ('canceled','failed')) AS canceled
+               FROM runs WHERE id = $1`,
+            [run.id],
+          )
+          .then(({ rows }) => {
+            if (rows[0]?.canceled) controller.abort();
+          })
+          .catch(() => {})
+          .finally(() => {
+            cancelPollBusy = false;
+          });
+      }, 500);
+  runTick();
   return {
     dir,
     close: async () => {
       closed = true;
       clearInterval(timer);
+      if (cancelTimer) clearInterval(cancelTimer);
+      controller.abort();
+      await inFlight?.catch(() => {});
       await rm(dir, { recursive: true, force: true });
     },
   };

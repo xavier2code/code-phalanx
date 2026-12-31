@@ -266,23 +266,41 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
     const sessionTracker = new RunSessionTracker(run, rpc);
     await sessionTracker.initialize();
 
+    let abortReason: "timeout" | "budget_exceeded" | "canceled" | null = null;
+    const abortWaiters = new Set<() => void>();
+    const notifyAbort = () => {
+      for (const waiter of abortWaiters) waiter();
+      abortWaiters.clear();
+    };
+
     const waitForSettled = (): Promise<{ aborted: boolean }> => {
       const settled = new Promise<{ aborted: boolean }>((resolve) => {
         normalizer.onSettled = resolve;
       });
-      // pi 早退时 settled 永不 resolve：与 rpc.closed 竞速，快速落 failed
+      let cancelWaiter: (() => void) | undefined;
+      const aborted = new Promise<{ aborted: boolean }>((resolve) => {
+        if (abortReason) {
+          resolve({ aborted: true });
+          return;
+        }
+        cancelWaiter = () => resolve({ aborted: true });
+        abortWaiters.add(cancelWaiter);
+      });
+      // 同步依赖工具调用被取消时 Pi 可能不会立即 settle；中断请求必须能立即结束等待。
       return Promise.race([
         settled,
+        aborted,
         rpc.closed.then(async () => {
           const exitDetail = await waitExitDetail(procChild);
           throw Object.assign(new Error(`Pi 进程在完成前退出${exitDetail ? `（${exitDetail}）` : ""}`), {
             code: "pi_exited",
           });
         }),
-      ]);
+      ]).finally(() => {
+        if (cancelWaiter) abortWaiters.delete(cancelWaiter);
+      });
     };
 
-    let abortReason: "timeout" | "budget_exceeded" | "canceled" | null = null;
     const requestAbort = () => {
       void rpc.abort().catch(() => {});
     };
@@ -292,6 +310,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       timeoutTimer = setTimeout(() => {
         if (!abortReason) {
           abortReason = "timeout";
+          notifyAbort();
           requestAbort();
         }
       }, timeoutMs);
@@ -303,11 +322,12 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
         .then(({ rows }) => {
           if (rows[0]?.cancel_requested_at && !abortReason) {
             abortReason = "canceled";
+            notifyAbort();
             requestAbort();
           }
         })
         .catch(() => {});
-    }, 2000);
+    }, 500);
 
     let budgetDetail = "";
     const budgetExceeded = (): string | null => {
@@ -326,6 +346,7 @@ async function executeGenerate(run: RunRow, settings: WorkerRuntimeSettings): Pr
       if (detail) {
         abortReason = "budget_exceeded";
         budgetDetail = detail;
+        notifyAbort();
         requestAbort();
       }
     }, 3000);

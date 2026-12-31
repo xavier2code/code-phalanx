@@ -12,7 +12,7 @@ import {
   sessionOperations,
 } from "@phalanx/db/schema";
 import { ACTIVE_RUN_STATUSES, isTerminalRunStatus, LIMITS } from "@phalanx/shared";
-import { and, asc, desc, eq, gt, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, notInArray } from "drizzle-orm";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { dlpScan } from "../../../../runner/resources/extensions/dlp-rules";
@@ -25,6 +25,27 @@ import { runEventBus } from "../lib/run-event-bus";
 import { presentRunFile } from "../lib/run-file-presenter";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** 取消运行时把尚未结束的依赖申请一并拒绝，避免前端仍显示审批中或 Worker 继续安装后覆盖状态。 */
+async function cancelRunDependencyRequests(tx: any, runId: string, userId: string, now: Date): Promise<void> {
+  await tx
+    .update(dependencyRequests)
+    .set({
+      status: "denied",
+      decision: "deny",
+      error: "用户取消了运行",
+      decidedBy: userId,
+      decidedAt: now,
+      finishedAt: now,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(dependencyRequests.runId, runId),
+        notInArray(dependencyRequests.status, ["succeeded", "failed", "denied"]),
+      ),
+    );
+}
 
 function finalMessageText(payload: unknown): string | null {
   const content = (payload as { content?: unknown } | null)?.content;
@@ -267,54 +288,35 @@ export async function runRoutes(app: FastifyInstance) {
     const runId = z.uuid().parse((req.params as { runId: string }).runId);
     const run = await loadEditableRun(user, runId);
     const now = new Date();
-    if (run.status === "waiting_approval") {
+    if (run.status === "waiting_approval" || run.status === "queued") {
       const [updated] = await db.transaction(async (tx) => {
         const [runRow] = await tx
           .update(runs)
           .set({
             status: "canceled",
-            cancelRequestedAt: now,
+            ...(run.status === "waiting_approval" ? { cancelRequestedAt: now } : {}),
             finishedAt: now,
             updatedAt: now,
           })
-          .where(eq(runs.id, run.id))
+          .where(and(eq(runs.id, run.id), eq(runs.status, run.status)))
           .returning();
-        await tx
-          .update(dependencyRequests)
-          .set({
-            status: "denied",
-            decision: "deny",
-            error: "用户取消了运行",
-            decidedBy: user.id,
-            decidedAt: now,
-            finishedAt: now,
-            updatedAt: now,
-          })
-          .where(
-            and(
-              eq(dependencyRequests.runId, run.id),
-              inArray(dependencyRequests.status, ["pending_repository_approval", "pending_approval"]),
-            ),
-          );
+        if (!runRow) throw new HttpError(409, "run_not_active", "运行状态已变化，请重试");
+        await cancelRunDependencyRequests(tx, run.id, user.id, now);
         return [runRow];
       });
       return { run: updated };
     }
-    if (run.status === "queued") {
-      const [updated] = await db
-        .update(runs)
-        .set({ status: "canceled", finishedAt: now, updatedAt: now })
-        .where(and(eq(runs.id, run.id), eq(runs.status, "queued")))
-        .returning();
-      return { run: updated };
-    }
     if (run.status === "publishing") throw new HttpError(409, "run_publishing", "正在更新当前预览，无法取消");
     if ((ACTIVE_RUN_STATUSES as readonly string[]).includes(run.status)) {
-      const [updated] = await db
-        .update(runs)
-        .set({ cancelRequestedAt: now, updatedAt: now })
-        .where(eq(runs.id, run.id))
-        .returning();
+      const [updated] = await db.transaction(async (tx) => {
+        const [runRow] = await tx
+          .update(runs)
+          .set({ cancelRequestedAt: now, updatedAt: now })
+          .where(eq(runs.id, run.id))
+          .returning();
+        await cancelRunDependencyRequests(tx, run.id, user.id, now);
+        return [runRow];
+      });
       return { run: updated };
     }
     throw new HttpError(409, "run_not_active", "运行已结束，无法取消");

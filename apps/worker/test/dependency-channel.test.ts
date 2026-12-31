@@ -38,4 +38,35 @@ try {
   await channel.close();
   await rm(root, { recursive: true, force: true });
 }
+
+const cancelRoot = path.join(import.meta.dirname, "..", ".it-tmp", "channel-cancel");
+await rm(cancelRoot, { recursive: true, force: true });
+let observedSignal: AbortSignal | undefined;
+let markStarted: (() => void) | undefined;
+const started = new Promise<void>((resolve) => {
+  markStarted = resolve;
+});
+const cancelChannel = await startDependencyMcpChannel(
+  run,
+  fakeRecorder().recorder,
+  async (_request, context) => {
+    observedSignal = context.signal;
+    markStarted?.();
+    return new Promise((_resolve, reject) => {
+      context.signal.addEventListener("abort", () => reject(new Error("已取消")), { once: true });
+    });
+  },
+  cancelRoot,
+);
+try {
+  await writeFile(path.join(cancelRoot, "call-cancel.request.json"), JSON.stringify({ id: "call-cancel", args: {} }), {
+    mode: 0o600,
+  });
+  await started;
+  await cancelChannel.close();
+  assert.equal(observedSignal?.aborted, true, "关闭依赖 MCP 通道时必须中止在途依赖处理");
+  console.log("✓ 依赖 MCP 通道关闭会中止在途处理并等待清理完成");
+} finally {
+  await rm(cancelRoot, { recursive: true, force: true });
+}
 console.log("ALL PASSED");
